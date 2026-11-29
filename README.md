@@ -11,3 +11,9 @@ Nothing done here reaches the real app or its Firebase database.
 ## Moving a change to the real app
 Copy the changed files to the real dispatch-routes repo, EXCEPT these test-only files:
 backend.js, test-mode.js, backend-mock.js (harmless), index.html, admin.html, manifest.webmanifest, admin.webmanifest, sw.js, README.md.
+
+## Dispatch features added Nov 29 (check the Firebase rules before moving to the real app)
+- Snow events now also save: `callMs`, `callBy`, `assign`, `mods` (sites added/skipped/moved for that event), `notes`, `machines`, `snowCm`, `trigger`.
+- New collection `calls` (client call log): office admins read/write; crews don't need it.
+- Sites can have `monthMax` (services included per month).
+- Admins (not just Jody) must be allowed to update those event fields while an event is running.

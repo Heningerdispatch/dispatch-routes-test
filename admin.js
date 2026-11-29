@@ -2,11 +2,11 @@
 import { backend } from './backend.js';
 import {
   $, $$, esc, t12, day, dayTime, dur, hrs, slug, addrList, mapLink, parseLatLon, twoTap, toast, errText,
-  crewEmail, pinPassword, randPin, visitIndex, geoLink, metres, PLANS, lsGet, lsSet, drawRouteMap, YARD, siteQ, wxText
+  crewEmail, pinPassword, randPin, visitIndex, geoLink, metres, PLANS, lsGet, lsSet, drawRouteMap, YARD, siteQ, wxText, evStops, machineOf
 } from './common.js';
 
 const app = $('#app');
-const S = { user: null, ident: null, me: null, events: [], viewEventId: null, repEventId: null, routes: [], sites: {}, people: [], visitsBy: {}, crewsBy: {}, watchers: {}, tab: lsGet('dr-admin-tab', 'dash'), unsubs: [] };
+const S = { user: null, ident: null, me: null, events: [], viewEventId: null, repEventId: null, routes: [], sites: {}, people: [], visitsBy: {}, crewsBy: {}, calls: [], monthVis: [], shift: {}, watchers: {}, tab: lsGet('dr-admin-tab', 'dash'), unsubs: [] };
 const OPEN_FLAG_MS = 3 * 3600e3, SHORT_MS = 5 * 60e3, FAR_M = 400;
 
 function clear() { S.unsubs.forEach(u => { try { u(); } catch (e) {} }); S.unsubs = []; Object.values(S.watchers).forEach(u => { try { u(); } catch (e) {} }); S.watchers = {}; S.visitsBy = {}; }
@@ -70,6 +70,10 @@ function start() {
   S.unsubs.push(backend.watchList('routes', [], rs => { S.routes = rs.sort((a, b) => (a.order || 0) - (b.order || 0)); draw(); }, fail));
   S.unsubs.push(backend.watchList('sites', [], ss => { S.sites = Object.fromEntries(ss.map(s => [s.id, s])); draw(); }, fail));
   S.unsubs.push(backend.watchList('people', [], ps => { S.people = ps.sort((a, b) => a.name.localeCompare(b.name)); draw(); }, fail));
+  // Client calls from the last 45 days, and this month's site visits (to count services per site for contracts with a monthly limit).
+  S.unsubs.push(backend.watchList('calls', [['at', '>=', Date.now() - 45 * 864e5]], cs => { S.calls = cs.sort((a, b) => (b.at || 0) - (a.at || 0)); draw(); }, fail));
+  const m0 = new Date(); m0.setDate(1); m0.setHours(0, 0, 0, 0);
+  S.unsubs.push(backend.watchList('visits', [['startMs', '>=', m0.getTime()]], vs => { S.monthVis = vs; if (S.tab === 'dash' || S.tab === 'reports') draw(); }, fail));
   setInterval(() => { if (S.tab === 'dash') draw(); }, 60000);
 }
 const running = () => S.events.filter(e => e.active === true).sort((a, b) => (a.startMs || 0) - (b.startMs || 0));
@@ -141,8 +145,8 @@ function dialog(title, body, buttons) {
 }
 
 /* ---------- Live dashboard ---------- */
-function routeStats(r, vis) {
-  const stops = stopsOf(r), vi = visitIndex(vis.filter(v => v.routeId === r.id));
+function routeStats(r, vis, ev) {
+  const list = evStops(ev, r, S.sites), stops = list.filter(s => !s.skip), vi = visitIndex(vis.filter(v => v.routeId === r.id));
   const vOf = s => vi[r.id + '|' + s.siteId] || [];
   const all = vis.filter(v => v.routeId === r.id && v.status !== 'cancelled');
   const open = all.find(v => v.status === 'open');
@@ -155,34 +159,92 @@ function routeStats(r, vis) {
   const nogps = all.filter(v => v.status === 'done' && (!v.startGeo || !v.endGeo)).length; if (nogps) flags.push(['amber', `${nogps} no GPS`]);
   const far = all.filter(v => { const s = S.sites[v.siteId]; const d = metres(s, v.startGeo); return d != null && d > FAR_M; }).length; if (far) flags.push(['amber', `${far} started far from site`]);
   const nextS = stops.find(s => !vOf(s).some(v => v.status === 'done') && !(open && open.siteId === s.siteId));
-  return { stops, vOf, all, open, done, last, latest, flags, nextS };
+  return { list, stops, vOf, all, open, done, last, latest, flags, nextS };
 }
+/* Dispatch helpers: planned pace, shift length, monthly service count, client calls. */
+const BEHIND_MS = 45 * 60e3, GAP_MS = 6 * 3600e3, SHIFT_WARN = 14 * 3600e3, SHIFT_MAX = 16 * 3600e3;
+const FLEET = ['524P wheel loader', '344L wheel loader', 'F450 plow truck', 'GMC 3500 plow truck', 'Cat 262D', 'Cat 242D', 'John Deere 333E', 'John Deere 244L #1', 'John Deere 244L #2'];
+const mid = s => s.lo == null || s.lo === '' ? null : (+s.lo + +(s.hi ?? s.lo)) / 2 * 3600e3;
+// Planned pace: from sign-on (or first site), how far behind the planned hours the crew is, and when it should finish by plan.
+function pace(st, ci) {
+  if (!st.stops.length || st.stops.some(s => mid(s) == null) || st.done.length === st.stops.length) return null;
+  // Start of the crew's current stretch on this route: back from now to the last 6-hour break.
+  const ts = [ci && ci.at, ...st.all.flatMap(v => [v.startMs, v.endMs])].filter(Boolean).sort((a, b) => a - b); if (!ts.length) return null;
+  let ref = ts[ts.length - 1]; for (let i = ts.length - 1; i > 0; i--) { if (ts[i] - ts[i - 1] > GAP_MS) break; ref = ts[i - 1]; }
+  const doneIds = new Set(st.done.map(s => s.siteId)), openS = st.open && st.stops.find(s => s.siteId === st.open.siteId);
+  const openPart = openS ? Math.min(Date.now() - st.open.startMs, mid(openS)) : 0;
+  const doneMs = st.done.reduce((a, s) => a + mid(s), 0);
+  const leftMs = st.stops.filter(s => !doneIds.has(s.siteId)).reduce((a, s) => a + mid(s), 0) - openPart;
+  return { lag: Date.now() - ref - doneMs - openPart, eta: Date.now() + Math.max(0, leftMs) };
+}
+// When each person's current shift started: their sign-ons and site visits in running events, back to the last 6-hour break.
+function shiftStarts() {
+  const acts = {}, add = (id, t) => { if (id && t) (acts[id] = acts[id] || []).push(t); }, since = Date.now() - 36 * 3600e3, out = {};
+  for (const e of running()) {
+    for (const c of Object.values(S.crewsBy[e.id] || {})) for (const id of c.crew || []) add(id, c.at);
+    for (const v of visitsOf(e.id)) if (v.status !== 'cancelled') for (const id of (v.crew || [v.startBy])) { add(id, v.startMs); add(id, v.endMs); }
+  }
+  for (const [id, ts] of Object.entries(acts)) {
+    const t = ts.filter(x => x >= since).sort((a, b) => a - b); if (!t.length || Date.now() - t[t.length - 1] > GAP_MS) continue;
+    let s0 = t[t.length - 1]; for (let i = t.length - 1; i > 0; i--) { if (t[i] - t[i - 1] > GAP_MS) break; s0 = t[i - 1]; }
+    out[id] = s0;
+  }
+  return out;
+}
+// Services this month at a site: each snow event / quick job with a completed visit there counts once (site checks don't count).
+function svcInfo(siteId, eid) {
+  const firstDone = {};
+  for (const v of S.monthVis) {
+    if (v.siteId !== siteId || v.status !== 'done' || !evById(v.eventId)) continue;
+    const r = S.routes.find(x => x.id === v.routeId); if (r && r.plan === 'checks') continue;
+    firstDone[v.eventId] = Math.min(firstDone[v.eventId] ?? Infinity, v.startMs || 0);
+  }
+  const l = Object.entries(firstDone).sort((a, b) => a[1] - b[1]).map(x => x[0]), i = l.indexOf(eid), max = +(S.sites[siteId] || {}).monthMax || 0, no = i < 0 ? null : i + 1;
+  return { no, count: l.length, max, extra: !!(max && no && no > max) };
+}
+const svcText = x => !x.no ? '' : `Service ${x.no} this month${x.max ? ` (${x.max} included)` : ''}`;
+const openCalls = siteId => S.calls.filter(c => c.open && (!siteId || c.siteId === siteId));
+
 function dash(p) {
   const view = S.viewEventId ? evById(S.viewEventId) : null;
   const list = view ? [view] : running();
+  S.shift = shiftStarts();
+  const calls = openCalls();
+  const callsCard = `<div class="card noprint" style="padding:10px 12px"><div class="row" style="justify-content:space-between"><b>📞 Client calls${calls.length ? ` <span class="flag red">${calls.length} open</span>` : ''}</b><button class="btn sm" id="logCall" type="button">+ Log a call</button></div>
+    ${calls.slice(0, 8).map(c => callLine(c, true)).join('')}${calls.length > 8 ? `<div class="small muted">and ${calls.length - 8} more</div>` : ''}</div>`;
   if (!list.length) {
     const lastEv = S.events[0];
     p.innerHTML = `<div class="card"><h2>No snow event running</h2><p>Start one on the <b>Dispatch</b> tab. Crews see their routes as soon as it starts.</p>
-      ${lastEv ? `<p><button class="link" id="seeLast" type="button">See the last one: ${esc(lastEv.name)}</button></p>` : ''}</div>`;
+      ${lastEv ? `<p><button class="link" id="seeLast" type="button">See the last one: ${esc(lastEv.name)}</button></p>` : ''}</div>${callsCard}`;
     const sl = $('#seeLast'); if (sl) sl.onclick = () => { S.viewEventId = lastEv.id; ensureVisits(lastEv.id); drawNow(); };
+    wireCalls(p);
     return;
   }
+  const long = Object.entries(S.shift).map(([id, t]) => [id, Date.now() - t]).filter(([, ms]) => ms > SHIFT_WARN).sort((a, b) => b[1] - a[1]);
   p.innerHTML = (view ? `<p class="noprint"><button class="link" id="backLive" type="button">← Back to the running snow events</button></p>` : '') +
-    `<div class="card noprint" style="padding:10px 12px"><input id="dashFind" type="search" placeholder="🔍 Find a site: name, client or address" value="${esc(dashFind)}" autocomplete="off"><div id="dashHits">${dashHits(list)}</div></div>` + list.map(ev => {
-    const rs = evRoutes(ev), vis = visitsOf(ev.id);
-    const tot = rs.reduce((a, r) => { const st = routeStats(r, vis); a.d += st.done.length; a.t += st.stops.length; a.o += st.open ? 1 : 0; return a; }, { d: 0, t: 0, o: 0 });
+    (long.length && !view ? `<div class="banner warn" style="margin-bottom:10px">⚠ Long shifts: ${long.map(([id, ms]) => `<b>${esc(pname(id))}</b> ${dur(ms)}`).join(' · ')} <span class="small">(${dur(SHIFT_WARN)}+ since their last 6-hour break)</span></div>` : '') +
+    `<div class="card noprint" style="padding:10px 12px"><input id="dashFind" type="search" placeholder="🔍 Find a site: name, client or address" value="${esc(dashFind)}" autocomplete="off"><div id="dashHits">${dashHits(list)}</div></div>` + (view ? '' : callsCard) + list.map(ev => {
+    const rs = evRoutes(ev), vis = visitsOf(ev.id), live = ev.active === true, allNote = (ev.notes || {})['*'];
+    const tot = rs.reduce((a, r) => { const st = routeStats(r, vis, ev); a.d += st.done.length; a.t += st.stops.length; a.o += st.open ? 1 : 0; return a; }, { d: 0, t: 0, o: 0 });
     return `<section style="margin-bottom:22px"><div class="row" style="justify-content:space-between;margin:6px 0"><div><h2 style="margin:0">${esc(ev.name || 'Snow event')}</h2>
-        <div class="muted small">${ev.active === true ? '<b style="color:var(--ok)">● Running</b>' : 'Ended ' + esc(dayTime(ev.endMs))} · started ${esc(dayTime(ev.startMs))} by ${esc(first(ev.startedBy))} · ${rs.length} route${rs.length === 1 ? '' : 's'}${ev.callMs ? ` · <b>crews start ${esc(whenTxt(ev.callMs))}</b>` : ''}</div></div>
-        <div class="muted"><b>${tot.d} of ${tot.t}</b> sites done · ${tot.o} crew${tot.o === 1 ? '' : 's'} on site now</div></div>
+        <div class="muted small">${live ? '<b style="color:var(--ok)">● Running</b>' : 'Ended ' + esc(dayTime(ev.endMs))} · started ${esc(dayTime(ev.startMs))} by ${esc(first(ev.startedBy))} · ${rs.length} route${rs.length === 1 ? '' : 's'}${ev.callMs ? ` · <b>crews start ${esc(whenTxt(ev.callMs))}</b>` : ''}</div>
+        ${ev.snowCm != null || ev.trigger ? `<div class="small">❄ ${ev.snowCm != null ? `<b>${esc(ev.snowCm)} cm</b> snowfall` : ''}${ev.snowCm != null && ev.trigger ? ' · ' : ''}${ev.trigger ? 'Trigger: ' + esc(ev.trigger) : ''}</div>` : ''}
+        ${allNote ? `<div class="small" style="margin-top:2px">📝 <b>Note to all crews:</b> ${esc(allNote.text)}</div>` : ''}</div>
+        <div class="row" style="align-items:center"><div class="muted"><b>${tot.d} of ${tot.t}</b> sites done · ${tot.o} crew${tot.o === 1 ? '' : 's'} on site now</div>${live ? `<button class="btn sm noprint" type="button" data-evd="${esc(ev.id)}">Event details</button>` : ''}</div></div>
       ${['quick', 'plow', 'drivelanes', 'sanding', 'sidewalk', 'day', 'checks'].map(pl => { const l = rs.filter(r => r.plan === pl); if (!l.length) return '';
         return `<h3>${esc(PLANS[pl].label)}</h3><div class="grid">${l.map(r => routeCard(r, ev)).join('')}</div>`; }).join('')}</section>`;
   }).join('');
   const bl = $('#backLive'); if (bl) bl.onclick = () => { S.viewEventId = null; drawNow(); };
-  const wire = () => $$('[data-rd]', p).forEach(b => b.onclick = () => routeDetail(b.dataset.rd, b.dataset.ev));
-  $$('[data-qadd]', p).forEach(b => b.onclick = () => addForm(S.routes.find(x => x.id === b.dataset.qadd)));
+  const wire = () => {
+    $$('[data-rd]', p).forEach(b => b.onclick = () => routeDetail(b.dataset.rd, b.dataset.ev));
+    $$('[data-hcall]', p).forEach(b => b.onclick = () => callForm(b.dataset.hcall));
+  };
+  $$('[data-qadd]', p).forEach(b => b.onclick = () => addForm(S.routes.find(x => x.id === b.dataset.qadd), null, evById(b.dataset.ev)));
   $$('[data-crewf]', p).forEach(b => b.onclick = () => crewForm(b.dataset.crewf, b.dataset.ev));
+  $$('[data-note]', p).forEach(b => b.onclick = () => noteForm(b.dataset.ev, b.dataset.note));
+  $$('[data-evd]', p).forEach(b => b.onclick = () => eventForm(b.dataset.evd));
   const f = $('#dashFind'); f.oninput = () => { dashFind = f.value; $('#dashHits').innerHTML = dashHits(list); wire(); };
-  wire();
+  wire(); wireCalls(p);
 }
 // Where is a site tonight? Status on every route it's on in the shown snow event(s), with who did it and when.
 let dashFind = '';
@@ -191,24 +253,26 @@ function dashHits(list) {
   const hits = Object.values(S.sites).filter(s => { const hay = [s.name, s.owner || '', ...addrList(s.addresses)].join(' ').toLowerCase(); return words.every(w => hay.includes(w)); }).slice(0, 10);
   if (!hits.length) return '<p class="small muted" style="margin:8px 0 0">No site matches.</p>';
   return '<div style="margin-top:6px">' + hits.map(s => {
-    const rows = list.flatMap(ev => evRoutes(ev).filter(r => (r.stops || []).some(x => x.siteId === s.id)).map(r => {
+    const rows = list.flatMap(ev => evRoutes(ev).map(r => [r, evStops(ev, r, S.sites).find(x => x.siteId === s.id)]).filter(([, x]) => x).map(([r, x]) => {
       const vs = visitsOf(ev.id).filter(v => v.routeId === r.id && v.siteId === s.id && v.status !== 'cancelled').sort((a, b) => a.startMs - b.startMs);
       const open = vs.find(v => v.status === 'open'), done = vs.filter(v => v.status === 'done');
       const who = v => esc((v.crew || [v.startBy]).map(first).join(', '));
       const wx = v => v.weather ? ' · ' + esc(wxText(v.weather, true)) : '';
       const status = open ? `<b style="color:var(--accent)">On site</b> since ${t12(open.startMs)} (${dur(Date.now() - open.startMs)}) · ${who(open)}${wx(open)}`
         : done.length ? done.map((v, i) => `<b style="color:var(--ok)">✓ ${done.length > 1 ? 'Visit ' + (i + 1) : 'Done'}</b> ${t12(v.startMs)}–${t12(v.endMs)} · ${dur(v.endMs - v.startMs)} · ${who(v)}${wx(v)}`).join('<br>')
-        : '<span class="muted">Not started</span>';
+        : x.skip ? `<span class="muted">Skipped: ${esc(x.skip.why || '')}</span>` : '<span class="muted">Not started</span>';
       return `<div class="row" style="justify-content:space-between;gap:8px;border-left:5px solid ${esc(r.color || '#1d5fa8')};padding:4px 0 4px 8px;margin-top:4px">
-        <div class="small"><b>${esc(r.label)}</b>${list.length > 1 ? ' <span class="muted">· ' + esc(ev.name || '') + '</span>' : ''}<br>${status}</div>
+        <div class="small"><b>${esc(r.label)}</b>${x.added ? ' <span class="flag green">added tonight</span>' : ''}${list.length > 1 ? ' <span class="muted">· ' + esc(ev.name || '') + '</span>' : ''}<br>${status}</div>
         <button class="btn sm" type="button" data-rd="${esc(r.id)}" data-ev="${esc(ev.id)}">Details & fixes</button></div>`;
     }));
-    return `<div class="stoprow" style="display:block;padding:8px 0;border-bottom:1px solid var(--line)"><b>${esc(s.name)}</b> <span class="muted small">${esc(s.owner || '')}${s.owner ? ' · ' : ''}${addrList(s.addresses).map(esc).join(' / ')}</span>
+    const sv = svcInfo(s.id, null);
+    return `<div class="stoprow" style="display:block;padding:8px 0;border-bottom:1px solid var(--line)"><div class="row" style="justify-content:space-between"><div><b>${esc(s.name)}</b> <span class="muted small">${esc(s.owner || '')}${s.owner ? ' · ' : ''}${addrList(s.addresses).map(esc).join(' / ')}</span>
+      <span class="small muted"> · ${sv.count} service${sv.count === 1 ? '' : 's'} this month${sv.max ? ` (${sv.max} included)` : ''}</span></div><button class="btn sm" type="button" data-hcall="${esc(s.id)}">📞 Log call</button></div>
       ${rows.length ? rows.join('') : `<div class="small muted">Not on ${list.length > 1 ? 'any running snow event’s' : 'this snow event’s'} routes.</div>`}</div>`;
   }).join('') + '</div>';
 }
 function routeCard(r, ev) {
-  const st = routeStats(r, visitsOf(ev.id));
+  const st = routeStats(r, visitsOf(ev.id), ev);
   const ci = (S.crewsBy[ev.id] || {})[r.id];
   // No sign-on yet: use the latest visit by one of this route's own crew (not someone helping from another route).
   const own = st.all.filter(v => (r.members || []).includes(v.startBy)).sort((a, b) => (b.startMs || 0) - (a.startMs || 0))[0];
@@ -218,22 +282,33 @@ function routeCard(r, ev) {
     ? `<b>Crew:</b> ${esc(tonight.map(pname).join(', '))}${ci ? ` <span class="muted">· signed on ${t12(ci.at)}${ci.by && ci.crew.length > 1 ? ' on ' + esc(first(ci.by)) + '’s phone' : ''}</span>` : ''}`
     : assigned && assigned.length ? `<b>Assigned:</b> ${esc(assigned.map(pname).join(', '))} <span class="muted">· not signed on yet</span>`
     : `<span class="muted">${r.temp ? 'Crew' : 'Usual crew'}: ${esc((r.members || []).map(pname).join(', ') || r.crewLabel || 'none set')}</span>`;
-  // Crew start time, and a red flag when the crew hasn't signed on or started a site 15 min after it.
-  const call = callOf(ev, r.id), live = ev.active === true, started = !!ci || st.all.length > 0;
+  const live = ev.active === true, started = !!ci || st.all.length > 0, call = callOf(ev, r.id), mach = machineOf(ev, r), ml = (ev.machines || {})[r.id];
   const callLine = call ? `<div class="small">⏰ Crew start <b>${esc(whenTxt(call))}</b>${live && !started && call > Date.now() ? ` <span class="muted">· in ${dur(call - Date.now())}</span>` : ''}</div>` : '';
   const flags = st.flags.slice();
   if (live && call && !started && Date.now() > call + LATE_MS) flags.unshift(['red', `Not signed on · ${dur(Date.now() - call)} past start`]);
-  const now = st.open ? `<div class="now" style="color:var(--accent)">On site: ${esc(S.sites[st.open.siteId] ? S.sites[st.open.siteId].name : '')} · ${dur(Date.now() - st.open.startMs)}</div>`
-    : st.done.length === st.stops.length && st.stops.length ? `<div class="now" style="color:var(--ok)">✓ Route complete</div>`
-    : st.all.length ? `<div class="now">Driving / between sites · next: ${esc(st.nextS ? st.nextS.site.name : '')}</div>` : `<div class="now muted">Not started</div>`;
+  // Pace against the planned hours on each stop.
+  const pc = live ? pace(st, ci) : null;
+  if (pc && pc.lag > BEHIND_MS) flags.unshift([pc.lag > 2 * 3600e3 ? 'red' : 'amber', `~${dur(pc.lag)} behind plan`]);
+  // Long shifts for anyone on this crew.
+  if (live) for (const id of (tonight || [])) { const t = S.shift[id]; if (t && Date.now() - t > SHIFT_WARN) flags.unshift([Date.now() - t > SHIFT_MAX ? 'red' : 'amber', `${first(id)} ${dur(Date.now() - t)} on shift`]); }
+  const nCalls = st.stops.filter(s => openCalls(s.siteId).length).length; if (nCalls) flags.unshift(['red', `📞 ${nCalls} client call${nCalls > 1 ? 's' : ''}`]);
+  const extra = st.done.filter(s => svcInfo(s.siteId, ev.id).extra).length; if (extra) flags.push(['amber', `${extra} extra billing`]);
+  const skipped = st.list.filter(s => s.skip).length, added = st.list.filter(s => s.added && !s.skip).length;
+  const note = (ev.notes || {})[r.id];
   return `<div class="rcard" style="--c:${esc(r.color || '#1d5fa8')}"><div class="row" style="justify-content:space-between"><h3>${esc(r.label)}</h3><b>${st.done.length}/${st.stops.length}</b></div>
-    <div class="crew">${crewLine}${r.machine ? ` <span class="muted">· ${esc(r.machine)}</span>` : ''}</div>
+    <div class="crew">${crewLine}${mach ? ` <span class="muted">· ${esc(mach)}${ml && ml.length > 1 ? ' (swapped)' : ''}</span>` : ''}</div>
     <div class="prog"><div class="bar"><b style="width:${st.stops.length ? st.done.length / st.stops.length * 100 : 0}%"></b></div></div>
-    ${now}${callLine}<div class="small muted">${st.last ? 'Last activity ' + t12(st.last) + ' (' + dur(Date.now() - st.last) + ' ago)' : ''}</div>
+    ${st.open ? `<div class="now" style="color:var(--accent)">On site: ${esc(S.sites[st.open.siteId] ? S.sites[st.open.siteId].name : '')} · ${dur(Date.now() - st.open.startMs)}</div>`
+      : st.done.length === st.stops.length && st.stops.length ? `<div class="now" style="color:var(--ok)">✓ Route complete</div>`
+      : st.all.length ? `<div class="now">Driving / between sites · next: ${esc(st.nextS ? st.nextS.site.name : '')}</div>` : `<div class="now muted">Not started</div>`}
+    ${callLine}${pc ? `<div class="small">🏁 Done by about <b>${esc(whenTxt(pc.eta))}</b> <span class="muted">(planned hours left)</span></div>` : ''}
+    ${skipped || added ? `<div class="small muted">${added ? `+${added} added tonight` : ''}${added && skipped ? ' · ' : ''}${skipped ? `${skipped} skipped/moved` : ''}</div>` : ''}
+    ${note ? `<div class="small" style="margin-top:3px;padding:4px 7px;border-radius:6px;background:color-mix(in srgb, var(--accent) 12%, transparent)">📝 ${esc(note.text)}</div>` : ''}
+    <div class="small muted">${st.last ? 'Last activity ' + t12(st.last) + ' (' + dur(Date.now() - st.last) + ' ago)' : ''}</div>
     <div>${flags.map(([c, t]) => `<span class="flag ${c}">${esc(t)}</span>`).join('')}</div>
-    <p style="margin:8px 0 0" class="row"><button class="btn sm" type="button" data-rd="${esc(r.id)}" data-ev="${esc(ev.id)}">Details & fixes</button>${live ? `<button class="btn sm" type="button" data-crewf="${esc(r.id)}" data-ev="${esc(ev.id)}">+ Add crew</button>` : ''}${r.temp && live ? `<button class="btn sm" type="button" data-qadd="${esc(r.id)}">+ Add a site</button>` : ''}</p></div>`;
+    <p style="margin:8px 0 0" class="row"><button class="btn sm" type="button" data-rd="${esc(r.id)}" data-ev="${esc(ev.id)}">Details & fixes</button>${live ? `<button class="btn sm" type="button" data-crewf="${esc(r.id)}" data-ev="${esc(ev.id)}">+ Add crew</button><button class="btn sm" type="button" data-qadd="${esc(r.id)}" data-ev="${esc(ev.id)}">+ Add a site</button><button class="btn sm" type="button" data-note="${esc(r.id)}" data-ev="${esc(ev.id)}">📝 ${note ? 'Edit note' : 'Note'}</button>` : ''}</p></div>`;
 }
-/* + Add crew on a running route: who's on it for this event, and its crew start time.
+/* + Add crew on a running route: who's on it for this event, the machine, and its crew start time.
    Ticked people see the route at the top of their crew app. A normal route's usual crew doesn't change; a quick job's crew does. */
 function crewForm(rid, eid) {
   const r = S.routes.find(x => x.id === rid), ev = evById(eid); if (!r || !ev) return;
@@ -246,19 +321,210 @@ function crewForm(rid, eid) {
     for (const id of (c ? c.crew : crewOf(e, x))) elsewhere[id] = x.label;
   }
   const ppl = S.people.filter(x => x.active !== false).sort((a, b) => (cur.has(b.id) - cur.has(a.id)) || a.name.localeCompare(b.name));
+  const mach = machineOf(ev, r), fleet = [...new Set([...FLEET, ...S.routes.map(x => x.machine).filter(Boolean)])];
   const body = `<p class="muted small">${esc(ev.name || '')}. Ticked people see this route at the top of their crew app.${r.temp ? '' : ' This is for this event only: the route’s usual crew stays the same.'}</p>
     ${ci ? `<p class="small">Signed on at ${t12(ci.at)} by ${esc(first(ci.by))}. Changes here update the crew on the dashboard; people you add can also pick this route on their own phone.</p>` : ''}
-    <div class="checks" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:4px 8px">${ppl.map(x => `<label style="margin:0;padding:6px 8px;min-height:40px"><input type="checkbox" data-cfp value="${esc(x.id)}" ${cur.has(x.id) ? 'checked' : ''}>${esc(x.name)}${elsewhere[x.id] && !cur.has(x.id) ? ` <span class="small muted">(on ${esc(elsewhere[x.id])})</span>` : ''}</label>`).join('')}</div>
+    <div class="checks" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:4px 8px">${ppl.map(x => `<label style="margin:0;padding:6px 8px;min-height:40px"><input type="checkbox" data-cfp value="${esc(x.id)}" ${cur.has(x.id) ? 'checked' : ''}>${esc(x.name)}${elsewhere[x.id] && !cur.has(x.id) ? ` <span class="small muted">(on ${esc(elsewhere[x.id])})</span>` : ''}${S.shift[x.id] && Date.now() - S.shift[x.id] > 10 * 3600e3 ? ` <span class="flag amber">${dur(Date.now() - S.shift[x.id])} on shift</span>` : ''}</label>`).join('')}</div>
+    <div class="two"><div><label class="f" for="cfM">Machine</label><input id="cfM" list="cfFleet" value="${esc(mach)}"><datalist id="cfFleet">${fleet.map(m => `<option value="${esc(m)}">`).join('')}</datalist></div>
+      <div><label class="f" for="cfMW">If you change it, why</label><select id="cfMW"><option>Planned</option><option>Breakdown</option><option>Needed a bigger machine</option><option>Other</option></select></div></div>
+    ${(ev.machines || {})[rid] ? `<div class="small muted">Machine log: ${ev.machines[rid].map(x => `${esc(x.m)} ${x.at ? t12(x.at) : ''}${x.why ? ' (' + esc(x.why) + ')' : ''}`).join(' → ')}</div>` : ''}
     ${whenField('cfCall', callOf(ev, rid))}<div class="err" id="cfErr"></div>`;
   const d = dialog(`Crew for ${r.label}`, body, [{ label: 'Cancel' }, { label: 'Save', cls: 'primary', run: async d => {
-    const ids = $$('[data-cfp]:checked', d).map(x => x.value), call = readWhen('cfCall');
-    const ops = [{ op: 'update', path: 'events/' + eid, data: r.temp ? { callBy: { ...(ev.callBy || {}), [rid]: call } } : { assign: { ...(ev.assign || {}), [rid]: ids }, callBy: { ...(ev.callBy || {}), [rid]: call } } }];
+    const ids = $$('[data-cfp]:checked', d).map(x => x.value), call = readWhen('cfCall'), m = $('#cfM').value.trim();
+    const data = { callBy: { ...(ev.callBy || {}), [rid]: call } };
+    if (!r.temp) data.assign = { ...(ev.assign || {}), [rid]: ids };
+    if (m !== mach) {
+      const log = ((ev.machines || {})[rid] || (mach ? [{ m: mach, at: ev.startMs, by: null, why: 'Usual' }] : [])).slice();
+      log.push({ m, at: Date.now(), by: S.me, why: $('#cfMW').value }); data.machines = { ...(ev.machines || {}), [rid]: log };
+    }
+    const ops = [{ op: 'update', path: 'events/' + eid, data }];
     if (r.temp) ops.push({ op: 'update', path: 'routes/' + rid, data: { members: ids, crewLabel: crewText(ids) } });
     if (ci && ids.length) ops.push({ op: 'update', path: 'crews/' + ci.id, data: { crew: ids } });
-    try { await backend.batch(ops); d.close(); toast(`${r.label}: crew saved`); } catch (e) { $('#cfErr').textContent = errText(e); }
+    try { await backend.batch(ops); d.close(); toast(`${r.label}: saved`); } catch (e) { $('#cfErr').textContent = errText(e); }
   } }]);
   wireWhen(d);
 }
+/* Note to crew: shows at the top of their route on the crew app until cleared. rid '*' = every crew in the event. */
+function noteForm(eid, rid, after) {
+  const ev = evById(eid), r = S.routes.find(x => x.id === rid); if (!ev || (rid !== '*' && !r)) return;
+  const cur = (ev.notes || {})[rid];
+  const save = async (d, text) => {
+    const notes = { ...(ev.notes || {}) }; if (text) notes[rid] = { text, by: S.me, at: Date.now() }; else delete notes[rid];
+    try { await backend.update('events/' + eid, { notes }); d.close(); toast(text ? 'Note sent: crews see it now' : 'Note cleared'); if (after) setTimeout(after, 50); } catch (e) { toast(errText(e), 'bad'); }
+  };
+  dialog(rid === '*' ? `Note to every crew · ${ev.name}` : `Note to ${r.label}`, `<p class="small muted">Shows at the top of their route on the crew app, and their phone buzzes. Stays until you clear it.${cur ? ` Last sent ${t12(cur.at)} by ${esc(first(cur.by))}.` : ''}</p>
+    <textarea id="ntT" rows="4" placeholder="e.g. Do Fidelity first, client called. Salt only at Southland.">${esc(cur ? cur.text : '')}</textarea>`,
+    [{ label: 'Cancel', run: d => { d.close(); if (after) after(); } }, ...(cur ? [{ label: 'Clear note', run: d => save(d, '') }] : []), { label: 'Send', cls: 'primary', run: d => save(d, $('#ntT').value.trim()) }]);
+}
+/* Event details: snowfall and trigger (for billing), note to every crew, crew start time. Any office admin. */
+function eventForm(eid) {
+  const ev = evById(eid); if (!ev) return;
+  const allNote = (ev.notes || {})['*'];
+  const d = dialog('Event details', `<label class="f" for="edN">Name</label><input id="edN" value="${esc(ev.name || '')}">${snowFields(ev)}
+    <label class="f" for="edNote">Note to every crew <span class="muted small">(optional)</span></label><textarea id="edNote" rows="2">${esc(allNote ? allNote.text : '')}</textarea>
+    ${whenField('edCall', ev.callMs)}<p class="small muted">Routes you gave their own start time with + Add crew keep it.</p><div class="err" id="edErr"></div>`,
+    [{ label: 'Cancel' }, { label: 'Save', cls: 'primary', run: async d => {
+      const notes = { ...(ev.notes || {}) }, t = $('#edNote').value.trim();
+      if (t && (!allNote || allNote.text !== t)) notes['*'] = { text: t, by: S.me, at: Date.now() }; else if (!t) delete notes['*'];
+      try { await backend.update('events/' + eid, { name: $('#edN').value.trim() || ev.name, ...readSnow(), notes, callMs: readWhen('edCall') }); d.close(); toast('Saved'); } catch (e) { $('#edErr').textContent = errText(e); }
+    } }]);
+  wireWhen(d);
+}
+const TRIGGERS = ['2 cm sidewalks', '5 cm plow', '2 cm sidewalks / 5 cm plow', 'Ice / freezing rain: sanding', 'Drifting'];
+function snowFields(ev) {
+  ev = ev || {};
+  return `<div class="two"><div><label class="f" for="snCm">Snowfall (cm)</label><input id="snCm" inputmode="decimal" value="${ev.snowCm ?? ''}" placeholder="e.g. 6"></div>
+    <div><label class="f" for="snTr">Trigger</label><input id="snTr" list="snTrL" value="${esc(ev.trigger || '')}" placeholder="What set it off"><datalist id="snTrL">${TRIGGERS.map(t => `<option value="${esc(t)}">`).join('')}</datalist></div></div>`;
+}
+const readSnow = () => { const c = $('#snCm').value.trim(); return { snowCm: c === '' || isNaN(+c) ? null : +c, trigger: $('#snTr').value.trim() }; };
+
+/* ---------- Client calls: who called about which site, sent on to the crew as a note if needed ---------- */
+function callLine(c, withBtn) {
+  const s = S.sites[c.siteId] || { name: c.siteId };
+  return `<div class="row" style="justify-content:space-between;gap:8px;border-top:1px solid var(--line);padding:6px 0;margin-top:4px"><div class="small"><b>${esc(s.name)}</b> <span class="flag ${c.kind === 'Complaint' ? 'red' : 'amber'}">${esc(c.kind || 'Call')}</span> <span class="muted">${esc(dayTime(c.at))} · ${esc(c.who || 'caller not noted')} · taken by ${esc(first(c.by))}</span><br>${esc(c.text || '')}
+    ${c.open ? '' : `<br><span class="muted">✓ Resolved ${esc(dayTime(c.doneAt))} by ${esc(first(c.doneBy))}${c.fix ? ': ' + esc(c.fix) : ''}</span>`}</div>
+    ${withBtn && c.open ? `<button class="btn sm" type="button" data-callok="${esc(c.id)}">Resolved</button>` : ''}</div>`;
+}
+function wireCalls(root) {
+  const lc = $('#logCall', root); if (lc) lc.onclick = () => callForm(null);
+  $$('[data-callok]', root).forEach(b => b.onclick = () => resolveCall(b.dataset.callok));
+}
+function resolveCall(id, after) {
+  dialog('Mark the call resolved', `<label class="f" for="rcF">What was done <span class="muted small">(optional)</span></label><input id="rcF" placeholder="e.g. Crew went back at 6:10 AM">`,
+    [{ label: 'Cancel', run: d => { d.close(); if (after) after(); } }, { label: 'Resolved', cls: 'primary', run: async d => {
+      try { await backend.update('calls/' + id, { open: false, doneBy: S.me, doneAt: Date.now(), fix: $('#rcF').value.trim() }); d.close(); toast('Call resolved'); if (after) setTimeout(after, 50); } catch (e) { toast(errText(e), 'bad'); }
+    } }]);
+}
+// Running routes a site is on tonight (not skipped).
+const liveOn = siteId => running().flatMap(ev => evRoutes(ev).filter(r => evStops(ev, r, S.sites).some(x => x.siteId === siteId && !x.skip)).map(r => ({ ev, r })));
+function callForm(siteId, after) {
+  const opts = Object.values(S.sites).sort((a, b) => a.name.localeCompare(b.name));
+  const body = `${siteId ? `<p style="margin:6px 0"><b>${esc(S.sites[siteId].name)}</b> <span class="muted small">${esc(S.sites[siteId].owner || '')}</span></p>`
+      : `<label class="f">Which site</label><input id="clFind" type="search" placeholder="Type a name, client or address" autocomplete="off"><select id="clSite" style="margin-top:6px">${opts.map(s => `<option value="${esc(s.id)}">${esc(s.name)}${s.owner ? ' · ' + esc(s.owner) : ''}</option>`).join('')}</select>`}
+    <div class="two"><div><label class="f" for="clWho">Who called</label><input id="clWho" placeholder="Name / company"></div>
+      <div><label class="f" for="clK">Type</label><select id="clK"><option>Complaint</option><option>Request</option><option>Info</option></select></div></div>
+    <label class="f" for="clT">What they said</label><textarea id="clT" rows="3"></textarea>
+    <div id="clSendB"></div><div class="err" id="clErr"></div>`;
+  const d = dialog('Log a client call', body, [{ label: 'Cancel', run: d => { d.close(); if (after) after(); } }, { label: 'Save call', cls: 'primary', run: async d => {
+    const sid = siteId || $('#clSite').value, text = $('#clT').value.trim(), s = S.sites[sid];
+    if (!sid || !text) { $('#clErr').textContent = 'Pick the site and type what they said.'; return; }
+    const on = liveOn(sid), send = $('#clSend') && $('#clSend').checked, id = backend.newId('calls');
+    const ops = [{ op: 'set', path: 'calls/' + id, data: { siteId: sid, at: Date.now(), by: S.me, who: $('#clWho').value.trim(), kind: $('#clK').value, text, open: true, eventId: on[0] ? on[0].ev.id : null, routeIds: on.map(x => x.r.id) } }];
+    if (send) {
+      const byEv = {}; for (const { ev, r } of on) (byEv[ev.id] = byEv[ev.id] || []).push(r.id);
+      for (const [eid, rids] of Object.entries(byEv)) {
+        const ev = evById(eid), notes = { ...(ev.notes || {}) };
+        for (const rid of rids) { const old = notes[rid] ? notes[rid].text + '\n' : ''; notes[rid] = { text: `${old}${s.name}: client called. ${text}`, by: S.me, at: Date.now() }; }
+        ops.push({ op: 'update', path: 'events/' + eid, data: { notes } });
+      }
+    }
+    try { await backend.batch(ops); d.close(); toast(send ? 'Call saved and sent to the crew' : 'Call saved'); if (after) setTimeout(after, 50); } catch (e) { $('#clErr').textContent = errText(e); }
+  } }]);
+  const sendBox = () => { const sid = siteId || $('#clSite').value, on = sid ? liveOn(sid) : [];
+    $('#clSendB').innerHTML = on.length ? `<label class="f"><input type="checkbox" id="clSend" checked style="width:auto"> Send it to the crew as a note (${on.map(x => esc(x.r.label)).join(', ')})</label>` : '<p class="small muted">This site isn’t on a running route, so it’s just logged.</p>'; };
+  if (!siteId) {
+    $('#clSite').value = ''; $('#clSite').onchange = sendBox;
+    $('#clFind').oninput = () => {
+      const w = $('#clFind').value.toLowerCase().split(/\s+/).filter(Boolean); let firstHit = null;
+      $$('#clSite option').forEach(o => { const s = S.sites[o.value] || {}, hay = [o.textContent, ...addrList(s.addresses)].join(' ').toLowerCase(), hit = w.every(x => hay.includes(x)); o.hidden = !hit; if (hit && !firstHit) firstHit = o; });
+      $('#clSite').value = firstHit ? firstHit.value : ''; sendBox();
+    };
+  }
+  sendBox();
+  return d;
+}
+/* Details & fixes: every stop tonight, with visit fixes, skip / move / client calls, notes and the machine log. */
+function routeDetail(rid, eid) {
+  const r = S.routes.find(x => x.id === rid), ev = evById(eid); if (!r || !ev) return;
+  const st = routeStats(r, visitsOf(eid), ev), live = ev.active === true, note = (ev.notes || {})[rid], ml = (ev.machines || {})[rid];
+  const head = `<p class="muted small">${esc(ev.name || '')}. Times are when the crew tapped Start and Complete.</p>
+    ${note ? `<div class="small" style="padding:5px 8px;border-radius:6px;background:color-mix(in srgb, var(--accent) 12%, transparent);margin-bottom:6px">📝 <b>Note to crew</b> (${t12(note.at)}): ${esc(note.text)}</div>` : ''}
+    ${ml ? `<div class="small muted" style="margin-bottom:6px">🚜 Machine: ${ml.map(x => `${esc(x.m)} ${x.at ? t12(x.at) : ''}${x.why ? ' (' + esc(x.why) + ')' : ''}`).join(' → ')}</div>` : ''}`;
+  const body = head + st.list.map(s => {
+    const vs = st.vOf(s), sv = svcInfo(s.siteId, eid), calls = S.calls.filter(c => c.siteId === s.siteId && (c.open || c.eventId === eid));
+    const busy = vs.some(v => v.status === 'open' || v.status === 'done');
+    const acts = live ? (s.skip
+        ? `<button class="link" data-unskip="${esc(s.siteId)}" type="button">${s.skip.to ? 'Undo the move' : 'Undo skip'}</button>`
+        : `${busy ? '' : `<button class="link" data-skip="${esc(s.siteId)}" type="button">Skip tonight</button> · <button class="link" data-move="${esc(s.siteId)}" type="button">Move to another route</button> · `}<button class="link" data-scall="${esc(s.siteId)}" type="button">📞 Log call</button>`) : '';
+    return `<div class="stoprow" style="${s.skip ? 'opacity:.6' : ''}"><span class="n">${s.n ?? '–'}</span><div><b>${esc(s.site.name)}</b> <span class="muted small">${esc(hrs(s.lo, s.hi))}</span>
+      ${s.added ? ` <span class="flag green">${s.from ? 'moved here from ' + esc((S.routes.find(x => x.id === s.from) || {}).label || 'another route') : 'added tonight'}</span>` : ''}
+      ${s.skip ? ` <span class="flag amber">${esc(s.skip.why || 'Skipped')}</span>` : ''}
+      ${sv.no ? ` <span class="flag ${sv.extra ? 'red' : 'green'}">${esc(svcText(sv))}${sv.extra ? ': extra billing' : ''}</span>` : ''}
+      ${vs.length ? vs.map(v => `<div class="small">${v.status === 'done' ? '✓' : '●'} ${visitLine(v, s.site)}
+        <span class="noprint">${v.status === 'open' ? `<button class="link" data-close="${v.id}" type="button">Close now</button> · ` : ''}<button class="link" data-edit="${v.id}" type="button">Edit times</button> · <button class="link" data-del="${v.id}" type="button">Delete</button></span></div>`).join('')
+        : `<div class="small muted">${s.skip ? 'Not needed tonight' : 'Not visited'}</div>`}
+      ${calls.map(c => callLine(c, true)).join('')}
+      ${acts ? `<div class="small noprint" style="margin-top:3px">${acts}</div>` : ''}</div><span></span></div>`;
+  }).join('');
+  const again = () => routeDetail(rid, eid);
+  const d = dialog(`${r.label} · ${st.done.length}/${st.stops.length} done`, body, [...(live ? [{ label: '+ Add a site', run: () => addForm(r, again, ev) }, { label: '📝 Note to crew', run: () => noteForm(eid, rid, again) }] : []), { label: 'Close', cls: 'primary' }]);
+  $$('[data-close]', d).forEach(b => twoTap(b, 'Tap again to close it now', () => upd(b.dataset.close, { status: 'done', endMs: Date.now(), endBy: S.me, editedBy: S.me, editedMs: Date.now() }, rid, eid)));
+  $$('[data-del]', d).forEach(b => twoTap(b, 'Tap again to delete this visit', () => backend.del('visits/' + b.dataset.del).then(() => { toast('Visit deleted'); again(); }).catch(e => toast(errText(e), 'bad'))));
+  $$('[data-edit]', d).forEach(b => b.onclick = () => editVisit(b.dataset.edit, rid, eid));
+  $$('[data-skip]', d).forEach(b => b.onclick = () => skipForm(rid, eid, b.dataset.skip));
+  $$('[data-unskip]', d).forEach(b => b.onclick = () => unskip(rid, eid, b.dataset.unskip));
+  $$('[data-move]', d).forEach(b => b.onclick = () => moveSite(rid, eid, b.dataset.move));
+  $$('[data-scall]', d).forEach(b => b.onclick = () => callForm(b.dataset.scall, again));
+  $$('[data-callok]', d).forEach(b => b.onclick = () => resolveCall(b.dataset.callok, again));
+}
+/* Tonight-only route changes live on the event (ev.mods), never on the route itself. */
+function modsData(eid, edits, base) {
+  const mods = JSON.parse(JSON.stringify(base || (evById(eid) || {}).mods || {}));
+  for (const [rid, fn] of Object.entries(edits)) { mods[rid] = mods[rid] || {}; fn(mods[rid]); }
+  return mods;
+}
+const dropAdd = (m, siteId) => { m.add = (m.add || []).filter(a => a.siteId !== siteId); };
+const dropSkip = (m, siteId) => { if (m.skip) delete m.skip[siteId]; };
+function skipForm(rid, eid, siteId) {
+  const s = S.sites[siteId] || {}, again = () => routeDetail(rid, eid);
+  dialog(`Skip ${s.name} tonight`, `<label class="f" for="skW">Why</label><select id="skW"><option>Site closed</option><option>Client cancelled</option><option>Not needed: not enough snow</option><option>Blocked / can’t get in</option><option value="">Other (type below)</option></select>
+    <input id="skT" placeholder="Details (optional)" style="margin-top:6px">
+    <p class="small muted">The crew sees it greyed out with the reason and it drops out of their count. The report shows it as skipped, not missed. The route itself doesn’t change.</p>`,
+    [{ label: 'Cancel', run: again }, { label: 'Skip it', cls: 'primary', run: async () => {
+      const why = [$('#skW').value, $('#skT').value.trim()].filter(Boolean).join(': ') || 'Skipped';
+      const ev = evById(eid), r = S.routes.find(x => x.id === rid), own = (r.stops || []).some(x => x.siteId === siteId);
+      // A site only added tonight just comes off again; a regular stop is marked skipped.
+      const mods = modsData(eid, { [rid]: m => { if (own) { m.skip = m.skip || {}; m.skip[siteId] = { why, by: S.me, at: Date.now() }; } else dropAdd(m, siteId); } }, ev.mods);
+      try { await backend.update('events/' + eid, { mods }); toast(own ? 'Skipped for tonight' : 'Taken off for tonight'); again(); } catch (e) { toast(errText(e), 'bad'); }
+    } }]);
+}
+async function unskip(rid, eid, siteId) {
+  const ev = evById(eid), sk = (((ev.mods || {})[rid] || {}).skip || {})[siteId] || {};
+  const ops = [];
+  if (sk.to && sk.toEv && sk.toEv !== eid) {
+    ops.push({ op: 'update', path: 'events/' + eid, data: { mods: modsData(eid, { [rid]: m => dropSkip(m, siteId) }) } });
+    ops.push({ op: 'update', path: 'events/' + sk.toEv, data: { mods: modsData(sk.toEv, { [sk.to]: m => dropAdd(m, siteId) }) } });
+  } else {
+    const edits = { [rid]: m => dropSkip(m, siteId) }; if (sk.to) edits[sk.to] = m => dropAdd(m, siteId);
+    ops.push({ op: 'update', path: 'events/' + eid, data: { mods: modsData(eid, edits) } });
+  }
+  try { await backend.batch(ops); toast(sk.to ? 'Moved back' : 'Back on the route'); routeDetail(rid, eid); } catch (e) { toast(errText(e), 'bad'); }
+}
+/* Move a site to another running route for tonight: it comes off this one (marked "moved") and goes on theirs, at the end or as their next stop. */
+function moveSite(rid, eid, siteId) {
+  const s = S.sites[siteId] || {}, again = () => routeDetail(rid, eid), r = S.routes.find(x => x.id === rid);
+  const targets = running().flatMap(e => evRoutes(e).filter(x => !(x.id === rid && e.id === eid)).map(x => ({ e, x })));
+  if (!targets.length) { toast('No other route is running', 'bad'); return; }
+  dialog(`Move ${s.name}`, `<label class="f" for="mvT">To which route</label><select id="mvT">${targets.map(({ e, x }, i) => {
+      const st = routeStats(x, visitsOf(e.id), e);
+      return `<option value="${i}">${esc(x.label)} · ${st.done.length}/${st.stops.length} done${running().length > 1 ? ' · ' + esc(e.name || '') : ''}</option>`; }).join('')}</select>
+    <label class="f" for="mvP">Where on their list</label><select id="mvP"><option value="next">Next up (right after the site they’re on)</option><option value="end">At the end</option></select>
+    <p class="small muted">For tonight only. Both crews see the change right away; this route shows it as moved.</p><div class="err" id="mvErr"></div>`,
+    [{ label: 'Cancel', run: again }, { label: 'Move it', cls: 'primary', run: async () => {
+      const { e: te, x: tr } = targets[+$('#mvT').value], tst = routeStats(tr, visitsOf(te.id), te);
+      const tItem = tst.list.find(y => y.siteId === siteId);
+      if (tItem && !tItem.skip) { $('#mvErr').textContent = `${tr.label} already has this site.`; return; }
+      let pos = null;
+      if ($('#mvP').value === 'next') { const nx = tst.open ? tst.stops[tst.stops.findIndex(y => y.siteId === tst.open.siteId) + 1] : tst.nextS; pos = nx ? tst.list.findIndex(y => y.siteId === nx.siteId) : null; }
+      const src = evStops(evById(eid), r, S.sites).find(y => y.siteId === siteId) || {}, own = (r.stops || []).some(y => y.siteId === siteId);
+      const srcEdit = m => { if (own) { m.skip = m.skip || {}; m.skip[siteId] = { why: 'Moved to ' + tr.label, to: tr.id, toEv: te.id, by: S.me, at: Date.now() }; } else dropAdd(m, siteId); };
+      const tgtEdit = m => { dropSkip(m, siteId); if (!tItem) { dropAdd(m, siteId); m.add = [...(m.add || []), { siteId, lo: src.lo ?? null, hi: src.hi ?? null, pos, from: rid, by: S.me, at: Date.now() }]; } };
+      const ops = te.id === eid ? [{ op: 'update', path: 'events/' + eid, data: { mods: modsData(eid, { [rid]: srcEdit, [tr.id]: tgtEdit }) } }]
+        : [{ op: 'update', path: 'events/' + eid, data: { mods: modsData(eid, { [rid]: srcEdit }) } }, { op: 'update', path: 'events/' + te.id, data: { mods: modsData(te.id, { [tr.id]: tgtEdit }) } }];
+      try { await backend.batch(ops); toast(`Moved to ${tr.label}`); again(); } catch (err) { $('#mvErr').textContent = errText(err); }
+    } }]);
+}
+
 function visitLine(v, site) {
   const fl = [];
   if (v.status === 'open') fl.push(`<span class="flag amber">open ${dur(Date.now() - v.startMs)}</span>`);
@@ -267,22 +533,6 @@ function visitLine(v, site) {
   if (v.editedBy) fl.push(`<span class="flag green">edited by ${esc(first(v.editedBy))}</span>`);
   return `${t12(v.startMs)}–${v.endMs ? t12(v.endMs) : '…'} ${v.endMs ? '· ' + dur(v.endMs - v.startMs) : ''} · ${esc((v.crew || [v.startBy]).map(first).join(', '))}
     ${v.weather ? ' · 🌡 ' + esc(wxText(v.weather)) : ''}${v.nfMs ? ' · Nektar & FLHA ✓' : ''} ${v.startGeo ? `· <a href="${geoLink(v.startGeo)}" target="_blank" rel="noopener">start GPS</a>` : ''} ${v.endGeo ? `<a href="${geoLink(v.endGeo)}" target="_blank" rel="noopener">end GPS</a>` : ''} ${fl.join('')}`;
-}
-function routeDetail(rid, eid) {
-  const r = S.routes.find(x => x.id === rid), ev = evById(eid); if (!r || !ev) return;
-  const st = routeStats(r, visitsOf(eid));
-  const body = `<p class="muted small">${esc(ev.name || '')}. Times are when the crew tapped Start and Complete.</p>` + st.stops.map(s => {
-    const vs = st.vOf(s);
-    return `<div class="stoprow"><span class="n">${s.n}</span><div><b>${esc(s.site.name)}</b> <span class="muted small">${esc(hrs(s.lo, s.hi))}</span>
-      ${vs.length ? vs.map(v => `<div class="small">${v.status === 'done' ? '✓' : '●'} ${visitLine(v, s.site)}
-        <span class="noprint">${v.status === 'open' ? `<button class="link" data-close="${v.id}" type="button">Close now</button> · ` : ''}<button class="link" data-edit="${v.id}" type="button">Edit times</button> · <button class="link" data-del="${v.id}" type="button">Delete</button></span></div>`).join('')
-        : '<div class="small muted">Not visited</div>'}</div><span></span></div>`;
-  }).join('');
-  const canAdd = r.temp && ev.active === true;
-  const d = dialog(`${r.label} · ${st.done.length}/${st.stops.length} done`, body, [...(canAdd ? [{ label: '+ Add a site', cls: 'primary', run: () => addForm(r, () => routeDetail(rid, eid)) }] : []), { label: 'Close' }]);
-  $$('[data-close]', d).forEach(b => twoTap(b, 'Tap again to close it now', () => upd(b.dataset.close, { status: 'done', endMs: Date.now(), endBy: S.me, editedBy: S.me, editedMs: Date.now() }, rid, eid)));
-  $$('[data-del]', d).forEach(b => twoTap(b, 'Tap again to delete this visit', () => backend.del('visits/' + b.dataset.del).then(() => { toast('Visit deleted'); routeDetail(rid, eid); }).catch(e => toast(errText(e), 'bad'))));
-  $$('[data-edit]', d).forEach(b => b.onclick = () => editVisit(b.dataset.edit, rid, eid));
 }
 function upd(id, data, rid, eid) { backend.update('visits/' + id, data).then(() => { toast('Saved'); if (rid) setTimeout(() => routeDetail(rid, eid), 50); }).catch(e => toast(errText(e), 'bad')); }
 const toLocal = ms => { if (!ms) return ''; const d = new Date(ms - new Date(ms).getTimezoneOffset() * 60000); return d.toISOString().slice(0, 16); };
@@ -308,13 +558,15 @@ function events(p) {
   const hiddenN = S.routes.filter(r => !r.archived && r.hidden).length;
   p.innerHTML = `${run.length ? `<h2>Running now</h2>${run.map(e => `<div class="card"><div class="row" style="justify-content:space-between"><div><b>${esc(e.name)}</b>
         <div class="muted small">Started ${esc(dayTime(e.startMs))}${e.callMs ? ' · crews start <b>' + esc(whenTxt(e.callMs)) + '</b>' : ''} · ${evRoutes(e).map(r => esc(r.label)).join(', ')}</div></div>
-        <button class="btn danger" data-end="${e.id}" type="button">${e.quick ? 'End this quick job' : e.checks ? 'End these site checks' : 'End this snow event'}</button></div></div>`).join('')}
+        <div class="row"><button class="btn" data-evd="${e.id}" type="button">Event details</button><button class="btn danger" data-end="${e.id}" type="button">${e.quick ? 'End this quick job' : e.checks ? 'End these site checks' : 'End this snow event'}</button></div></div></div>`).join('')}
       <p class="small muted">Save its report first if you want a copy (Reports tab).</p>` : ''}
     <div class="card"><h2>Start a snow event</h2>
       <p class="muted small">Tick the routes going out. You can run more than one snow event at once, for example sidewalks at 5 AM and plows at 8 PM. A route already in a running event can’t be added to another.</p>
       <label class="f" for="evn">Name</label><input id="evn" value="${esc(def)}">
       ${whenField('evCall', null)}
       <p class="small muted" style="margin-top:2px">Every route in it gets this start time. Change one route’s time or crew on the Live dashboard with <b>+ Add crew</b>.</p>
+      ${snowFields(null)}
+      <label class="f" for="evNote">Note to every crew <span class="muted small">(optional: shows at the top of their route)</span></label><textarea id="evNote" rows="2" placeholder="e.g. Heavy drifting in Bearspaw: sand every entrance"></textarea>
       ${plans.map(([pl, rs]) => `<h3 class="row" style="justify-content:space-between">${esc(PLANS[pl].label)} <button class="link" data-all="${pl}" type="button">Select all</button></h3>
         <div class="checks">${rs.map(r => `<label style="${busy[r.id] ? 'opacity:.55' : ''}"><input type="checkbox" data-plan="${pl}" value="${r.id}" ${busy[r.id] ? 'disabled' : ''}>
           ${esc(r.label)}${r.crewLabel ? ' · ' + esc(r.crewLabel) : ''}${busy[r.id] ? ` <span class="small muted">(in ${esc(busy[r.id].name)})</span>` : ''}</label>`).join('')}</div>`).join('')}
@@ -334,7 +586,8 @@ function events(p) {
     const id = backend.newId('events');
     try {
       const callMs = readWhen('evCall');
-      await backend.set('events/' + id, { name: $('#evn').value.trim() || def, routes, startMs: Date.now(), startedBy: S.me, active: true, callMs });
+      const nt = $('#evNote').value.trim();
+      await backend.set('events/' + id, { name: $('#evn').value.trim() || def, routes, startMs: Date.now(), startedBy: S.me, active: true, callMs, ...readSnow(), notes: nt ? { '*': { text: nt, by: S.me, at: Date.now() } } : {} });
       ensureVisits(id); S.viewEventId = null; S.tab = 'dash'; lsSet('dr-admin-tab', 'dash'); toast(callMs ? 'Snow event sent out · crews start ' + whenTxt(callMs) : 'Snow event started'); drawNow();
     } catch (e) { toast(errText(e), 'bad'); }
   });
@@ -345,6 +598,7 @@ function events(p) {
     try { await backend.batch([{ op: 'update', path: 'events/' + b.dataset.end, data: { active: false, endMs: Date.now(), endedBy: S.me } }, ...temp]); toast(ev.quick ? 'Quick job ended' : ev.checks ? 'Site checks ended' : 'Snow event ended'); } catch (e) { toast(errText(e), 'bad'); }
   }));
   wireQuickJob(p); wireChecks(p); wireWhen(p);
+  $$('[data-evd]', p).forEach(b => b.onclick = () => eventForm(b.dataset.evd));
   $$('[data-editev]', p).forEach(b => b.onclick = () => editEvent(b.dataset.editev));
   $$('[data-delev]', p).forEach(b => twoTap(b, 'Tap again to delete for good', () => deleteEvent(b.dataset.delev)));
   $$('[data-view]', p).forEach(b => b.onclick = () => { S.viewEventId = b.dataset.view; ensureVisits(S.viewEventId); S.tab = 'dash'; drawNow(); });
@@ -604,13 +858,16 @@ function siteDetail(id) {
     <p class="row" style="margin:8px 0"><a class="btn sm" href="${esc(mapLink(s))}" target="_blank" rel="noopener">Open in Google Maps ↗</a>
       <a class="btn sm" href="https://www.google.com/maps/dir/${YARD.q}/${siteQ(s)}" target="_blank" rel="noopener">Directions from Yard 1 ↗</a></p>
     ${note('Deadline', s.deadline, true)}${note('Access', s.access)}${note('Snow piles', s.piles)}${note('Hazards', s.hazards)}${note('Notes', s.notes)}
+    ${(sv => `<p class="small" style="margin:8px 0 0"><b>${sv.count}</b> service${sv.count === 1 ? '' : 's'} this month${sv.max ? ` · ${sv.max} included${sv.count > sv.max ? ` · <span class="flag red">${sv.count - sv.max} extra billing</span>` : ''}` : ''}</p>`)(svcInfo(id, null))}
+    ${S.calls.filter(c => c.siteId === id).length ? `<h3>Client calls</h3>${S.calls.filter(c => c.siteId === id).map(c => callLine(c, true)).join('')}` : ''}
     <h3>Routes it’s on</h3>
     ${rs.map(r => { const st = (r.stops || []).find(x => x.siteId === id) || {};
       return `<div class="row" style="justify-content:space-between;border-left:5px solid ${esc(r.color || '#1d5fa8')};padding:4px 0 4px 8px;margin-top:4px">
         <div class="small"><b>${esc(r.label)}</b> <span class="muted">· ${esc(PLANS[r.plan].short)} · stop ${stopNo(r, id)} of ${stopsOf(r).length}${hrs(st.lo, st.hi) ? ' · ' + esc(hrs(st.lo, st.hi)) : ''}${(r.members || []).length ? ' · ' + esc(r.members.map(pname).join(', ')) : ''}</span></div>
         <button class="btn sm" data-sdroute="${esc(r.id)}" type="button">View route</button></div>`; }).join('') || '<p class="small muted">Not on any route.</p>'}`;
-  const d = dialog(s.name, body, [{ label: 'Close' }, { label: 'Edit site', run: () => editSite(id) }, { label: 'Copy as new site', run: () => newSite(id) }, { label: '+ Quick job', cls: 'primary', run: () => adQuickJob(id) }]);
+  const d = dialog(s.name, body, [{ label: 'Close' }, { label: 'Edit site', run: () => editSite(id) }, { label: 'Copy as new site', run: () => newSite(id) }, { label: '📞 Log call', run: () => callForm(id, () => siteDetail(id)) }, { label: '+ Quick job', cls: 'primary', run: () => adQuickJob(id) }]);
   $$('[data-sdroute]', d).forEach(b => b.onclick = () => { d.close(); openRoute(b.dataset.sdroute); });
+  $$('[data-callok]', d).forEach(b => b.onclick = () => resolveCall(b.dataset.callok, () => siteDetail(id)));
   if (hasPin) drawSiteMap($('#smap', d), s);
 }
 /* Put one address on a quick job: a new one sent out now, one that's running, or a new one you add more sites to first. */
@@ -656,8 +913,8 @@ function adQuickJob(id) {
 function reportRows(ev, routeId) {
   const rows = [], vis = visitsOf(ev.id);
   for (const r of evRoutes(ev).filter(r => !routeId || r.id === routeId)) {
-    const st = routeStats(r, vis);
-    for (const s of st.stops) {
+    const st = routeStats(r, vis, ev);
+    for (const s of st.list) {
       const vs = st.vOf(s);
       if (!vs.length) rows.push({ r, s, v: null });
       vs.forEach(v => rows.push({ r, s, v }));
@@ -666,8 +923,10 @@ function reportRows(ev, routeId) {
   return rows;
 }
 function rowFlags(s, v) {
-  if (!v) return 'NOT DONE';
+  if (!v) return s.skip ? 'Skipped: ' + (s.skip.why || '') : 'NOT DONE';
   const f = [];
+  if (s.added) f.push(s.from ? 'Moved here from ' + ((S.routes.find(x => x.id === s.from) || {}).label || 'another route') : 'Added for this event');
+  if (v.status === 'done') { const sv = svcInfo(v.siteId, v.eventId); if (sv.no) f.push(svcText(sv) + (sv.extra ? ': EXTRA BILLING' : '')); }
   if (v.status === 'open') f.push('Still open');
   if (v.status === 'done' && v.endMs - v.startMs < SHORT_MS) f.push('Under 5 min');
   if (!v.startGeo || (v.status === 'done' && !v.endGeo)) f.push('No GPS');
@@ -693,10 +952,10 @@ function reports(p) {
   if (!ev) { $('#rbody').innerHTML = '<p class="muted">No snow events yet.</p>'; return; }
   $('#rev').onchange = () => { S.repEventId = $('#rev').value; ensureVisits(S.repEventId); $('#rev').blur(); drawNow(); };
   const body = () => {
-    const rows = reportRows(ev, $('#rrt').value), doneN = rows.filter(x => x.v && x.v.status === 'done').length;
-    $('#rbody').innerHTML = `<h2>${esc(ev.name)}</h2><p class="muted">Started ${esc(dayTime(ev.startMs))}${ev.endMs ? ' · ended ' + esc(dayTime(ev.endMs)) : ''} · ${doneN} completed visits · ${rows.filter(x => !x.v).length} sites not done</p>${wxSummary(rows)}
+    const rows = reportRows(ev, $('#rrt').value), doneN = rows.filter(x => x.v && x.v.status === 'done').length, skipN = rows.filter(x => !x.v && x.s.skip).length;
+    $('#rbody').innerHTML = `<h2>${esc(ev.name)}</h2><p class="muted">Started ${esc(dayTime(ev.startMs))}${ev.endMs ? ' · ended ' + esc(dayTime(ev.endMs)) : ''} · ${doneN} completed visits · ${rows.filter(x => !x.v && !x.s.skip).length} sites not done${skipN ? ` · ${skipN} skipped` : ''}${ev.snowCm != null ? ` · <b>${esc(ev.snowCm)} cm</b> snowfall` : ''}${ev.trigger ? ' · trigger: ' + esc(ev.trigger) : ''}</p>${wxSummary(rows)}
       <div class="tscroll"><table class="t"><thead><tr><th>Route</th><th>#</th><th>Site</th><th>Bill to</th><th>Address(es)</th><th>Visit</th><th>Start</th><th>Complete</th><th>Time on site</th><th>Planned</th><th>Weather at start</th><th>Crew</th><th>Nektar &amp; FLHA</th><th>GPS</th><th>Flags</th></tr></thead><tbody>
-      ${rows.map(({ r, s, v }) => `<tr style="${v ? '' : 'background:var(--warn-bg)'}"><td>${esc(r.label)}</td><td>${s.n}</td><td><b>${esc(s.site.name)}</b></td><td>${esc(s.site.billTo || s.site.owner || '')}</td><td>${addrList(s.site.addresses).map(esc).join('<br>')}</td>
+      ${rows.map(({ r, s, v }) => `<tr style="${v || s.skip ? '' : 'background:var(--warn-bg)'}"><td>${esc(r.label)}</td><td>${s.n ?? '–'}</td><td><b>${esc(s.site.name)}</b></td><td>${esc(s.site.billTo || s.site.owner || '')}</td><td>${addrList(s.site.addresses).map(esc).join('<br>')}</td>
         <td>${v ? v.n || 1 : ''}</td><td>${v ? esc(dayTime(v.startMs)) : ''}</td><td>${v && v.endMs ? esc(dayTime(v.endMs)) : ''}</td><td>${v && v.endMs ? dur(v.endMs - v.startMs) : ''}</td><td>${esc(hrs(s.lo, s.hi))}</td>
         <td>${v && v.weather ? esc(wxText(v.weather)) : ''}</td><td>${v ? esc((v.crew || []).map(first).join(', ')) : ''}</td><td>${v && v.nfMs ? 'Confirmed' : ''}</td>
         <td>${v && v.startGeo ? `<a href="${geoLink(v.startGeo)}" target="_blank" rel="noopener">start</a>` : ''} ${v && v.endGeo ? `<a href="${geoLink(v.endGeo)}" target="_blank" rel="noopener">end</a>` : ''}</td>
@@ -706,8 +965,8 @@ function reports(p) {
   $('#rprint').onclick = () => window.print();
   $('#rcsv').onclick = () => {
     const rows = reportRows(ev, $('#rrt').value), q = x => `"${String(x ?? '').replace(/"/g, '""')}"`;
-    const out = [['Snow event', 'Route', 'Stop #', 'Site', 'Client', 'Bill to', 'Address(es)', 'Visit #', 'Start', 'Complete', 'Minutes on site', 'Planned hrs', 'Temp (°C)', 'Condition', 'Wind chill', 'Wind (km/h)', 'Weather station', 'Crew', 'Nektar & FLHA', 'Start GPS', 'Complete GPS', 'Flags'].map(q).join(',')];
-    for (const { r, s, v } of rows) out.push([ev.name, r.label, s.n, s.site.name, s.site.owner, s.site.billTo || s.site.owner || '', addrList(s.site.addresses).join(' / '), v ? v.n || 1 : '', v ? dayTime(v.startMs) : '', v && v.endMs ? dayTime(v.endMs) : '',
+    const out = [['Snow event', 'Snowfall (cm)', 'Trigger', 'Route', 'Stop #', 'Site', 'Client', 'Bill to', 'Address(es)', 'Visit #', 'Start', 'Complete', 'Minutes on site', 'Planned hrs', 'Temp (°C)', 'Condition', 'Wind chill', 'Wind (km/h)', 'Weather station', 'Crew', 'Nektar & FLHA', 'Start GPS', 'Complete GPS', 'Flags'].map(q).join(',')];
+    for (const { r, s, v } of rows) out.push([ev.name, ev.snowCm ?? '', ev.trigger || '', r.label, s.n ?? '', s.site.name, s.site.owner, s.site.billTo || s.site.owner || '', addrList(s.site.addresses).join(' / '), v ? v.n || 1 : '', v ? dayTime(v.startMs) : '', v && v.endMs ? dayTime(v.endMs) : '',
       v && v.endMs ? Math.round((v.endMs - v.startMs) / 60000) : '', hrs(s.lo, s.hi),
       ...(w => [w.t ?? '', w.cond || '', w.chill ?? '', w.wind != null ? `${w.dir ? w.dir + ' ' : ''}${w.wind}${w.gust ? ' gust ' + w.gust : ''}` : '', w.place ? 'Env. Canada – ' + w.place : ''])((v && v.weather) || {}),
       v ? (v.crew || []).map(pname).join(', ') : '', v && v.nfMs ? 'Confirmed' : '',
@@ -872,6 +1131,7 @@ function siteFields(s, st, noHours) {
     <input id="sPin" placeholder="Or paste a Google Maps link, or “lat, lon”" value="${s.lat != null ? `${s.lat}, ${s.lon}` : ''}" style="margin-top:6px">
     <div class="small muted">Short “maps.app.goo.gl” links can’t be read here: open the link, then copy the long address from the browser bar.</div>
     ${noHours ? '' : `<div class="two"><div><label class="f">Planned hrs (this route)</label><input id="sLo" inputmode="decimal" value="${st.lo ?? ''}"></div><div><label class="f">Up to hrs (if a range)</label><input id="sHi" inputmode="decimal" value="${st.hi ?? ''}"></div></div>`}
+    <label class="f">Services included per month <span class="muted small">(from the contract; leave blank if unlimited. Visits past this are flagged extra billing)</span></label><input id="sMax" inputmode="numeric" value="${s.monthMax ?? ''}" placeholder="e.g. 2">
     <label class="f">Deadline (shows in red)</label><input id="sDead" value="${esc(s.deadline || '')}" placeholder="e.g. Must be done by 5:00 AM">
     <label class="f">Access: keys, gate or lockbox codes, who to call</label><input id="sAcc" value="${esc(s.access || '')}">
     <label class="f">Snow piles: where to put them, where never to pile</label><input id="sPile" value="${esc(s.piles || '')}">
@@ -889,7 +1149,7 @@ function readSite(old) {
   return { site: { name, owner: $('#sOwner').value.trim(), billTo: $('#sBill').value.trim(), addresses: $('#sAddr').value.split('\n').map(x => x.trim()).filter(Boolean),
       lat: ll ? ll.lat : (old ? old.lat ?? null : null), lon: ll ? ll.lon : (old ? old.lon ?? null : null), q: moved ? `${ll.lat},${ll.lon}` : (old ? old.q || null : null),
       pinExact: moved ? !est : (old ? old.pinExact !== false : false), deadline: $('#sDead').value.trim(), access: $('#sAcc').value.trim(), piles: $('#sPile').value.trim(),
-      hazards: $('#sHaz').value.trim(), notes: $('#sNote').value.trim(), mapFile: $('#sMap').value.trim() },
+      hazards: $('#sHaz').value.trim(), notes: $('#sNote').value.trim(), mapFile: $('#sMap').value.trim(), monthMax: num('#sMax') },
     lo: num('#sLo'), hi: num('#sHi') };
 }
 /* Map pin tools inside any site form: look the address up (OpenStreetMap), then drag the pin to the exact spot. */
@@ -991,14 +1251,18 @@ function siteForm(r, i) {
     } }]);
   wirePinTools(sd);
 }
-function addForm(r, after) {
-  const used = new Set((r.stops || []).map(s => s.siteId));
+/* Add a site to a route. From the Live dashboard (ev given) a regular route can take it for this event only, or for good. */
+function addForm(r, after, ev) {
+  const tonight = !!(ev && !r.temp && ev.active === true);
+  const used = new Set((tonight ? evStops(ev, r, S.sites).filter(x => !x.skip) : (r.stops || [])).map(s => s.siteId));
   const opts = Object.values(S.sites).filter(s => !used.has(s.id)).sort((a, b) => a.name.localeCompare(b.name));
   const d = dialog(`Add a site to ${r.label}`, `<label class="f">Find a site</label><input id="aFind" type="search" placeholder="Type a name or address to narrow the list" autocomplete="off"><select id="aPick" style="margin-top:6px"><option value="__new">+ A new site</option>${opts.map(s => `<option value="${s.id}">${esc(s.name)} – ${esc(addrList(s.addresses)[0] || '')}</option>`).join('')}</select>
-    <label class="f">Put it at stop number</label><input id="aPos" inputmode="numeric" value="${(r.stops || []).length + 1}">
+    ${tonight ? `<label class="f">Add it</label><div class="checks"><label><input type="radio" name="aWhen" value="ev" checked> For this event only <span class="small muted">(the route stays as it is)</span></label><label><input type="radio" name="aWhen" value="route"> To the route for good</label></div>` : ''}
+    <label class="f">Put it at stop number</label><input id="aPos" inputmode="numeric" value="${(tonight ? evStops(ev, r, S.sites).length : (r.stops || []).length) + 1}">
     <div id="aNew">${siteFields(null, null)}</div><div id="aOld" hidden><div class="two"><div><label class="f">Planned hrs</label><input id="oLo" inputmode="decimal"></div><div><label class="f">Up to hrs</label><input id="oHi" inputmode="decimal"></div></div></div>`,
     [{ label: 'Cancel' }, { label: 'Add', cls: 'primary', run: async d => {
-      const pos = Math.max(1, Math.min((r.stops || []).length + 1, parseInt($('#aPos').value, 10) || 1)) - 1, ns = (r.stops || []).slice(), ops = [];
+      const evOnly = tonight && ($('input[name=aWhen]:checked') || {}).value === 'ev';
+      const pos = Math.max(1, Math.min((evOnly ? evStops(ev, r, S.sites).length : (r.stops || []).length) + 1, parseInt($('#aPos').value, 10) || 1)) - 1, ns = (r.stops || []).slice(), ops = [];
       if ($('#aPick').value === '__new') {
         const v = readSite(null); if (!v) return;
         let id = slug(v.site.name); while (S.sites[id]) id += '-2';
@@ -1007,8 +1271,13 @@ function addForm(r, after) {
         const lo = $('#oLo').value.trim() === '' ? null : +$('#oLo').value, hi = $('#oHi').value.trim() === '' ? lo : +$('#oHi').value;
         ns.splice(pos, 0, { siteId: $('#aPick').value, lo, hi });
       }
-      ops.push({ op: 'update', path: 'routes/' + r.id, data: { stops: ns } });
-      try { await backend.batch(ops); d.close(); toast(r.temp ? 'Site added: crews see it right away' : 'Site added'); if (after) setTimeout(after, 50); } catch (e) { toast(errText(e), 'bad'); }
+      if (evOnly) {
+        // Tonight only: goes on the event, at that spot in tonight's list. A skipped stop just comes back.
+        const add = ns[pos], cur = evStops(ev, r, S.sites).find(x => x.siteId === add.siteId);
+        const mods = modsData(ev.id, { [r.id]: m => { if (cur && cur.skip) dropSkip(m, add.siteId); else { dropAdd(m, add.siteId); m.add = [...(m.add || []), { ...add, pos, by: S.me, at: Date.now() }]; } } }, ev.mods);
+        ops.push({ op: 'update', path: 'events/' + ev.id, data: { mods } });
+      } else ops.push({ op: 'update', path: 'routes/' + r.id, data: { stops: ns } });
+      try { await backend.batch(ops); d.close(); toast(evOnly || r.temp || ev ? 'Site added: the crew sees it right away' : 'Site added'); if (after) setTimeout(after, 50); } catch (e) { toast(errText(e), 'bad'); }
     } }]);
   $('#aPick').onchange = () => { const n = $('#aPick').value === '__new'; $('#aNew').hidden = !n; $('#aOld').hidden = n; };
   wirePinTools(d);

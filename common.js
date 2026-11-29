@@ -199,3 +199,21 @@ export async function drawRouteMap(el, stops, { key, color = '#1d5fa8' } = {}) {
   setTimeout(() => map.invalidateSize(), 50);
   return map;
 }
+
+/* ---------- Tonight's version of a route (dispatch changes for one event) ----------
+   ev.mods[routeId] = { add: [{ siteId, lo, hi, pos, from?, by, at }], skip: { siteId: { why, to?, toEv?, by, at } } }
+   Sites added for this event go in at the stop number picked; skipped and moved-away sites keep their place but get no number. */
+export function evStops(ev, r, sites) {
+  const m = (ev && r && ev.mods && ev.mods[r.id]) || {}, skip = m.skip || {};
+  const list = ((r && r.stops) || []).map(st => ({ ...st }));
+  const have = new Set(list.map(x => x.siteId));
+  for (const a of m.add || []) {
+    if (have.has(a.siteId)) continue; have.add(a.siteId);
+    const i = a.pos == null ? list.length : Math.max(0, Math.min(list.length, a.pos));
+    list.splice(i, 0, { ...a, added: true });
+  }
+  let n = 0;
+  return list.map(st => ({ ...st, site: sites[st.siteId], skip: skip[st.siteId] || null })).filter(s => s.site).map(s => ({ ...s, n: s.skip ? null : ++n }));
+}
+// Machine on a route for this event: the last one the office logged (breakdown swaps), else the route's usual machine.
+export const machineOf = (ev, r) => { const l = ev && ev.machines && ev.machines[r.id]; return l && l.length ? l[l.length - 1].m : (r && r.machine) || ''; };
