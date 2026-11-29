@@ -983,61 +983,72 @@ function adQuickJob(id) {
 const SVC_LONG = { plow: 'Snow plowing', drivelanes: 'Snow plowing (drive lanes)', sidewalk: 'Sidewalk snow clearing', sanding: 'Sanding / ice control', checks: 'Site inspection' };
 const svcLines = r => !r ? [] : r.plan === 'drivelanes' ? [SVC_LONG.drivelanes] : r.plan === 'checks' ? [SVC_LONG.checks] : r.plan === 'day' ? [SVC_LONG.plow, SVC_LONG.sidewalk, SVC_LONG.sanding]
   : r.plan === 'quick' ? (r.svc ? [SVC_LONG[r.svc]] : ['Snow & ice service']) : [SVC_LONG[r.plan] || PLANS[r.plan] && PLANS[r.plan].label || 'Snow & ice service'];
-const ticketNo = v => 'FT-' + (d => `${String(d.getFullYear()).slice(2)}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`)(new Date(v.startMs)) + '-' + String(v.id).slice(-5).toUpperCase();
-const gpsTxt = (site, g) => { if (!g) return 'Not recorded'; const d = metres(site, g); return `${(+g.lat).toFixed(5)}, ${(+g.lon).toFixed(5)}${d != null ? ` · ${d > 1500 ? (d / 1000).toFixed(1) + ' km' : d + ' m'} from the site pin` : ''}`; };
-function ticketHTML(v, monthVis) {
-  const site = S.sites[v.siteId] || { name: v.siteId }, ev = evById(v.eventId), r = routeById(v.routeId), c = S.company || {};
-  const svcs = v.status === 'done' ? svcFor(v.siteId, v.eventId, r, monthVis) : [];
-  const d = metres(site, v.startGeo), atSite = d != null && d <= FAR_M;
-  const row = (l, x) => x ? `<tr><th>${esc(l)}</th><td>${x}</td></tr>` : '';
+/* One ticket per site per day. Ticket number: FT-date-site code, e.g. FT-261129-K7Q2 = field ticket, Nov 29 2026, that site.
+   The site code is made from the site’s ID, so the same site always gets the same code, and the number is the same every time it’s printed. */
+const siteCode = id => { let h = 7; for (const ch of String(id)) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return h.toString(36).toUpperCase().padStart(4, '0').slice(-4); };
+const ymd = ms => { const d = new Date(ms); return `${String(d.getFullYear()).slice(2)}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`; };
+const ticketNo = v => `FT-${ymd(v.startMs)}-${siteCode(v.siteId)}`;
+const LOGO_URL = () => new URL('logo.png', location.href).href;
+function ticketHTML(vs) {
+  const v0 = vs[0], site = S.sites[v0.siteId] || { name: v0.siteId }, c = S.company || {}, logo = c.logo || LOGO_URL();
+  const contact = [c.address, [c.phone, c.email].filter(Boolean).join(' · '), c.web].filter(Boolean);
+  const edited = vs.some(v => v.editedBy);
   return `<section class="tk">
-    <header><div class="logo">${c.logo ? `<img src="${esc(c.logo)}" alt="">` : ''}</div>
-      <div class="co"><b>${esc(c.name || 'Company name: set it in Import & backup')}</b>${[c.address, [c.phone, c.email].filter(Boolean).join(' · '), c.web, c.gst ? 'GST ' + c.gst : ''].filter(Boolean).map(x => `<div>${esc(x)}</div>`).join('')}</div></header>
-    <div class="ttl"><h1>Field ticket · proof of service</h1><div><b>${esc(ticketNo(v))}</b><br>${esc(new Date(v.startMs).toLocaleDateString(undefined, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' }))}</div></div>
-    <div class="cols"><table><caption>Site</caption>
-        ${row('Site', `<b>${esc(site.name)}</b>`)}${row('Client', esc(site.owner || ''))}${row('Bill to', esc(site.billTo || site.owner || ''))}${row('Address', addrList(site.addresses).map(esc).join('<br>'))}</table>
-      <table><caption>Service</caption>
-        ${row('Service', esc(svcLines(r).join(', ')))}${row('Event', esc(ev ? ev.name : ''))}${row('Route', esc(r ? r.label : ''))}${row('Trigger', esc(ev && r ? trigOf(ev, r.id) : ''))}
-        ${row('Snowfall', ev && ev.snowCm != null ? esc(ev.snowCm + ' cm') : '')}${row('This month', esc(svcs.map(x => `${SVC[x.k]} service ${x.no}${x.max ? ` of ${x.max} included` : ''}${x.extra ? ' (extra)' : ''}`).join('; ')))}</table></div>
-    <div class="cols"><table><caption>Time on site</caption>
-        ${row('Arrived', esc(dayTime(v.startMs)))}${row('Completed', v.endMs ? esc(dayTime(v.endMs)) : 'Not completed')}${row('Time on site', v.endMs ? esc(dur(v.endMs - v.startMs)) : '')}
-        ${row('Crew', esc((v.crew || [v.startBy]).map(pname).join(', ')))}${row('Equipment', esc(ev && r ? machineOf(ev, r) : ''))}${row('Safety', v.nfMs ? 'Hazard assessment (FLHA) and Nektar task confirmed' : 'Not confirmed in the app')}</table>
-      <table><caption>Conditions &amp; location</caption>
-        ${row('Weather at arrival', v.weather ? esc(wxText(v.weather)) + (v.weather.place ? `<br><span class="m">Environment Canada, ${esc(v.weather.place)}</span>` : '') : 'Not recorded')}
-        ${row('GPS at arrival', esc(gpsTxt(site, v.startGeo)))}${row('GPS at completion', esc(gpsTxt(site, v.endGeo)))}
-        ${row('Location check', v.startGeo ? (atSite ? '✓ Crew was at the site when they started' : 'Started away from the site pin') : '')}</table></div>
-    ${v.editedBy ? `<p class="m">Times adjusted by the office (${esc(pname(v.editedBy))}${v.editedMs ? ', ' + esc(dayTime(v.editedMs)) : ''}).</p>` : ''}
-    <footer>${c.footer ? `<div>${esc(c.footer)}</div>` : ''}<div class="m">Arrival and completion times, GPS and weather were recorded automatically on the crew’s phone when they tapped Start and Complete at the site. Printed ${esc(dayTime(Date.now()))}.</div></footer></section>`;
+    <header><div class="logo"><img src="${esc(logo)}" alt=""></div>
+      <div class="co">${c.name ? `<b>${esc(c.name)}</b>` : ''}${contact.map(x => `<div>${esc(x)}</div>`).join('')}</div></header>
+    <div class="ttl"><h1>Field ticket · proof of service</h1><div><b>${esc(ticketNo(v0))}</b><br>${esc(new Date(v0.startMs).toLocaleDateString(undefined, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' }))}</div></div>
+    <table class="site"><tr><th>Site</th><td><b>${esc(site.name)}</b></td><th>Client</th><td>${esc(site.owner || '')}</td></tr>
+      <tr><th>Address</th><td>${addrList(site.addresses).map(esc).join('<br>')}</td><th>Bill to</th><td>${esc(site.billTo || site.owner || '')}</td></tr></table>
+    <h2>Services</h2>
+    <table class="svc"><thead><tr><th style="width:24%">Service</th><th style="width:11%">Start</th><th style="width:11%">Complete</th><th style="width:24%">Crew</th><th style="width:13%">Equipment</th><th>Weather at start</th></tr></thead><tbody>
+      ${vs.map(v => { const ev = evById(v.eventId), r = routeById(v.routeId), trig = ev && r ? trigOf(ev, r.id) : '';
+        return `<tr><td><b>${svcLines(r).map(esc).join('<br>')}</b>${trig || (ev && ev.snowCm != null) ? `<div class="m">${[trig ? 'Trigger: ' + esc(trig) : '', ev && ev.snowCm != null ? esc(ev.snowCm + ' cm snowfall') : ''].filter(Boolean).join(' · ')}</div>` : ''}${v.nfMs ? '<div class="m">Hazard assessment (FLHA) done</div>' : ''}</td>
+          <td>${esc(t12(v.startMs))}${v.editedBy ? '*' : ''}</td><td>${v.endMs ? esc(day(v.endMs) === day(v.startMs) ? t12(v.endMs) : dayTime(v.endMs)) + (v.editedBy ? '*' : '') : ''}</td>
+          <td>${(v.crew || [v.startBy]).map(id => esc(pname(id))).join('<br>')}</td><td>${esc(ev && r ? machineOf(ev, r) : '')}</td><td>${v.weather ? esc(wxText(v.weather)) : ''}</td></tr>`; }).join('')}
+    </tbody></table>
+    ${edited ? '<p class="m">* Time adjusted by the office.</p>' : ''}
+    <footer>${c.footer ? `<div>${esc(c.footer)}</div>` : ''}<div class="m">Start and complete times and weather were recorded automatically on the crew’s phone at the site (weather: Environment Canada). Printed ${esc(dayTime(Date.now()))}.</div></footer></section>`;
 }
-// Opens the tickets in a new tab, ready to print or save as PDF. visits: any visits (only completed ones get a ticket).
+// Opens tickets in a new tab, ready to print or save as PDF. src: visits (or a promise of them); every site-and-day they touch gets
+// one ticket listing ALL completed services at that site that day (site checks left out).
 async function openTickets(src, title) {
   const w = window.open('', '_blank'); if (!w) { toast('Allow pop-ups for this page to open the tickets', 'bad'); return; }
   w.document.write('<p style="font:16px system-ui;padding:20px">Making field tickets…</p>');
   try {
-    const vs = (await src).filter(v => v && v.status === 'done').sort((a, b) => a.startMs - b.startMs);
-    if (!vs.length) { w.document.body.innerHTML = '<p style="font:16px system-ui;padding:20px">No completed visits to make tickets for.</p>'; return; }
-    const L = await loadVisits(vs[0].startMs, vs[vs.length - 1].startMs + 1);
+    const want = (await src).filter(v => v && v.status === 'done');
+    if (!want.length) { w.document.body.innerHTML = '<p style="font:16px system-ui;padding:20px">No completed visits to make tickets for.</p>'; return; }
+    const key = v => v.siteId + '|' + day(v.startMs), keys = [];
+    for (const v of want) if (!keys.includes(key(v))) keys.push(key(v));   // keeps the order they came in (e.g. by client in billing)
+    const t0 = Math.min(...want.map(v => v.startMs)), t1 = Math.max(...want.map(v => v.startMs));
+    const a = new Date(t0); a.setHours(0, 0, 0, 0); const b = new Date(t1); b.setHours(24, 0, 0, 0);
+    const L = await loadVisits(a.getTime(), b.getTime()), groups = {};
+    for (const v of L.inRange) if (v.status === 'done' && keys.includes(key(v)) && (routeById(v.routeId) || {}).plan !== 'checks') (groups[key(v)] = groups[key(v)] || []).push(v);
+    for (const v of want) if (!groups[key(v)]) groups[key(v)] = [v];   // just made, not loaded yet
+    const list = keys.map(k => groups[k].sort((x, y) => x.startMs - y.startMs));
     const two = lsGet('dr-tk-two', false);
     w.document.open();
     w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(title || 'Field tickets')}</title><style>
       @page { size: letter; margin: 0.45in }
       body { font: 12px/1.35 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #111; margin: 0; background: #e9edf1 }
       .bar { position: sticky; top: 0; background: #1f2a36; color: #fff; padding: 10px 16px; display: flex; gap: 12px; align-items: center; z-index: 2 }
-      .bar button { font: inherit; font-size: 14px; padding: 7px 14px; border-radius: 8px; border: 0; cursor: pointer } .bar .p { background: #e07a10; color: #fff; font-weight: 700 }
+      .bar button { font: inherit; font-size: 14px; padding: 7px 14px; border-radius: 8px; border: 0; cursor: pointer } .bar .p { background: #2f6b2a; color: #fff; font-weight: 700 }
       .tk { background: #fff; max-width: 7.6in; margin: 16px auto; padding: 0.3in; box-sizing: border-box; page-break-after: always; break-after: page; border: 1px solid #c9d1d9 }
       body.two .tk { padding: 0.18in; font-size: 10.5px } body.two .tk:nth-of-type(odd) { page-break-after: auto; break-after: auto; margin-bottom: 0.3in }
-      header { display: flex; justify-content: space-between; gap: 16px; align-items: center; border-bottom: 3px solid #1f2a36; padding-bottom: 8px }
-      .logo img { max-height: 70px; max-width: 2.6in } body.two .logo img { max-height: 48px } .co { text-align: right } .co b { font-size: 15px }
-      .ttl { display: flex; justify-content: space-between; align-items: flex-end; margin: 10px 0 6px } .ttl h1 { font-size: 18px; margin: 0; text-transform: uppercase; letter-spacing: .04em } .ttl div { text-align: right }
+      header { display: flex; justify-content: space-between; gap: 16px; align-items: center; border-bottom: 3px solid #2f5a1f; padding-bottom: 8px }
+      .logo img { max-height: 105px; max-width: 2.4in; display: block } body.two .logo img { max-height: 70px } .co { text-align: right } .co b { font-size: 15px }
+      .ttl { display: flex; justify-content: space-between; align-items: flex-end; margin: 10px 0 8px } .ttl h1 { font-size: 18px; margin: 0; text-transform: uppercase; letter-spacing: .04em; color: #2f5a1f } .ttl div { text-align: right }
       body.two .ttl h1 { font-size: 14px }
-      .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 6px }
-      table { border-collapse: collapse; width: 100%; align-self: start } caption { text-align: left; font-weight: 800; text-transform: uppercase; font-size: 10px; letter-spacing: .06em; color: #4a5866; padding: 4px 0; border-bottom: 1px solid #c9d1d9 }
-      th { text-align: left; vertical-align: top; color: #4a5866; font-weight: 600; width: 34%; padding: 3px 6px 3px 0 } td { padding: 3px 0; vertical-align: top }
-      .m { color: #5b6773; font-size: 10px } footer { margin-top: 10px; border-top: 1px solid #c9d1d9; padding-top: 6px }
+      h2 { font-size: 10px; text-transform: uppercase; letter-spacing: .06em; color: #4a5866; margin: 12px 0 4px }
+      table { border-collapse: collapse; width: 100% }
+      .site th { text-align: left; vertical-align: top; color: #4a5866; font-weight: 600; width: 12%; padding: 4px 6px 4px 0 } .site td { vertical-align: top; padding: 4px 10px 4px 0; width: 38% }
+      .site { border-top: 1px solid #c9d1d9; border-bottom: 1px solid #c9d1d9 }
+      .svc th { text-align: left; font-size: 10px; text-transform: uppercase; letter-spacing: .04em; color: #4a5866; border-bottom: 1.5px solid #2f5a1f; padding: 4px 6px 4px 0 }
+      .svc td { vertical-align: top; padding: 6px 6px 6px 0; border-bottom: 1px solid #dde3e8 } .svc tr { break-inside: avoid; page-break-inside: avoid }
+      .m { color: #5b6773; font-size: 10px; margin-top: 2px } footer { margin-top: 12px; border-top: 1px solid #c9d1d9; padding-top: 6px }
       @media print { body { background: #fff } .bar { display: none } .tk { margin: 0; border: 0; max-width: none; padding: 0 } body.two .tk { padding: 0 } }
-    </style></head><body class="${two ? 'two' : ''}"><div class="bar"><b>${vs.length} field ticket${vs.length > 1 ? 's' : ''}</b><button class="p" onclick="print()">Print / Save as PDF</button>
+    </style></head><body class="${two ? 'two' : ''}"><div class="bar"><b>${list.length} field ticket${list.length > 1 ? 's' : ''}</b><button class="p" onclick="print()">Print / Save as PDF</button>
       <label><input type="checkbox" id="two" ${two ? 'checked' : ''} onchange="document.body.classList.toggle('two', this.checked); try { localStorage.setItem('${window.__TEST_COPY ? 'test:' : ''}dr-tk-two', this.checked) } catch (e) {}"> Two per page</label></div>
-      ${vs.map(v => ticketHTML(v, L.month(v.startMs))).join('')}</body></html>`);
+      ${list.map(ticketHTML).join('')}</body></html>`);
     w.document.close();
   } catch (e) { w.document.body.innerHTML = '<p style="padding:20px">Couldn’t make the tickets: ' + esc(errText(e)) + '</p>'; }
 }
@@ -1046,20 +1057,20 @@ const ticketsFor = (siteId, from, to, title) => openTickets(loadVisits(from, to)
 /* Company details for the tickets: name, contact lines, GST number, footer note and logo (shrunk to fit, stored with the details). */
 function companyCard() {
   const c = S.company || {};
-  return `<div class="card"><h2>Company details for field tickets</h2><p class="small muted">Shows at the top of every field ticket.</p>
-    <div class="two"><div><label class="f" for="coN">Company name</label><input id="coN" value="${esc(c.name || '')}"></div><div><label class="f" for="coG">GST number</label><input id="coG" value="${esc(c.gst || '')}"></div></div>
+  return `<div class="card"><h2>Company details for field tickets</h2><p class="small muted">Shows at the top of every field ticket, beside the logo.</p>
+    <label class="f" for="coN">Company name <span class="muted small">(optional: the logo already has it)</span></label><input id="coN" value="${esc(c.name || '')}">
     <label class="f" for="coA">Address</label><input id="coA" value="${esc(c.address || '')}">
     <div class="two"><div><label class="f" for="coP">Phone</label><input id="coP" value="${esc(c.phone || '')}"></div><div><label class="f" for="coE">Email</label><input id="coE" value="${esc(c.email || '')}"></div></div>
     <label class="f" for="coW">Website</label><input id="coW" value="${esc(c.web || '')}">
     <label class="f" for="coF">Footer note <span class="muted small">(optional, e.g. “Questions about this service? Call the office.”)</span></label><input id="coF" value="${esc(c.footer || '')}">
-    <label class="f">Logo</label><div class="row" style="align-items:center;gap:12px">${c.logo ? `<img src="${esc(c.logo)}" alt="Logo" style="max-height:60px;max-width:220px;background:#fff;padding:4px;border-radius:6px">` : '<span class="small muted">No logo yet</span>'}
-      <input type="file" id="coL" accept="image/png,image/jpeg,image/webp,image/svg+xml" style="width:auto">${c.logo ? '<button class="link" id="coLx" type="button">Remove logo</button>' : ''}</div>
+    <label class="f">Logo</label><div class="row" style="align-items:center;gap:12px"><img src="${esc(c.logo || 'logo.png')}" alt="Logo" style="max-height:70px;max-width:220px;background:#fff;padding:4px;border-radius:6px">${c.logo ? '' : '<span class="small muted">The Heninger logo built into the app. Upload a different one to replace it.</span>'}
+      <input type="file" id="coL" accept="image/png,image/jpeg,image/webp,image/svg+xml" style="width:auto">${c.logo ? '<button class="link" id="coLx" type="button">Go back to the built-in logo</button>' : ''}</div>
     <p class="small muted">PNG with a clear background looks best. It’s shrunk to fit automatically.</p>
-    <p class="row"><button class="btn primary" id="coSave" type="button">Save company details</button>${S.company && S.company.name ? '<button class="btn" id="coTest" type="button">Preview a ticket</button>' : ''}</p></div>`;
+    <p class="row"><button class="btn primary" id="coSave" type="button">Save company details</button><button class="btn" id="coTest" type="button">Preview a ticket</button></p></div>`;
 }
 function wireCompany() {
   const save = async data => { try { await backend.set('settings/company', { ...(S.company || {}), ...data }, { merge: true }); toast('Saved'); } catch (e) { toast(errText(e), 'bad'); } };
-  $('#coSave').onclick = () => save({ name: $('#coN').value.trim(), gst: $('#coG').value.trim(), address: $('#coA').value.trim(), phone: $('#coP').value.trim(), email: $('#coE').value.trim(), web: $('#coW').value.trim(), footer: $('#coF').value.trim() });
+  $('#coSave').onclick = () => save({ name: $('#coN').value.trim(), address: $('#coA').value.trim(), phone: $('#coP').value.trim(), email: $('#coE').value.trim(), web: $('#coW').value.trim(), footer: $('#coF').value.trim() });
   if ($('#coLx')) $('#coLx').onclick = () => save({ logo: '' });
   if ($('#coTest')) $('#coTest').onclick = () => { const v = S.events.flatMap(e => visitsOf(e.id)).concat(S.monthVis).find(x => x.status === 'done'); if (v) openTickets([v], 'Sample ticket'); else toast('No completed visit yet to preview', 'bad'); };
   $('#coL').onchange = () => {
