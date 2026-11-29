@@ -988,14 +988,15 @@ const svcLines = r => !r ? [] : r.plan === 'drivelanes' ? [SVC_LONG.drivelanes] 
 const siteCode = id => { let h = 7; for (const ch of String(id)) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return h.toString(36).toUpperCase().padStart(4, '0').slice(-4); };
 const ymd = ms => { const d = new Date(ms); return `${String(d.getFullYear()).slice(2)}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`; };
 const ticketNo = v => `FT-${ymd(v.startMs)}-${siteCode(v.siteId)}`;
+const CO_DEFAULT = { name: 'Heninger Landscaping', address: '4605 1st Street SE, Calgary, AB', phone: '403-453-1466', email: 'admin@heningerlandscaping.com' };
 const LOGO_URL = () => new URL('logo.png', location.href).href;
 function ticketHTML(vs) {
   const v0 = vs[0], site = S.sites[v0.siteId] || { name: v0.siteId }, c = S.company || {}, logo = c.logo || LOGO_URL();
-  const contact = [c.address, [c.phone, c.email].filter(Boolean).join(' · '), c.web].filter(Boolean);
+  const contact = [c.address || CO_DEFAULT.address, c.phone || CO_DEFAULT.phone, c.email || CO_DEFAULT.email, c.web].filter(Boolean);
   const edited = vs.some(v => v.editedBy);
   return `<section class="tk">
     <header><div class="logo"><img src="${esc(logo)}" alt=""></div>
-      <div class="co"><b>${esc(c.name || 'Heninger Landscaping')}</b>${contact.map(x => `<div>${esc(x)}</div>`).join('')}</div></header>
+      <div class="co"><b>${esc(c.name || CO_DEFAULT.name)}</b>${contact.map(x => `<div>${esc(x)}</div>`).join('')}</div></header>
     <div class="ttl"><h1>Field ticket</h1><div><b>${esc(ticketNo(v0))}</b><br>${esc(new Date(v0.startMs).toLocaleDateString(undefined, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' }))}</div></div>
     <table class="site"><tr><th>Site</th><td><b>${esc(site.name)}</b></td><th>Client</th><td>${esc(site.owner || '')}</td></tr>
       <tr><th>Address</th><td>${addrList(site.addresses).map(esc).join('<br>')}</td><th>Bill to</th><td>${esc(site.billTo || site.owner || '')}</td></tr></table>
@@ -1036,7 +1037,9 @@ async function openTickets(src, title) {
       .tk footer { margin-top: auto; padding-top: 6px }
       body.two .tk { min-height: 5.5in; padding: 0.3in 0.5in; font-size: 10.5px } body.two .tk:nth-of-type(odd) { page-break-after: auto; break-after: auto; margin-bottom: 0.3in }
       header { display: flex; justify-content: space-between; gap: 16px; align-items: center; border-bottom: 3px solid #2f5a1f; padding-bottom: 8px }
-      .logo img { max-height: 90px; max-width: 2.4in; display: block } body.two .logo img { max-height: 70px } .co { text-align: right } .co b { font-size: 17px; color: #2f5a1f }
+      .logo img { height: 100px; max-width: 2.4in; display: block } body.two .logo img { height: 72px }
+      .co { text-align: right; height: 100px; display: flex; flex-direction: column; justify-content: space-between; font-size: 14px; line-height: 1.15 } .co b { font-size: 22px; line-height: 1.1; color: #2f5a1f }
+      body.two .co { height: 72px; font-size: 11px } body.two .co b { font-size: 16px }
       .ttl { display: flex; justify-content: space-between; align-items: flex-end; margin: 10px 0 8px } .ttl h1 { font-size: 18px; margin: 0; text-transform: uppercase; letter-spacing: .04em; color: #2f5a1f } .ttl div { text-align: right }
       body.two .ttl h1 { font-size: 14px }
       h2 { font-size: 10px; text-transform: uppercase; letter-spacing: .06em; color: #4a5866; margin: 12px 0 4px }
@@ -1060,8 +1063,8 @@ function companyCard() {
   const c = S.company || {};
   return `<div class="card"><h2>Company details for field tickets</h2><p class="small muted">Shows at the top of every field ticket, beside the logo.</p>
     <label class="f" for="coN">Company name <span class="muted small">(prints above the address)</span></label><input id="coN" value="${esc(c.name || '')}" placeholder="Heninger Landscaping">
-    <label class="f" for="coA">Address</label><input id="coA" value="${esc(c.address || '')}">
-    <div class="two"><div><label class="f" for="coP">Phone</label><input id="coP" value="${esc(c.phone || '')}"></div><div><label class="f" for="coE">Email</label><input id="coE" value="${esc(c.email || '')}"></div></div>
+    <label class="f" for="coA">Address</label><input id="coA" value="${esc(c.address || '')}" placeholder="${esc(CO_DEFAULT.address)}">
+    <div class="two"><div><label class="f" for="coP">Phone</label><input id="coP" value="${esc(c.phone || '')}" placeholder="${esc(CO_DEFAULT.phone)}"></div><div><label class="f" for="coE">Email</label><input id="coE" value="${esc(c.email || '')}" placeholder="${esc(CO_DEFAULT.email)}"></div></div>
     <label class="f" for="coW">Website</label><input id="coW" value="${esc(c.web || '')}">
     <label class="f" for="coF">Footer note <span class="muted small">(optional, e.g. “Questions about this service? Call the office.”)</span></label><input id="coF" value="${esc(c.footer || '')}">
     <label class="f">Logo</label><div class="row" style="align-items:center;gap:12px"><img src="${esc(c.logo || 'logo.png')}" alt="Logo" style="max-height:70px;max-width:220px;background:#fff;padding:4px;border-radius:6px">${c.logo ? '' : '<span class="small muted">The Heninger logo built into the app. Upload a different one to replace it.</span>'}
