@@ -130,6 +130,22 @@ function wireWhen(root) {
   // Picking a time with no date means today.
   $$('[data-whent]', root || document).forEach(t => t.addEventListener('change', () => { const d = document.getElementById(t.dataset.whent + 'D'); if (t.value !== '' && d && !d.value) d.value = dateVal(new Date()); }));
 }
+/* A start time for one route: a half-hour list beside the route. Blank = the same time as all routes.
+   The date comes from the main start time; a time earlier than the main one is taken as the next day (e.g. main 8:00 PM, route 2:00 AM). */
+const minsOf = ms => { const d = new Date(halfHour(ms)); return d.getHours() * 60 + d.getMinutes(); };
+const routeTimeSel = (rid, ms) => `<select data-rcall="${esc(rid)}" data-orig="${ms || ''}" aria-label="Start time for this route" style="width:auto;min-width:165px"><option value="">⏰ Same as all routes</option>${HALF.map(m => `<option value="${m}" ${ms && minsOf(ms) === m ? 'selected' : ''}>⏰ ${hmTxt(m)}</option>`).join('')}</select>`;
+function routeTimes(root, baseId) {
+  const base = readWhen(baseId), dEl = document.getElementById(baseId + 'D'), baseMin = base ? minsOf(base) : null, out = {};
+  const day0 = dEl && dEl.value ? new Date(dEl.value + 'T00:00') : new Date(new Date().setHours(0, 0, 0, 0));
+  $$('select[data-rcall]', root).forEach(sel => {
+    if (sel.value === '') return;
+    const m = +sel.value, o = +sel.dataset.orig || 0;
+    if (o && minsOf(o) === m) { out[sel.dataset.rcall] = o; return; }   // unchanged: keep its own date
+    const d = new Date(day0); d.setHours(0, m + (baseMin != null && m < baseMin ? 1440 : 0), 0, 0); out[sel.dataset.rcall] = d.getTime();
+  });
+  return out;
+}
+function wireRouteTimes(root) { $$('[data-rcall-all]', root).forEach(b => b.onclick = () => { $$('select[data-rcall]', root).forEach(x => { x.value = ''; }); toast('Every route uses the main start time'); }); }
 /* ---------- Shell ---------- */
 const TABS = [['dash', 'Live dashboard'], ['events', 'Dispatch'], ['sites', 'Addresses'], ['reports', 'Reports'], ['routes', 'Routes'], ['people', 'People & PINs'], ['data', 'Import & backup']];
 let drawQueued = false;
@@ -206,19 +222,26 @@ function shiftStarts() {
   return out;
 }
 // Services this month at a site, counted separately for plow, sidewalk and sanding (each contract has its own limit).
-// Each snow event / quick job with a completed visit counts once per type. Day Crew 1D counts as plow and sidewalk; site checks don't count.
+// Each snow event / quick job with a completed visit counts once per type. Day Crew 1D counts as plow, sidewalk and sanding; site checks don't count.
+// Drive lanes only, then the full plow that cleans up after it, count as ONE plow service (more drive-lane passes before that full plow join it too).
 const SVC = { plow: 'Plow', sidewalk: 'Sidewalk', sanding: 'Sanding' };
-const kindsOf = r => !r ? [] : r.svc !== undefined && r.plan === 'quick' ? (r.svc ? [r.svc] : []) : ({ sidewalk: ['sidewalk'], plow: ['plow'], drivelanes: ['plow'], sanding: ['sanding'], day: ['plow', 'sidewalk'] }[r.plan] || []);
+const kindsOf = r => !r ? [] : r.svc !== undefined && r.plan === 'quick' ? (r.svc ? [r.svc] : []) : ({ sidewalk: ['sidewalk'], plow: ['plow'], drivelanes: ['plow'], sanding: ['sanding'], day: ['plow', 'sidewalk', 'sanding'] }[r.plan] || []);
 const maxOf = (siteId, kind) => { const mm = (S.sites[siteId] || {}).monthMax; return mm && typeof mm === 'object' ? +mm[kind] || 0 : 0; };
 function svcInfo(siteId, eid, kind) {
-  const firstDone = {};
+  const evs = {};   // eventId -> { t: first completed visit, full: had more than drive lanes }
   for (const v of S.monthVis) {
     if (v.siteId !== siteId || v.status !== 'done' || !evById(v.eventId)) continue;
-    if (!kindsOf(S.routes.find(x => x.id === v.routeId)).includes(kind)) continue;
-    firstDone[v.eventId] = Math.min(firstDone[v.eventId] ?? Infinity, v.startMs || 0);
+    const r = S.routes.find(x => x.id === v.routeId); if (!kindsOf(r).includes(kind)) continue;
+    const e = evs[v.eventId] = evs[v.eventId] || { t: Infinity, full: false };
+    e.t = Math.min(e.t, v.startMs || 0); if (kind !== 'plow' || r.plan !== 'drivelanes') e.full = true;
   }
-  const l = Object.entries(firstDone).sort((a, b) => a[1] - b[1]).map(x => x[0]), i = l.indexOf(eid), max = maxOf(siteId, kind), no = i < 0 ? null : i + 1;
-  return { k: kind, no, count: l.length, max, extra: !!(max && no && no > max) };
+  const nos = {}; let n = 0, waiting = false;   // waiting: drive lanes done, full plow still to come
+  for (const [id, e] of Object.entries(evs).sort((a, b) => a[1].t - b[1].t)) {
+    if (!waiting) n++;
+    waiting = !e.full; nos[id] = n;
+  }
+  const max = maxOf(siteId, kind), no = nos[eid] ?? null;
+  return { k: kind, no, count: n, max, extra: !!(max && no && no > max) };
 }
 // This visit's service number for each type its route does.
 const svcFor = (siteId, eid, r) => kindsOf(r).map(k => svcInfo(siteId, eid, k)).filter(x => x.no);
@@ -386,16 +409,18 @@ function eventForm(eid) {
   const allNote = (ev.notes || {})['*'];
   const ers = evRoutes(ev);
   const d = dialog('Event details', `<label class="f" for="edN">Name</label><input id="edN" value="${esc(ev.name || '')}">${snowFields(ev)}
-    <label class="f">Trigger by route</label>${ers.map((r, i) => `<div class="row" style="gap:8px;align-items:center;margin:3px 0;border-left:5px solid ${esc(r.color || '#1d5fa8')};padding-left:8px"><span class="small" style="min-width:140px"><b>${esc(r.label)}</b></span><div style="flex:1">${trigSelect('edTr' + i, trigOf(ev, r.id), false)}</div></div>`).join('')}
+    ${whenField('edCall', ev.callMs)}
+    <label class="f">By route: trigger and start time <button class="link small" type="button" data-rcall-all>Use the main start time for every route</button></label>${ers.map((r, i) => `<div class="row" style="gap:8px;align-items:center;margin:3px 0;border-left:5px solid ${esc(r.color || '#1d5fa8')};padding-left:8px"><span class="small" style="min-width:140px"><b>${esc(r.label)}</b></span><div style="flex:1;min-width:200px">${trigSelect('edTr' + i, trigOf(ev, r.id), false)}</div>${routeTimeSel(r.id, (ev.callBy || {})[r.id] || null)}</div>`).join('')}
     <label class="f" for="edNote">Note to every crew <span class="muted small">(optional)</span></label><textarea id="edNote" rows="2">${esc(allNote ? allNote.text : '')}</textarea>
-    ${whenField('edCall', ev.callMs)}<p class="small muted">Routes you gave their own start time with + Add crew keep it.</p><div class="err" id="edErr"></div>`,
+    <div class="err" id="edErr"></div>`,
     [{ label: 'Cancel' }, { label: 'Save', cls: 'primary', run: async d => {
       const notes = { ...(ev.notes || {}) }, t = $('#edNote').value.trim();
       if (t && (!allNote || allNote.text !== t)) notes['*'] = { text: t, by: S.me, at: Date.now() }; else if (!t) delete notes['*'];
       const trig = { ...(ev.trig || {}) }; ers.forEach((r, i) => { trig[r.id] = readTrig('edTr' + i); });
-      try { await backend.update('events/' + eid, { name: $('#edN').value.trim() || ev.name, ...readSnow(), notes, callMs: readWhen('edCall'), trig }); d.close(); toast('Saved'); } catch (e) { $('#edErr').textContent = errText(e); }
+      const callBy = { ...(ev.callBy || {}) }, rt = routeTimes(d, 'edCall'); ers.forEach(r => { if (rt[r.id]) callBy[r.id] = rt[r.id]; else delete callBy[r.id]; });
+      try { await backend.update('events/' + eid, { name: $('#edN').value.trim() || ev.name, ...readSnow(), notes, callMs: readWhen('edCall'), callBy, trig }); d.close(); toast('Saved'); } catch (e) { $('#edErr').textContent = errText(e); }
     } }]);
-  wireWhen(d); wireTrig(d);
+  wireWhen(d); wireTrig(d); wireRouteTimes(d);
 }
 // Trigger per route for this event (ev.trig[routeId]): what set it off for that route. Older events kept one trigger for the whole event.
 const TRIGGERS = ['Trace', '1 cm', '2 cm', '3 cm', '4 cm', '5 cm', 'Thaw/Freeze'];
@@ -599,14 +624,14 @@ function events(p) {
       <p class="muted small">Tick the routes going out. You can run more than one snow event at once, for example sidewalks at 5 AM and plows at 8 PM. A route already in a running event can’t be added to another.</p>
       <label class="f" for="evn">Name</label><input id="evn" value="${esc(def)}">
       ${whenField('evCall', null)}
-      <p class="small muted" style="margin-top:2px">Every route in it gets this start time. Change one route’s time or crew on the Live dashboard with <b>+ Add crew</b>.</p>
+      <p class="small muted" style="margin-top:2px">This is the start time for all routes. To give a route its own time, pick it beside the route below. <button class="link" type="button" data-rcall-all>Use this time for every route</button></p>
       ${snowFields(null)}
       <label class="f" for="evNote">Note to every crew <span class="muted small">(optional: shows at the top of their route)</span></label><textarea id="evNote" rows="2" placeholder="e.g. Heavy drifting in Bearspaw: sand every entrance"></textarea>
       <p class="small muted">Set the trigger under each route type. You can change one route’s trigger later with <b>+ Add crew</b>.</p>
       ${plans.map(([pl, rs]) => `<h3 class="row" style="justify-content:space-between">${esc(PLANS[pl].label)} <button class="link" data-all="${pl}" type="button">Select all</button></h3>
         <div style="max-width:420px;margin:-4px 0 6px">${trigSelect('trig-' + pl, '', 'Trigger for these routes')}</div>
-        <div class="checks">${rs.map(r => `<label style="${busy[r.id] ? 'opacity:.55' : ''}"><input type="checkbox" data-plan="${pl}" value="${r.id}" ${busy[r.id] ? 'disabled' : ''}>
-          ${esc(r.label)}${r.crewLabel ? ' · ' + esc(r.crewLabel) : ''}${busy[r.id] ? ` <span class="small muted">(in ${esc(busy[r.id].name)})</span>` : ''}</label>`).join('')}</div>`).join('')}
+        <div class="checks">${rs.map(r => `<div class="row" style="gap:6px;flex-wrap:nowrap;align-items:center"><label style="flex:1;${busy[r.id] ? 'opacity:.55' : ''}"><input type="checkbox" data-plan="${pl}" value="${r.id}" ${busy[r.id] ? 'disabled' : ''}>
+          ${esc(r.label)}${r.crewLabel ? ' · ' + esc(r.crewLabel) : ''}${busy[r.id] ? ` <span class="small muted">(in ${esc(busy[r.id].name)})</span>` : ''}</label>${busy[r.id] ? '' : routeTimeSel(r.id, null)}</div>`).join('')}</div>`).join('')}
       <p class="small muted">Full plow routes and drive lane routes use the same machines, so usually tick one or the other.${hiddenN ? ` ${hiddenN} hidden route${hiddenN > 1 ? 's aren’t' : ' isn’t'} listed; show ${hiddenN > 1 ? 'them' : 'it'} on Routes.` : ''}</p>
       <div class="err" id="everr"></div>
       <button class="btn go" id="startEv" type="button">Start snow event</button></div>
@@ -623,9 +648,10 @@ function events(p) {
     const trig = {}; $$('input[data-plan]:checked', p).forEach(i => { const t = readTrig('trig-' + i.dataset.plan); if (t) trig[i.value] = t; });
     const id = backend.newId('events');
     try {
-      const callMs = readWhen('evCall');
+      const callMs = readWhen('evCall'), rt = routeTimes(p, 'evCall'), callBy = {};
+      for (const rid of routes) if (rt[rid]) callBy[rid] = rt[rid];
       const nt = $('#evNote').value.trim();
-      await backend.set('events/' + id, { name: $('#evn').value.trim() || def, routes, startMs: Date.now(), startedBy: S.me, active: true, callMs, trig, ...readSnow(), notes: nt ? { '*': { text: nt, by: S.me, at: Date.now() } } : {} });
+      await backend.set('events/' + id, { name: $('#evn').value.trim() || def, routes, startMs: Date.now(), startedBy: S.me, active: true, callMs, callBy, trig, ...readSnow(), notes: nt ? { '*': { text: nt, by: S.me, at: Date.now() } } : {} });
       ensureVisits(id); S.viewEventId = null; S.tab = 'dash'; lsSet('dr-admin-tab', 'dash'); toast(callMs ? 'Snow event sent out · crews start ' + whenTxt(callMs) : 'Snow event started'); drawNow();
     } catch (e) { toast(errText(e), 'bad'); }
   });
@@ -635,7 +661,7 @@ function events(p) {
     const temp = S.routes.filter(r => r.temp && (ev.routes || []).includes(r.id)).map(r => ({ op: 'update', path: 'routes/' + r.id, data: { archived: true } }));
     try { await backend.batch([{ op: 'update', path: 'events/' + b.dataset.end, data: { active: false, endMs: Date.now(), endedBy: S.me } }, ...temp]); toast(ev.quick ? 'Quick job ended' : ev.checks ? 'Site checks ended' : 'Snow event ended'); } catch (e) { toast(errText(e), 'bad'); }
   }));
-  wireQuickJob(p); wireChecks(p); wireWhen(p); wireTrig(p);
+  wireQuickJob(p); wireChecks(p); wireWhen(p); wireTrig(p); wireRouteTimes(p);
   $$('[data-evd]', p).forEach(b => b.onclick = () => eventForm(b.dataset.evd));
   $$('[data-editev]', p).forEach(b => b.onclick = () => editEvent(b.dataset.editev));
   $$('[data-delev]', p).forEach(b => twoTap(b, 'Tap again to delete for good', () => deleteEvent(b.dataset.delev)));
