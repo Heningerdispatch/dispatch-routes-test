@@ -15,6 +15,7 @@ backend.js, test-mode.js, backend-mock.js (harmless), index.html, admin.html, ma
 ## Dispatch features added Nov 29 (check the Firebase rules before moving to the real app)
 - Snow events now also save: `callMs`, `callBy`, `assign`, `mods` (sites added/skipped/moved for that event), `notes`, `machines`, `snowCm`, `trig` (trigger per route).
 - New collection `calls` (client call log): office admins read/write; crews don't need it.
+- New collection `sitemaps` (one picture per site; crews and office read, office writes). Sites get `mapAt`.
 - New file logo.png (built-in logo for field tickets) and new doc `settings/company` (company details, optional replacement logo): office admins read/write.
 - Sites can have `monthMax` = { plow, sidewalk, sanding } (services included per month, by type). Quick job routes can have `svc`.
 - Admins (not just Jody) must be allowed to update those event fields while an event is running.

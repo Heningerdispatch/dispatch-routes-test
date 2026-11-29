@@ -2,7 +2,7 @@
 import { backend } from './backend.js';
 import {
   $, $$, esc, t12, dur, hrs, addrList, mapLink, legs, getGeo, twoTap, toast, errText, lsGet, lsSet,
-  crewEmail, pinPassword, visitIndex, registerSW, PLANS, YARD, dayTime, drawRouteMap, getWeather, wxText, evStops, machineOf
+  crewEmail, pinPassword, visitIndex, registerSW, PLANS, YARD, dayTime, drawRouteMap, getWeather, wxText, evStops, machineOf, mapViewer
 } from './common.js';
 
 const app = $('#app');
@@ -179,6 +179,11 @@ function buzzNotes(ev, r) {
   const n = (ev && ev.notes) || {}, at = Math.max(0, ...[n['*'], n[r.id]].filter(Boolean).map(x => x.at || 0)), k = 'dr-note-seen-' + ev.id + '-' + r.id;
   if (at && at > lsGet(k, 0)) { lsSet(k, at); toast('📝 New note from the office'); try { navigator.vibrate && navigator.vibrate([200, 100, 200]); } catch (e) {} }
 }
+const smapCache = {};
+function wireSiteMaps() {
+  $$('[data-smap]').forEach(b => b.onclick = () => { const id = b.dataset.smap, st = S.sites[id] || {};
+    mapViewer(st.name || 'Site map', async () => { if (!smapCache[id]) { const d = await backend.get('sitemaps/' + id); smapCache[id] = d && d.img; } return smapCache[id]; }); });
+}
 const evRoutes = ev => !ev ? [] : S.routes.filter(r => !r.archived && !r.hidden && (ev.routes ? ev.routes.includes(r.id) : [ev.plowPlan || 'plow', 'sidewalk', 'day'].includes(r.plan)));
 
 /* ---------- Screens ---------- */
@@ -264,11 +269,11 @@ function showPreview() {
     <ol class="stops" style="--c:${esc(r.color || '#1d5fa8')}">${stops.map(s => { const site = s.site;
       return `<li class="stop"><span class="num">${s.n}</span><div class="body"><div class="nm">${esc(site.name)}</div><div class="owner">${esc(site.owner || '')}</div>
         ${addrList(site.addresses).length ? `<ul class="addrs">${addrList(site.addresses).map(a => `<li>${esc(a)}</li>`).join('')}</ul>` : ''}${noteHTML(site)}
-        <div class="meta">${hrs(s.lo, s.hi) ? `<span>${hrs(s.lo, s.hi)}</span>` : ''}<a href="${esc(mapLink(site))}" target="_blank" rel="noopener">Map ↗</a>${site.mapFile ? `<a href="maps/${encodeURIComponent(site.mapFile)}" target="_blank" rel="noopener">Site map ↗</a>` : ''}</div></div></li>`; }).join('')}</ol>
+        <div class="meta">${hrs(s.lo, s.hi) ? `<span>${hrs(s.lo, s.hi)}</span>` : ''}<a href="${esc(mapLink(site))}" target="_blank" rel="noopener">Map ↗</a>${site.mapAt ? `<button type="button" class="link" data-smap="${esc(site.id)}" style="font-weight:700">🗺 Site map</button>` : ''}${site.mapFile ? `<a href="maps/${encodeURIComponent(site.mapFile)}" target="_blank" rel="noopener">Site map ↗</a>` : ''}</div></div></li>`; }).join('')}</ol>
     <div class="yardrow"><span class="num">Y</span><span>Back to ${esc(YARD.name)}</span></div>
     ${mapBox(true, false)}`;
   $('#pvBack').onclick = () => { preview = null; window.scrollTo(0, 0); render(); };
-  wireMap(stops, 'view-' + r.id, r.color);
+  wireMap(stops, 'view-' + r.id, r.color); wireSiteMaps();
 }
 
 function showCrew() {
@@ -327,7 +332,7 @@ function showRoute() {
     <div class="yardrow"><span class="num">Y</span><span>Back to ${esc(YARD.name)}</span></div>
     ${mapBox(lsGet('dr-map-bottom', true), checks && crewsOut ? 'checks' : true)}`;
   window.scrollTo(0, keepScroll);
-  wireStops(stops, vOf, open); wireSearch();
+  wireStops(stops, vOf, open); wireSearch(); wireSiteMaps();
   $$('[data-cf]').forEach(b => b.onclick = () => { checkFilter = b.dataset.cf; lsSet('dr-check-filter', checkFilter); render(); });
   wireMap(stops.map(s => ({ ...s, state: open && open.siteId === s.siteId ? 'onsite' : isDone(s) ? 'done' : next && next.siteId === s.siteId ? 'next' : !ready(s) ? 'wait' : '' })), 'run-' + r.id, r.color, true);
   if ($('#goHome')) $('#goHome').onclick = () => { lsSet(PICK, home); lsSet(HOME, null); window.scrollTo(0, 0); render(); };
@@ -385,7 +390,7 @@ function stopHTML(s, vs, open, next, checks) {
   return `<li class="stop ${cls}" data-site="${esc(s.siteId)}"><span class="num">${done.length && !mine ? '✓' : s.n ?? '–'}</span><div class="body">
     <div class="nm">${esc(site.name)}${tag}${s.added ? `<span class="tag" style="background:#7c3aed;color:#fff">${s.from ? 'MOVED TO YOU' : 'ADDED TONIGHT'}</span>` : ''}</div><div class="owner">${esc(site.owner || '')}</div>
     ${checks ? `<div class="cws">${crewWorkHTML(s.siteId, checks.crewsOut)}</div>` : ''}${addrs}${noteHTML(site)}
-    <div class="meta">${hrs(s.lo, s.hi) ? `<span>${hrs(s.lo, s.hi)}</span>` : ''}<a href="${esc(mapLink(site))}" target="_blank" rel="noopener">Map ↗</a>${site.mapFile ? `<a href="maps/${encodeURIComponent(site.mapFile)}" target="_blank" rel="noopener">Site map ↗</a>` : ''}</div>
+    <div class="meta">${hrs(s.lo, s.hi) ? `<span>${hrs(s.lo, s.hi)}</span>` : ''}<a href="${esc(mapLink(site))}" target="_blank" rel="noopener">Map ↗</a>${site.mapAt ? `<button type="button" class="link" data-smap="${esc(site.id)}" style="font-weight:700">🗺 Site map</button>` : ''}${site.mapFile ? `<a href="maps/${encodeURIComponent(site.mapFile)}" target="_blank" rel="noopener">Site map ↗</a>` : ''}</div>
     ${act}</div></li>`;
 }
 

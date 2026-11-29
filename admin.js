@@ -2,7 +2,7 @@
 import { backend } from './backend.js';
 import {
   $, $$, esc, t12, day, dayTime, dur, hrs, slug, addrList, mapLink, parseLatLon, twoTap, toast, errText,
-  crewEmail, pinPassword, randPin, visitIndex, geoLink, metres, PLANS, lsGet, lsSet, drawRouteMap, YARD, siteQ, wxText, evStops, machineOf
+  crewEmail, pinPassword, randPin, visitIndex, geoLink, metres, PLANS, lsGet, lsSet, drawRouteMap, YARD, siteQ, wxText, evStops, machineOf, mapViewer, legendHTML
 } from './common.js';
 
 const app = $('#app');
@@ -506,7 +506,7 @@ function routeDetail(rid, eid) {
     const busy = vs.some(v => v.status === 'open' || v.status === 'done');
     const acts = live ? (s.skip
         ? `<button class="link" data-unskip="${esc(s.siteId)}" type="button">${s.skip.to ? 'Undo the move' : 'Undo skip'}</button>`
-        : `${busy ? '' : `<button class="link" data-skip="${esc(s.siteId)}" type="button">Skip tonight</button> · <button class="link" data-move="${esc(s.siteId)}" type="button">Move to another route</button> · `}<button class="link" data-scall="${esc(s.siteId)}" type="button">📞 Log call</button>`) : '';
+        : `${s.site.mapAt ? `<button class="link" data-smv="${esc(s.siteId)}" type="button">🗺 Site map</button> · ` : ''}${busy ? '' : `<button class="link" data-skip="${esc(s.siteId)}" type="button">Skip tonight</button> · <button class="link" data-move="${esc(s.siteId)}" type="button">Move to another route</button> · `}<button class="link" data-scall="${esc(s.siteId)}" type="button">📞 Log call</button>`) : '';
     return `<div class="stoprow" style="${s.skip ? 'opacity:.6' : ''}"><span class="n">${s.n ?? '–'}</span><div><b>${esc(s.site.name)}</b> <span class="muted small">${esc(hrs(s.lo, s.hi))}</span>
       ${s.added ? ` <span class="flag green">${s.from ? 'moved here from ' + esc((S.routes.find(x => x.id === s.from) || {}).label || 'another route') : 'added tonight'}</span>` : ''}
       ${s.skip ? ` <span class="flag amber">${esc(s.skip.why || 'Skipped')}</span>` : ''}
@@ -523,6 +523,7 @@ function routeDetail(rid, eid) {
   $$('[data-del]', d).forEach(b => twoTap(b, 'Tap again to delete this visit', () => backend.del('visits/' + b.dataset.del).then(() => { toast('Visit deleted'); again(); }).catch(e => toast(errText(e), 'bad'))));
   $$('[data-edit]', d).forEach(b => b.onclick = () => editVisit(b.dataset.edit, rid, eid));
   $$('[data-tk]', d).forEach(b => b.onclick = () => openTickets(visitsOf(eid).filter(v => v.id === b.dataset.tk)));
+  $$('[data-smv]', d).forEach(b => b.onclick = () => openSiteMap(b.dataset.smv));
   $$('[data-skip]', d).forEach(b => b.onclick = () => skipForm(rid, eid, b.dataset.skip));
   $$('[data-unskip]', d).forEach(b => b.onclick = () => unskip(rid, eid, b.dataset.unskip));
   $$('[data-move]', d).forEach(b => b.onclick = () => moveSite(rid, eid, b.dataset.move));
@@ -925,6 +926,9 @@ function siteDetail(id) {
       : '<p class="small muted">No map pin yet. Tap “Edit site”, then “Find the address on the map”. Google Maps below searches by the address.</p>'}
     <p class="row" style="margin:8px 0"><a class="btn sm" href="${esc(mapLink(s))}" target="_blank" rel="noopener">Open in Google Maps ↗</a>
       <a class="btn sm" href="https://www.google.com/maps/dir/${YARD.q}/${siteQ(s)}" target="_blank" rel="noopener">Directions from Yard 1 ↗</a></p>
+    <h3 style="margin-bottom:4px">Site map</h3>
+    ${s.mapAt ? `<button type="button" id="sdMapOpen" style="border:0;padding:0;background:none;cursor:zoom-in;display:block"><div id="sdMap" class="small muted" style="min-height:40px">Loading the map…</div></button><div class="small" style="margin-top:4px">${legendHTML()}</div>` : '<p class="small muted" style="margin:0">No site map yet.</p>'}
+    <p class="row small" style="margin:6px 0"><label class="btn sm" style="cursor:pointer">${s.mapAt ? 'Replace map' : '⬆ Upload map'}<input type="file" id="sdMapF" accept="image/*" hidden></label>${s.mapAt ? '<button class="link" type="button" id="sdMapX" style="color:var(--warn)">Remove map</button>' : ''}</p>
     ${note('Deadline', s.deadline, true)}${note('Access', s.access)}${note('Snow piles', s.piles)}${note('Hazards', s.hazards)}${note('Notes', s.notes)}
     <p class="small" style="margin:8px 0 0"><b>Services this month:</b> ${svcSummary(id)} · <button class="link" type="button" id="sdTk">🧾 This month’s field tickets</button></p>
     ${S.calls.filter(c => c.siteId === id).length ? `<h3>Client calls</h3>${S.calls.filter(c => c.siteId === id).map(c => callLine(c, true)).join('')}` : ''}
@@ -936,6 +940,9 @@ function siteDetail(id) {
   const d = dialog(s.name, body, [{ label: 'Close' }, { label: 'Edit site', run: () => editSite(id) }, { label: 'Copy as new site', run: () => newSite(id) }, { label: '📞 Log call', run: () => callForm(id, () => siteDetail(id)) }, { label: '+ Quick job', cls: 'primary', run: () => adQuickJob(id) }]);
   $$('[data-sdroute]', d).forEach(b => b.onclick = () => { d.close(); openRoute(b.dataset.sdroute); });
   $$('[data-callok]', d).forEach(b => b.onclick = () => resolveCall(b.dataset.callok, () => siteDetail(id)));
+  if (s.mapAt) { getSiteMap(id).then(src => { const el = $('#sdMap', d); if (el && src) el.outerHTML = `<img src="${src}" alt="Site map" style="max-width:100%;max-height:340px;border-radius:8px;display:block">`; else if (el) el.textContent = 'Couldn’t load the map.'; }); $('#sdMapOpen', d).onclick = () => openSiteMap(id); }
+  $('#sdMapF', d).onchange = async e => { const f = e.target.files[0]; if (!f) return; try { await saveSiteMap(id, await shrinkMap(f), f.name); toast('Map saved'); siteDetail(id); } catch (err) { toast(errText(err), 'bad'); } };
+  if ($('#sdMapX', d)) twoTap($('#sdMapX', d), 'Tap again to remove the map', async () => { try { await removeSiteMap(id); toast('Map removed'); siteDetail(id); } catch (err) { toast(errText(err), 'bad'); } });
   $('#sdTk', d).onclick = () => { const m = new Date(); m.setDate(1); m.setHours(0, 0, 0, 0); ticketsFor(id, m.getTime(), Date.now() + 1, s.name + ' field tickets'); };
   if (hasPin) drawSiteMap($('#smap', d), s);
 }
@@ -978,6 +985,93 @@ function adQuickJob(id) {
   $('#aqW').onchange = sync; sync(); wireWhen(d);
 }
 
+/* ---------- Site maps: the property map for each site (green plow, yellow sidewalks, red snow piles) ----------
+   Stored in sitemaps/{siteId} (picture as a data URL, shrunk to about 1600 px); the site gets mapAt so apps know it has one. */
+const smapCache = {};
+const getSiteMap = async id => { if (!(id in smapCache)) { const d = await backend.get('sitemaps/' + id); smapCache[id] = d ? d.img : null; } return smapCache[id]; };
+// Any picture (file or data URL) -> JPEG data URL, longest side 1600 px, kept under ~600 KB.
+function shrinkMap(src) {
+  return new Promise((ok, bad) => {
+    const img = new Image(), url = typeof src === 'string' ? src : URL.createObjectURL(src);
+    img.onload = () => {
+      const k = Math.min(1, 1600 / Math.max(img.width, img.height)), cv = document.createElement('canvas');
+      cv.width = Math.round(img.width * k); cv.height = Math.round(img.height * k);
+      const g = cv.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height); g.drawImage(img, 0, 0, cv.width, cv.height);
+      if (typeof src !== 'string') URL.revokeObjectURL(url);
+      let q = 0.85, out = cv.toDataURL('image/jpeg', q);
+      while (out.length > 600000 && q > 0.5) { q -= 0.07; out = cv.toDataURL('image/jpeg', q); }
+      ok({ img: out, w: cv.width, h: cv.height });
+    };
+    img.onerror = () => bad(new Error('Couldn’t read that picture'));
+    img.src = url;
+  });
+}
+async function saveSiteMap(siteId, m, file) {
+  const at = Date.now();
+  await backend.batch([{ op: 'set', path: 'sitemaps/' + siteId, data: { img: m.img, w: m.w, h: m.h, file: file || '', at, by: S.me } }, { op: 'update', path: 'sites/' + siteId, data: { mapAt: at } }]);
+  smapCache[siteId] = m.img;
+}
+async function removeSiteMap(siteId) {
+  await backend.batch([{ op: 'delete', path: 'sitemaps/' + siteId }, { op: 'update', path: 'sites/' + siteId, data: { mapAt: null } }]);
+  smapCache[siteId] = null;
+}
+const openSiteMap = id => mapViewer((S.sites[id] || {}).name || 'Site map', () => getSiteMap(id));
+
+/* Matching a map to a site from its file name and any address read off the map: numbers count most. */
+const normWords = t => String(t || '').toLowerCase().replace(/(\d+)(st|nd|rd|th)\b/g, '$1').replace(/\bstreet\b/g, 'st').replace(/\bavenue\b/g, 'ave').replace(/\broad\b/g, 'rd').replace(/[^a-z0-9]+/g, ' ').split(' ').filter(Boolean);
+const SKIP_W = new Set(['map', 'winter', 'st', 'ave', 'rd', 'se', 'sw', 'ne', 'nw', 'the', 'and', 'png', 'jpg', 'jpeg']);
+function matchSite(label, addr) {
+  const want = [...new Set(normWords(label + ' ' + addr))].filter(w => !SKIP_W.has(w));
+  if (!want.length) return { id: '', score: 0 };
+  const scored = Object.values(S.sites).map(s => {
+    const have = new Set(normWords([s.name, s.owner, ...addrList(s.addresses)].join(' ')));
+    let sc = 0; for (const w of want) if (have.has(w)) sc += /^\d+$/.test(w) ? 3 : 1;
+    if (normWords(s.name).join(' ') === normWords(label).join(' ')) sc += 4;
+    return { id: s.id, score: sc };
+  }).sort((a, b) => b.score - a.score);
+  const best = scored[0] || { id: '', score: 0 }, second = scored[1] || { score: 0 };
+  return { id: best.score >= 3 ? best.id : '', score: best.score, sure: best.score >= 4 && best.score > second.score };
+}
+/* Several maps at once: picture files (named after their sites) or the map file Claude prepared. Shows a check list before saving. */
+async function importMaps(files) {
+  const items = [];
+  for (const f of files) {
+    if (/\.json$/i.test(f.name) || f.type === 'application/json') {
+      const j = JSON.parse(await f.text()); if (j.kind !== 'heninger-site-maps') { toast('That file isn’t a site maps file', 'bad'); continue; }
+      for (const m of j.maps) items.push({ file: m.file, label: m.label, addr: m.addr || '', src: m.img });
+    } else if (/^image\//.test(f.type)) items.push({ file: f.name, label: f.name.replace(/\.[a-z0-9]+$/i, '').replace(/[_-]+/g, ' '), addr: '', src: f });
+  }
+  if (!items.length) return;
+  for (const it of items) Object.assign(it, matchSite(it.label, it.addr));
+  const opts = Object.values(S.sites).sort((a, b) => a.name.localeCompare(b.name));
+  const preview = it => typeof it.src === 'string' ? it.src : (it.url = it.url || URL.createObjectURL(it.src));
+  const body = `<p class="small muted">Check each map is on the right site. Change any that are wrong, or pick “Don’t add” to leave it out. A site that already has a map gets the new one.</p>
+    ${items.map((it, i) => `<div class="row" style="gap:10px;align-items:center;border-bottom:1px solid var(--line);padding:6px 0;flex-wrap:nowrap">
+      <img src="${esc(preview(it))}" alt="" style="width:70px;height:70px;object-fit:cover;border-radius:6px;flex:none">
+      <div style="flex:1;min-width:0"><div class="small"><b>${esc(it.label)}</b>${it.addr && it.addr !== it.label ? ` <span class="muted">· ${esc(it.addr)}</span>` : ''}</div>
+        <select data-mi="${i}" style="margin-top:4px"><option value="">— Don’t add —</option>${opts.map(s => `<option value="${esc(s.id)}" ${s.id === it.id ? 'selected' : ''}>${esc(s.name)}${addrList(s.addresses)[0] ? ' · ' + esc(addrList(s.addresses)[0]) : ''}${s.mapAt ? ' (has a map)' : ''}</option>`).join('')}</select>
+        <div class="small" style="margin-top:2px">${it.id ? (it.sure ? '<span class="flag green">Matched</span>' : '<span class="flag amber">Best guess: please check</span>') : '<span class="flag red">No match: pick the site</span>'}</div></div></div>`).join('')}
+    <div class="err" id="miErr"></div>`;
+  dialog(`Site maps (${items.length})`, body, [{ label: 'Cancel' }, { label: 'Save maps', cls: 'primary', run: async d => {
+    const pick = $$('[data-mi]', d).map(sel => ({ it: items[+sel.dataset.mi], id: sel.value })).filter(x => x.id);
+    const dup = pick.map(x => x.id).filter((id, i, a) => a.indexOf(id) !== i);
+    if (dup.length) { $('#miErr').textContent = `${S.sites[dup[0]].name} is picked for two maps. Pick one.`; return; }
+    if (!pick.length) { d.close(); return; }
+    $('#dlgF .btn.primary').disabled = true; let n = 0;
+    try {
+      for (const { it, id } of pick) { await saveSiteMap(id, await shrinkMap(it.src), it.file); n++; $('#miErr').textContent = `Saved ${n} of ${pick.length}…`; }
+      d.close(); toast(`${n} site map${n > 1 ? 's' : ''} saved`);
+    } catch (e) { $('#miErr').textContent = errText(e) + ` (${n} saved before this)`; $('#dlgF .btn.primary').disabled = false; }
+  } }]);
+}
+function siteMapsCard() {
+  const withMap = Object.values(S.sites).filter(s => s.mapAt).length;
+  return `<div class="card"><h2>Site maps</h2><p>The property map for each site: ${legendHTML()}</p>
+    <p class="small muted">${withMap} of ${Object.keys(S.sites).length} sites have a map. Crews see a <b>🗺 Site map</b> button on those stops, and it prints on the field ticket.
+      Pick several pictures at once (named after their sites, e.g. “506 Medical.png”), or the site maps file Claude prepared. You check the matches before anything is saved.</p>
+    <input type="file" id="smImp" multiple accept="image/*,.json,application/json"></div>`;
+}
+
 /* ---------- Field tickets: one page per site per visit, as proof of service (insurance, customers, with invoices) ----------
    Company name, address and logo come from Import & backup → Company details (settings/company). */
 const SVC_LONG = { plow: 'Snow plowing', drivelanes: 'Snow plowing (drive lanes)', sidewalk: 'Sidewalk snow clearing', sanding: 'Sanding / ice control', checks: 'Site inspection' };
@@ -990,7 +1084,7 @@ const ymd = ms => { const d = new Date(ms); return `${String(d.getFullYear()).sl
 const ticketNo = v => `FT-${ymd(v.startMs)}-${siteCode(v.siteId)}`;
 const CO_DEFAULT = { name: 'Heninger Landscaping', address: '4605 1st Street SE, Calgary, AB', phone: '403-453-1466', email: 'admin@heningerlandscaping.com' };
 const LOGO_URL = () => new URL('logo.png', location.href).href;
-function ticketHTML(vs) {
+function ticketHTML(vs, mapImg) {
   const v0 = vs[0], site = S.sites[v0.siteId] || { name: v0.siteId }, c = S.company || {}, logo = c.logo || LOGO_URL();
   const contact = [c.address || CO_DEFAULT.address, c.phone || CO_DEFAULT.phone, c.email || CO_DEFAULT.email, c.web].filter(Boolean);
   const edited = vs.some(v => v.editedBy);
@@ -1008,6 +1102,7 @@ function ticketHTML(vs) {
           <td>${(v.crew || [v.startBy]).map(id => esc(pname(id))).join('<br>')}</td><td>${v.weather ? esc(wxText(v.weather)) : ''}</td></tr>`; }).join('')}
     </tbody></table>
     ${edited ? '<p class="m">* Time adjusted by the office.</p>' : ''}
+    ${mapImg ? `<div class="smap"><h2>Site map</h2><img src="${mapImg}" alt="Site map"><div class="m" style="margin-top:4px">${legendHTML()}</div></div>` : ''}
     <footer>${c.footer ? `<div>${esc(c.footer)}</div>` : ''}<div class="m">Start and complete times and weather were recorded automatically on the crew’s phone at the site (weather: Environment Canada). Printed ${esc(dayTime(Date.now()))}.</div></footer></section>`;
 }
 // Opens tickets in a new tab, ready to print or save as PDF. src: visits (or a promise of them); every site-and-day they touch gets
@@ -1026,7 +1121,9 @@ async function openTickets(src, title) {
     for (const v of L.inRange) if (v.status === 'done' && keys.includes(key(v)) && (routeById(v.routeId) || {}).plan !== 'checks') (groups[key(v)] = groups[key(v)] || []).push(v);
     for (const v of want) if (!groups[key(v)]) groups[key(v)] = [v];   // just made, not loaded yet
     const list = keys.map(k => groups[k].sort((x, y) => x.startMs - y.startMs));
-    const two = lsGet('dr-tk-two', false);
+    const two = lsGet('dr-tk-two', false), showMaps = lsGet('dr-tk-maps', true), maps = {};
+    for (const id of new Set(list.map(g => g[0].siteId))) if ((S.sites[id] || {}).mapAt) maps[id] = await getSiteMap(id).catch(() => null);
+    const nMaps = Object.values(maps).filter(Boolean).length;
     w.document.open();
     w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(title || 'Field tickets')}</title><style>
       @page { size: letter portrait; margin: 0.5in }
@@ -1048,11 +1145,13 @@ async function openTickets(src, title) {
       .site { border-top: 1px solid #c9d1d9; border-bottom: 1px solid #c9d1d9 }
       .svc th { text-align: left; font-size: 10px; text-transform: uppercase; letter-spacing: .04em; color: #4a5866; border-bottom: 1.5px solid #2f5a1f; padding: 4px 6px 4px 0 }
       .svc td { vertical-align: top; padding: 6px 6px 6px 0; border-bottom: 1px solid #dde3e8 } .svc tr { break-inside: avoid; page-break-inside: avoid }
-      .m { color: #5b6773; font-size: 10px; margin-top: 2px } footer { margin-top: 12px; border-top: 1px solid #c9d1d9; padding-top: 6px }
+      .m { color: #5b6773; font-size: 10px; margin-top: 2px }
+      .smap { margin-top: 10px; break-inside: avoid; page-break-inside: avoid } .smap img { display: block; max-width: 100%; max-height: 5.2in; margin: 0 auto; border: 1px solid #c9d1d9 }
+      body.nomaps .smap, body.two .smap { display: none } footer { margin-top: 12px; border-top: 1px solid #c9d1d9; padding-top: 6px }
       @media print { body { background: #fff } .bar { display: none } .tk { margin: 0; border: 0; width: auto; min-height: 10in; padding: 0 } body.two .tk { min-height: 4.75in; padding: 0 } body.two .tk:nth-of-type(odd) { margin-bottom: 0.5in } }
-    </style></head><body class="${two ? 'two' : ''}"><div class="bar"><b>${list.length} field ticket${list.length > 1 ? 's' : ''}</b><button class="p" onclick="print()">Print / Save as PDF</button>
-      <label><input type="checkbox" id="two" ${two ? 'checked' : ''} onchange="document.body.classList.toggle('two', this.checked); try { localStorage.setItem('${window.__TEST_COPY ? 'test:' : ''}dr-tk-two', this.checked) } catch (e) {}"> Two per page</label></div>
-      ${list.map(ticketHTML).join('')}</body></html>`);
+    </style></head><body class="${two ? 'two' : ''} ${showMaps ? '' : 'nomaps'}"><div class="bar"><b>${list.length} field ticket${list.length > 1 ? 's' : ''}</b><button class="p" onclick="print()">Print / Save as PDF</button>
+      <label><input type="checkbox" id="two" ${two ? 'checked' : ''} onchange="document.body.classList.toggle('two', this.checked); try { localStorage.setItem('${window.__TEST_COPY ? 'test:' : ''}dr-tk-two', this.checked) } catch (e) {}"> Two per page</label>${nMaps ? `<label><input type="checkbox" ${showMaps ? 'checked' : ''} onchange="document.body.classList.toggle('nomaps', !this.checked); try { localStorage.setItem('${window.__TEST_COPY ? 'test:' : ''}dr-tk-maps', this.checked) } catch (e) {}"> Site maps</label>` : ''}</div>
+      ${list.map(g => ticketHTML(g, maps[g[0].siteId])).join('')}</body></html>`);
     w.document.close();
   } catch (e) { w.document.body.innerHTML = '<p style="padding:20px">Couldn’t make the tickets: ' + esc(errText(e)) + '</p>'; }
 }
@@ -1588,7 +1687,7 @@ async function deleteSite(id) {
     const vs = await backend.list('visits', [['siteId', '==', id]]);
     if (vs.some(v => v.status === 'open')) { toast('A crew is on site there right now. Try again once they finish.', 'bad'); return; }
     const ops = [...S.routes.filter(r => (r.stops || []).some(x => x.siteId === id)).map(r => ({ op: 'update', path: 'routes/' + r.id, data: { stops: r.stops.filter(x => x.siteId !== id) } })),
-      ...vs.map(v => ({ op: 'delete', path: 'visits/' + v.id })), { op: 'delete', path: 'sites/' + id }];
+      ...vs.map(v => ({ op: 'delete', path: 'visits/' + v.id })), ...(s.mapAt ? [{ op: 'delete', path: 'sitemaps/' + id }] : []), { op: 'delete', path: 'sites/' + id }];
     for (let i = 0; i < ops.length; i += 400) await backend.batch(ops.slice(i, i + 400));
     QJ.sites = QJ.sites.filter(x => x !== id);
     toast('Deleted: ' + s.name);
@@ -1865,12 +1964,13 @@ async function setActive(x) {
 
 /* ---------- Import & backup ---------- */
 function data(p) {
-  p.innerHTML = `${companyCard()}<div class="card"><h2>Import starting data</h2><p>Loads sites, routes and people from the file Claude prepared. Existing sites and routes with the same names are replaced; snow events and visits are not touched.</p>
+  p.innerHTML = `${companyCard()}${siteMapsCard()}<div class="card"><h2>Import starting data</h2><p>Loads sites, routes and people from the file Claude prepared. Existing sites and routes with the same names are replaced; snow events and visits are not touched.</p>
       <input type="file" id="imp" accept=".json,application/json"><div class="err" id="ierr"></div></div>
     <div class="card"><h2>Import people &amp; PINs</h2><p>Loads the people file Claude prepared from your employee list: updates each person’s full name and sets their PIN (last 4 digits of their phone). New people are added as crew. It takes a few seconds per person; keep this page open until it says done.</p>
       <input type="file" id="impP" accept=".json,application/json"><div id="impPlog" class="small" style="white-space:pre-line;margin-top:8px">${esc(S.impLog || '')}</div></div>
     <div class="card"><h2>Backup</h2><p>Saves everything (sites, routes, people, snow events and visits) as one file you can keep.</p><button class="btn" id="bak" type="button">Save backup file</button></div>`;
   wireCompany();
+  $('#smImp').onchange = () => { const fs = [...$('#smImp').files]; $('#smImp').value = ''; importMaps(fs).catch(e => toast(errText(e), 'bad')); };
   $('#imp').onchange = async () => {
     const f = $('#imp').files[0]; if (!f) return;
     try {
