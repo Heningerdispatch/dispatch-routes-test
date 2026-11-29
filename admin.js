@@ -1000,11 +1000,11 @@ function ticketHTML(vs) {
     <table class="site"><tr><th>Site</th><td><b>${esc(site.name)}</b></td><th>Client</th><td>${esc(site.owner || '')}</td></tr>
       <tr><th>Address</th><td>${addrList(site.addresses).map(esc).join('<br>')}</td><th>Bill to</th><td>${esc(site.billTo || site.owner || '')}</td></tr></table>
     <h2>Services</h2>
-    <table class="svc"><thead><tr><th style="width:24%">Service</th><th style="width:11%">Start</th><th style="width:11%">Complete</th><th style="width:24%">Crew</th><th style="width:13%">Equipment</th><th>Weather at start</th></tr></thead><tbody>
+    <table class="svc"><thead><tr><th style="width:27%">Service</th><th style="width:12%">Start</th><th style="width:12%">Complete</th><th style="width:26%">Crew</th><th>Weather at start</th></tr></thead><tbody>
       ${vs.map(v => { const ev = evById(v.eventId), r = routeById(v.routeId), trig = ev && r ? trigOf(ev, r.id) : '';
         return `<tr><td><b>${svcLines(r).map(esc).join('<br>')}</b>${trig || (ev && ev.snowCm != null) ? `<div class="m">${[trig ? 'Trigger: ' + esc(trig) : '', ev && ev.snowCm != null ? esc(ev.snowCm + ' cm snowfall') : ''].filter(Boolean).join(' · ')}</div>` : ''}${v.nfMs ? '<div class="m">Hazard assessment (FLHA) done</div>' : ''}</td>
           <td>${esc(t12(v.startMs))}${v.editedBy ? '*' : ''}</td><td>${v.endMs ? esc(day(v.endMs) === day(v.startMs) ? t12(v.endMs) : dayTime(v.endMs)) + (v.editedBy ? '*' : '') : ''}</td>
-          <td>${(v.crew || [v.startBy]).map(id => esc(pname(id))).join('<br>')}</td><td>${esc(ev && r ? machineOf(ev, r) : '')}</td><td>${v.weather ? esc(wxText(v.weather)) : ''}</td></tr>`; }).join('')}
+          <td>${(v.crew || [v.startBy]).map(id => esc(pname(id))).join('<br>')}</td><td>${v.weather ? esc(wxText(v.weather)) : ''}</td></tr>`; }).join('')}
     </tbody></table>
     ${edited ? '<p class="m">* Time adjusted by the office.</p>' : ''}
     <footer>${c.footer ? `<div>${esc(c.footer)}</div>` : ''}<div class="m">Start and complete times and weather were recorded automatically on the crew’s phone at the site (weather: Environment Canada). Printed ${esc(dayTime(Date.now()))}.</div></footer></section>`;
