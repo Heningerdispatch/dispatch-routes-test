@@ -72,6 +72,7 @@ function start() {
   S.unsubs.push(backend.watchList('people', [], ps => { S.people = ps.sort((a, b) => a.name.localeCompare(b.name)); draw(); }, fail));
   // Client calls from the last 45 days, and this month's site visits (to count services per site for contracts with a monthly limit).
   S.unsubs.push(backend.watchList('calls', [['at', '>=', Date.now() - 45 * 864e5]], cs => { S.calls = cs.sort((a, b) => (b.at || 0) - (a.at || 0)); draw(); }, fail));
+  S.unsubs.push(backend.watch('settings/company', d => { S.company = d || {}; if (S.tab === 'data') draw(); }));
   const m0 = new Date(); m0.setDate(1); m0.setHours(0, 0, 0, 0);
   S.unsubs.push(backend.watchList('visits', [['startMs', '>=', m0.getTime()]], vs => { S.monthVis = vs; if (S.tab === 'dash' || S.tab === 'reports') draw(); }, fail));
   setInterval(() => { if (S.tab === 'dash') draw(); }, 60000);
@@ -511,16 +512,17 @@ function routeDetail(rid, eid) {
       ${s.skip ? ` <span class="flag amber">${esc(s.skip.why || 'Skipped')}</span>` : ''}
       ${svs.map(sv => ` <span class="flag ${sv.extra ? 'red' : 'green'}">${esc(svcText(sv))}${sv.extra ? ': extra billing' : ''}</span>`).join('')}
       ${vs.length ? vs.map(v => `<div class="small">${v.status === 'done' ? '✓' : '●'} ${visitLine(v, s.site)}
-        <span class="noprint">${v.status === 'open' ? `<button class="link" data-close="${v.id}" type="button">Close now</button> · ` : ''}<button class="link" data-edit="${v.id}" type="button">Edit times</button> · <button class="link" data-del="${v.id}" type="button">Delete</button></span></div>`).join('')
+        <span class="noprint">${v.status === 'done' ? `<button class="link" data-tk="${v.id}" type="button">🧾 Field ticket</button> · ` : ''}${v.status === 'open' ? `<button class="link" data-close="${v.id}" type="button">Close now</button> · ` : ''}<button class="link" data-edit="${v.id}" type="button">Edit times</button> · <button class="link" data-del="${v.id}" type="button">Delete</button></span></div>`).join('')
         : `<div class="small muted">${s.skip ? 'Not needed tonight' : 'Not visited'}</div>`}
       ${calls.map(c => callLine(c, true)).join('')}
       ${acts ? `<div class="small noprint" style="margin-top:3px">${acts}</div>` : ''}</div><span></span></div>`;
   }).join('');
   const again = () => routeDetail(rid, eid);
-  const d = dialog(`${r.label} · ${st.done.length}/${st.stops.length} done`, body, [...(live ? [{ label: '+ Add a site', run: () => addForm(r, again, ev) }, { label: '📝 Note to crew', run: () => noteForm(eid, rid, again) }] : []), { label: 'Close', cls: 'primary' }]);
+  const d = dialog(`${r.label} · ${st.done.length}/${st.stops.length} done`, body, [...(live ? [{ label: '+ Add a site', run: () => addForm(r, again, ev) }, { label: '📝 Note to crew', run: () => noteForm(eid, rid, again) }] : []), ...(st.done.length ? [{ label: '🧾 Field tickets', run: () => openTickets(visitsOf(eid).filter(v => v.routeId === rid), `${r.label} · ${ev.name}`) }] : []), { label: 'Close', cls: 'primary' }]);
   $$('[data-close]', d).forEach(b => twoTap(b, 'Tap again to close it now', () => upd(b.dataset.close, { status: 'done', endMs: Date.now(), endBy: S.me, editedBy: S.me, editedMs: Date.now() }, rid, eid)));
   $$('[data-del]', d).forEach(b => twoTap(b, 'Tap again to delete this visit', () => backend.del('visits/' + b.dataset.del).then(() => { toast('Visit deleted'); again(); }).catch(e => toast(errText(e), 'bad'))));
   $$('[data-edit]', d).forEach(b => b.onclick = () => editVisit(b.dataset.edit, rid, eid));
+  $$('[data-tk]', d).forEach(b => b.onclick = () => openTickets(visitsOf(eid).filter(v => v.id === b.dataset.tk)));
   $$('[data-skip]', d).forEach(b => b.onclick = () => skipForm(rid, eid, b.dataset.skip));
   $$('[data-unskip]', d).forEach(b => b.onclick = () => unskip(rid, eid, b.dataset.unskip));
   $$('[data-move]', d).forEach(b => b.onclick = () => moveSite(rid, eid, b.dataset.move));
@@ -924,7 +926,7 @@ function siteDetail(id) {
     <p class="row" style="margin:8px 0"><a class="btn sm" href="${esc(mapLink(s))}" target="_blank" rel="noopener">Open in Google Maps ↗</a>
       <a class="btn sm" href="https://www.google.com/maps/dir/${YARD.q}/${siteQ(s)}" target="_blank" rel="noopener">Directions from Yard 1 ↗</a></p>
     ${note('Deadline', s.deadline, true)}${note('Access', s.access)}${note('Snow piles', s.piles)}${note('Hazards', s.hazards)}${note('Notes', s.notes)}
-    <p class="small" style="margin:8px 0 0"><b>Services this month:</b> ${svcSummary(id)}</p>
+    <p class="small" style="margin:8px 0 0"><b>Services this month:</b> ${svcSummary(id)} · <button class="link" type="button" id="sdTk">🧾 This month’s field tickets</button></p>
     ${S.calls.filter(c => c.siteId === id).length ? `<h3>Client calls</h3>${S.calls.filter(c => c.siteId === id).map(c => callLine(c, true)).join('')}` : ''}
     <h3>Routes it’s on</h3>
     ${rs.map(r => { const st = (r.stops || []).find(x => x.siteId === id) || {};
@@ -934,6 +936,7 @@ function siteDetail(id) {
   const d = dialog(s.name, body, [{ label: 'Close' }, { label: 'Edit site', run: () => editSite(id) }, { label: 'Copy as new site', run: () => newSite(id) }, { label: '📞 Log call', run: () => callForm(id, () => siteDetail(id)) }, { label: '+ Quick job', cls: 'primary', run: () => adQuickJob(id) }]);
   $$('[data-sdroute]', d).forEach(b => b.onclick = () => { d.close(); openRoute(b.dataset.sdroute); });
   $$('[data-callok]', d).forEach(b => b.onclick = () => resolveCall(b.dataset.callok, () => siteDetail(id)));
+  $('#sdTk', d).onclick = () => { const m = new Date(); m.setDate(1); m.setHours(0, 0, 0, 0); ticketsFor(id, m.getTime(), Date.now() + 1, s.name + ' field tickets'); };
   if (hasPin) drawSiteMap($('#smap', d), s);
 }
 /* Put one address on a quick job: a new one sent out now, one that's running, or a new one you add more sites to first. */
@@ -973,6 +976,105 @@ function adQuickJob(id) {
     $('#dlgF .btn.go').textContent = w === '__build' ? 'Add and open Dispatch' : r ? 'Add to this quick job' : 'Send out';
   };
   $('#aqW').onchange = sync; sync(); wireWhen(d);
+}
+
+/* ---------- Field tickets: one page per site per visit, as proof of service (insurance, customers, with invoices) ----------
+   Company name, address and logo come from Import & backup → Company details (settings/company). */
+const SVC_LONG = { plow: 'Snow plowing', drivelanes: 'Snow plowing (drive lanes)', sidewalk: 'Sidewalk snow clearing', sanding: 'Sanding / ice control', checks: 'Site inspection' };
+const svcLines = r => !r ? [] : r.plan === 'drivelanes' ? [SVC_LONG.drivelanes] : r.plan === 'checks' ? [SVC_LONG.checks] : r.plan === 'day' ? [SVC_LONG.plow, SVC_LONG.sidewalk, SVC_LONG.sanding]
+  : r.plan === 'quick' ? (r.svc ? [SVC_LONG[r.svc]] : ['Snow & ice service']) : [SVC_LONG[r.plan] || PLANS[r.plan] && PLANS[r.plan].label || 'Snow & ice service'];
+const ticketNo = v => 'FT-' + (d => `${String(d.getFullYear()).slice(2)}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`)(new Date(v.startMs)) + '-' + String(v.id).slice(-5).toUpperCase();
+const gpsTxt = (site, g) => { if (!g) return 'Not recorded'; const d = metres(site, g); return `${(+g.lat).toFixed(5)}, ${(+g.lon).toFixed(5)}${d != null ? ` · ${d > 1500 ? (d / 1000).toFixed(1) + ' km' : d + ' m'} from the site pin` : ''}`; };
+function ticketHTML(v, monthVis) {
+  const site = S.sites[v.siteId] || { name: v.siteId }, ev = evById(v.eventId), r = routeById(v.routeId), c = S.company || {};
+  const svcs = v.status === 'done' ? svcFor(v.siteId, v.eventId, r, monthVis) : [];
+  const d = metres(site, v.startGeo), atSite = d != null && d <= FAR_M;
+  const row = (l, x) => x ? `<tr><th>${esc(l)}</th><td>${x}</td></tr>` : '';
+  return `<section class="tk">
+    <header><div class="logo">${c.logo ? `<img src="${esc(c.logo)}" alt="">` : ''}</div>
+      <div class="co"><b>${esc(c.name || 'Company name: set it in Import & backup')}</b>${[c.address, [c.phone, c.email].filter(Boolean).join(' · '), c.web, c.gst ? 'GST ' + c.gst : ''].filter(Boolean).map(x => `<div>${esc(x)}</div>`).join('')}</div></header>
+    <div class="ttl"><h1>Field ticket · proof of service</h1><div><b>${esc(ticketNo(v))}</b><br>${esc(new Date(v.startMs).toLocaleDateString(undefined, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' }))}</div></div>
+    <div class="cols"><table><caption>Site</caption>
+        ${row('Site', `<b>${esc(site.name)}</b>`)}${row('Client', esc(site.owner || ''))}${row('Bill to', esc(site.billTo || site.owner || ''))}${row('Address', addrList(site.addresses).map(esc).join('<br>'))}</table>
+      <table><caption>Service</caption>
+        ${row('Service', esc(svcLines(r).join(', ')))}${row('Event', esc(ev ? ev.name : ''))}${row('Route', esc(r ? r.label : ''))}${row('Trigger', esc(ev && r ? trigOf(ev, r.id) : ''))}
+        ${row('Snowfall', ev && ev.snowCm != null ? esc(ev.snowCm + ' cm') : '')}${row('This month', esc(svcs.map(x => `${SVC[x.k]} service ${x.no}${x.max ? ` of ${x.max} included` : ''}${x.extra ? ' (extra)' : ''}`).join('; ')))}</table></div>
+    <div class="cols"><table><caption>Time on site</caption>
+        ${row('Arrived', esc(dayTime(v.startMs)))}${row('Completed', v.endMs ? esc(dayTime(v.endMs)) : 'Not completed')}${row('Time on site', v.endMs ? esc(dur(v.endMs - v.startMs)) : '')}
+        ${row('Crew', esc((v.crew || [v.startBy]).map(pname).join(', ')))}${row('Equipment', esc(ev && r ? machineOf(ev, r) : ''))}${row('Safety', v.nfMs ? 'Hazard assessment (FLHA) and Nektar task confirmed' : 'Not confirmed in the app')}</table>
+      <table><caption>Conditions &amp; location</caption>
+        ${row('Weather at arrival', v.weather ? esc(wxText(v.weather)) + (v.weather.place ? `<br><span class="m">Environment Canada, ${esc(v.weather.place)}</span>` : '') : 'Not recorded')}
+        ${row('GPS at arrival', esc(gpsTxt(site, v.startGeo)))}${row('GPS at completion', esc(gpsTxt(site, v.endGeo)))}
+        ${row('Location check', v.startGeo ? (atSite ? '✓ Crew was at the site when they started' : 'Started away from the site pin') : '')}</table></div>
+    ${v.editedBy ? `<p class="m">Times adjusted by the office (${esc(pname(v.editedBy))}${v.editedMs ? ', ' + esc(dayTime(v.editedMs)) : ''}).</p>` : ''}
+    <footer>${c.footer ? `<div>${esc(c.footer)}</div>` : ''}<div class="m">Arrival and completion times, GPS and weather were recorded automatically on the crew’s phone when they tapped Start and Complete at the site. Printed ${esc(dayTime(Date.now()))}.</div></footer></section>`;
+}
+// Opens the tickets in a new tab, ready to print or save as PDF. visits: any visits (only completed ones get a ticket).
+async function openTickets(src, title) {
+  const w = window.open('', '_blank'); if (!w) { toast('Allow pop-ups for this page to open the tickets', 'bad'); return; }
+  w.document.write('<p style="font:16px system-ui;padding:20px">Making field tickets…</p>');
+  try {
+    const vs = (await src).filter(v => v && v.status === 'done').sort((a, b) => a.startMs - b.startMs);
+    if (!vs.length) { w.document.body.innerHTML = '<p style="font:16px system-ui;padding:20px">No completed visits to make tickets for.</p>'; return; }
+    const L = await loadVisits(vs[0].startMs, vs[vs.length - 1].startMs + 1);
+    const two = lsGet('dr-tk-two', false);
+    w.document.open();
+    w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(title || 'Field tickets')}</title><style>
+      @page { size: letter; margin: 0.45in }
+      body { font: 12px/1.35 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #111; margin: 0; background: #e9edf1 }
+      .bar { position: sticky; top: 0; background: #1f2a36; color: #fff; padding: 10px 16px; display: flex; gap: 12px; align-items: center; z-index: 2 }
+      .bar button { font: inherit; font-size: 14px; padding: 7px 14px; border-radius: 8px; border: 0; cursor: pointer } .bar .p { background: #e07a10; color: #fff; font-weight: 700 }
+      .tk { background: #fff; max-width: 7.6in; margin: 16px auto; padding: 0.3in; box-sizing: border-box; page-break-after: always; break-after: page; border: 1px solid #c9d1d9 }
+      body.two .tk { padding: 0.18in; font-size: 10.5px } body.two .tk:nth-of-type(odd) { page-break-after: auto; break-after: auto; margin-bottom: 0.3in }
+      header { display: flex; justify-content: space-between; gap: 16px; align-items: center; border-bottom: 3px solid #1f2a36; padding-bottom: 8px }
+      .logo img { max-height: 70px; max-width: 2.6in } body.two .logo img { max-height: 48px } .co { text-align: right } .co b { font-size: 15px }
+      .ttl { display: flex; justify-content: space-between; align-items: flex-end; margin: 10px 0 6px } .ttl h1 { font-size: 18px; margin: 0; text-transform: uppercase; letter-spacing: .04em } .ttl div { text-align: right }
+      body.two .ttl h1 { font-size: 14px }
+      .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 6px }
+      table { border-collapse: collapse; width: 100%; align-self: start } caption { text-align: left; font-weight: 800; text-transform: uppercase; font-size: 10px; letter-spacing: .06em; color: #4a5866; padding: 4px 0; border-bottom: 1px solid #c9d1d9 }
+      th { text-align: left; vertical-align: top; color: #4a5866; font-weight: 600; width: 34%; padding: 3px 6px 3px 0 } td { padding: 3px 0; vertical-align: top }
+      .m { color: #5b6773; font-size: 10px } footer { margin-top: 10px; border-top: 1px solid #c9d1d9; padding-top: 6px }
+      @media print { body { background: #fff } .bar { display: none } .tk { margin: 0; border: 0; max-width: none; padding: 0 } body.two .tk { padding: 0 } }
+    </style></head><body class="${two ? 'two' : ''}"><div class="bar"><b>${vs.length} field ticket${vs.length > 1 ? 's' : ''}</b><button class="p" onclick="print()">Print / Save as PDF</button>
+      <label><input type="checkbox" id="two" ${two ? 'checked' : ''} onchange="document.body.classList.toggle('two', this.checked); try { localStorage.setItem('${window.__TEST_COPY ? 'test:' : ''}dr-tk-two', this.checked) } catch (e) {}"> Two per page</label></div>
+      ${vs.map(v => ticketHTML(v, L.month(v.startMs))).join('')}</body></html>`);
+    w.document.close();
+  } catch (e) { w.document.body.innerHTML = '<p style="padding:20px">Couldn’t make the tickets: ' + esc(errText(e)) + '</p>'; }
+}
+const ticketsFor = (siteId, from, to, title) => openTickets(loadVisits(from, to).then(L => L.inRange.filter(v => !siteId || v.siteId === siteId)), title);
+
+/* Company details for the tickets: name, contact lines, GST number, footer note and logo (shrunk to fit, stored with the details). */
+function companyCard() {
+  const c = S.company || {};
+  return `<div class="card"><h2>Company details for field tickets</h2><p class="small muted">Shows at the top of every field ticket.</p>
+    <div class="two"><div><label class="f" for="coN">Company name</label><input id="coN" value="${esc(c.name || '')}"></div><div><label class="f" for="coG">GST number</label><input id="coG" value="${esc(c.gst || '')}"></div></div>
+    <label class="f" for="coA">Address</label><input id="coA" value="${esc(c.address || '')}">
+    <div class="two"><div><label class="f" for="coP">Phone</label><input id="coP" value="${esc(c.phone || '')}"></div><div><label class="f" for="coE">Email</label><input id="coE" value="${esc(c.email || '')}"></div></div>
+    <label class="f" for="coW">Website</label><input id="coW" value="${esc(c.web || '')}">
+    <label class="f" for="coF">Footer note <span class="muted small">(optional, e.g. “Questions about this service? Call the office.”)</span></label><input id="coF" value="${esc(c.footer || '')}">
+    <label class="f">Logo</label><div class="row" style="align-items:center;gap:12px">${c.logo ? `<img src="${esc(c.logo)}" alt="Logo" style="max-height:60px;max-width:220px;background:#fff;padding:4px;border-radius:6px">` : '<span class="small muted">No logo yet</span>'}
+      <input type="file" id="coL" accept="image/png,image/jpeg,image/webp,image/svg+xml" style="width:auto">${c.logo ? '<button class="link" id="coLx" type="button">Remove logo</button>' : ''}</div>
+    <p class="small muted">PNG with a clear background looks best. It’s shrunk to fit automatically.</p>
+    <p class="row"><button class="btn primary" id="coSave" type="button">Save company details</button>${S.company && S.company.name ? '<button class="btn" id="coTest" type="button">Preview a ticket</button>' : ''}</p></div>`;
+}
+function wireCompany() {
+  const save = async data => { try { await backend.set('settings/company', { ...(S.company || {}), ...data }, { merge: true }); toast('Saved'); } catch (e) { toast(errText(e), 'bad'); } };
+  $('#coSave').onclick = () => save({ name: $('#coN').value.trim(), gst: $('#coG').value.trim(), address: $('#coA').value.trim(), phone: $('#coP').value.trim(), email: $('#coE').value.trim(), web: $('#coW').value.trim(), footer: $('#coF').value.trim() });
+  if ($('#coLx')) $('#coLx').onclick = () => save({ logo: '' });
+  if ($('#coTest')) $('#coTest').onclick = () => { const v = S.events.flatMap(e => visitsOf(e.id)).concat(S.monthVis).find(x => x.status === 'done'); if (v) openTickets([v], 'Sample ticket'); else toast('No completed visit yet to preview', 'bad'); };
+  $('#coL').onchange = () => {
+    const f = $('#coL').files[0]; if (!f) return;
+    const img = new Image(), url = URL.createObjectURL(f);
+    img.onload = () => {
+      const k = Math.min(1, 600 / img.width, 240 / img.height), cv = document.createElement('canvas');
+      cv.width = Math.max(1, Math.round(img.width * k)); cv.height = Math.max(1, Math.round(img.height * k));
+      cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height); URL.revokeObjectURL(url);
+      const png = cv.toDataURL('image/png'), jpg = /jpe?g/.test(f.type) ? cv.toDataURL('image/jpeg', 0.9) : null;
+      save({ logo: jpg && jpg.length < png.length ? jpg : png });
+    };
+    img.onerror = () => toast('Couldn’t read that image', 'bad');
+    img.src = url;
+  };
 }
 
 /* ---------- Reports ----------
@@ -1015,14 +1117,14 @@ function vFlags(v, site, stop, svcs) {
   return f.join('; ');
 }
 const gpsCell = v => !v || !v.startGeo ? '' : { t: v.endGeo ? 'start · end' : 'start', href: geoLink(v.startGeo), csv: `${v.startGeo.lat},${v.startGeo.lon}${v.endGeo ? ' | ' + v.endGeo.lat + ',' + v.endGeo.lon : ''}` };
-const VCOLS = ['Date', 'Event', 'Route', 'Trigger', '#', 'Site', 'Client', 'Bill to', 'Address(es)', 'Visit', 'Start', 'Complete', 'Min on site', 'Planned', 'Weather at start', 'Crew', 'Machine', 'Nektar & FLHA', 'GPS', 'Flags'];
+const VCOLS = ['Date', 'Event', 'Route', 'Trigger', '#', 'Site', 'Client', 'Bill to', 'Address(es)', 'Visit', 'Start', 'Complete', 'Min on site', 'Planned', 'Weather at start', 'Crew', 'Machine', 'Nektar & FLHA', 'GPS', 'Flags', 'Field ticket'];
 // One row for a visit (or for a stop with no visit when v is null).
 function vRow(v, ev, r, stop, site, svcs) {
   const at = v ? v.startMs : ev ? ev.startMs : null;
   const flags = v ? vFlags(v, site, stop, svcs) : stop.skip ? 'Skipped: ' + (stop.skip.why || '') : 'NOT DONE';
-  return { bad: !v && !stop.skip, c: [at ? day(at) : '', ev ? ev.name : '', r ? r.label : '', ev && r ? trigOf(ev, r.id) : '', stop.n ?? (stop.skip ? '–' : ''), { t: site.name, b: true }, site.owner || '', site.billTo || site.owner || '', addrList(site.addresses).join(' / '),
+  return { v, bad: !v && !stop.skip, c: [at ? day(at) : '', ev ? ev.name : '', r ? r.label : '', ev && r ? trigOf(ev, r.id) : '', stop.n ?? (stop.skip ? '–' : ''), { t: site.name, b: true }, site.owner || '', site.billTo || site.owner || '', addrList(site.addresses).join(' / '),
     v ? v.n || 1 : '', v ? t12(v.startMs) : '', v && v.endMs ? (day(v.endMs) === day(v.startMs) ? t12(v.endMs) : dayTime(v.endMs)) : '', v && v.endMs ? Math.round((v.endMs - v.startMs) / 60000) : '', hrs(stop.lo, stop.hi),
-    v && v.weather ? wxText(v.weather) : '', v ? (v.crew || [v.startBy]).map(pname).join(', ') : '', ev && r ? machineOf(ev, r) : '', v && v.nfMs ? 'Confirmed' : '', gpsCell(v), flags] };
+    v && v.weather ? wxText(v.weather) : '', v ? (v.crew || [v.startBy]).map(pname).join(', ') : '', ev && r ? machineOf(ev, r) : '', v && v.nfMs ? 'Confirmed' : '', gpsCell(v), flags, v && v.status === 'done' ? { t: ticketNo(v), vid: v.id } : ''] };
 }
 function wxLine(vs) {
   const ws = vs.map(v => v && v.weather).filter(w => w && w.t != null);
@@ -1091,7 +1193,9 @@ async function rpBilling() {
   subRow();
   if (sites.length > 1) rows.push({ sub: true, c: [{ t: 'All clients total', b: true }, '', '', '', tot.plow, '', tot.plowX || '', tot.sidewalk, '', tot.sidewalkX || '', tot.sanding, '', tot.sandingX || '', grand || '', ''] });
   const evs = S.events.filter(e => e.startMs >= a && e.startMs < b && !e.checks).sort((x, y) => x.startMs - y.startMs);
-  return { title: 'Billing · ' + mName(RP.month) + (RP.client ? ' · ' + RP.client : ''), file: 'Billing ' + RP.month + (RP.client ? ' ' + RP.client : ''),
+  const ids2 = new Set(sites.map(s => s.id));
+  const visits = mv.filter(v => v.status === 'done' && ids2.has(v.siteId) && kindsOf(routeById(v.routeId)).length).sort((x, y) => (bill(S.sites[x.siteId]).localeCompare(bill(S.sites[y.siteId]))) || x.siteId.localeCompare(y.siteId) || x.startMs - y.startMs);
+  return { visits, title: 'Billing · ' + mName(RP.month) + (RP.client ? ' · ' + RP.client : ''), file: 'Billing ' + RP.month + (RP.client ? ' ' + RP.client : ''),
     notes: [`${sites.length} sites serviced · ${grand} extra service${grand === 1 ? '' : 's'} to bill`, 'Drive lanes then the full plow after them count as one plow service. Day Crew 1D counts as plow, sidewalk and sanding. Blank “incl.” = no limit set on the site.',
       'Events: ' + (evs.map(e => `${day(e.startMs)} ${e.name}${e.snowCm != null ? ` (${e.snowCm} cm)` : ''}`).join(' · ') || 'none')],
     cols: ['Bill to', 'Site', 'Client', 'Address(es)', 'Plow', 'Plow incl.', 'Plow extra', 'Sidewalk', 'Sidewalk incl.', 'Sidewalk extra', 'Sanding', 'Sanding incl.', 'Sanding extra', 'Extra total', 'Service dates'], rows };
@@ -1193,7 +1297,7 @@ function rpFilters() {
   }
   return range;
 }
-const cellHTML = x => x == null ? '' : typeof x === 'object' ? (x.href ? `<a href="${esc(x.href)}" target="_blank" rel="noopener">${esc(x.t)}</a>` : x.b ? `<b>${esc(x.t)}</b>` : esc(x.t)) : esc(String(x));
+const cellHTML = x => x == null ? '' : typeof x === 'object' ? (x.vid ? `<button class="link" type="button" data-tk="${esc(x.vid)}">${esc(x.t)}</button>` : x.href ? `<a href="${esc(x.href)}" target="_blank" rel="noopener">${esc(x.t)}</a>` : x.b ? `<b>${esc(x.t)}</b>` : esc(x.t)) : esc(String(x));
 function rpOutHTML(o) {
   if (!o) return '<p class="muted">Set the filters and tap <b>Run report</b>.</p>';
   return `<h2>${esc(o.title)}</h2>${(o.notes || []).filter(Boolean).map(n => `<p class="muted" style="margin:2px 0">${esc(n)}</p>`).join('')}
@@ -1208,7 +1312,7 @@ function rpCSV(o) {
 }
 async function rpRun() {
   RP.busy = true; $('#rbody').innerHTML = '<p class="muted">Loading…</p>';
-  try { RP.out = await RUN[RP.type](); } catch (e) { RP.out = null; toast(errText(e), 'bad'); }
+  try { RP.out = await RUN[RP.type](); if (RP.out && !RP.out.visits) RP.out.visits = (RP.out.rows || []).map(r => r.v).filter(v => v && v.status === 'done'); } catch (e) { RP.out = null; toast(errText(e), 'bad'); }
   RP.busy = false; if (S.tab === 'reports') drawNow();
 }
 function reports(p) {
@@ -1216,13 +1320,15 @@ function reports(p) {
   const meta = RTYPES.find(x => x[0] === RP.type) || RTYPES[0];
   p.innerHTML = `<div class="card noprint"><div class="row" style="gap:6px">${RTYPES.map(([k, l]) => `<button class="btn sm ${RP.type === k ? 'primary' : ''}" type="button" data-rpt="${k}">${l}</button>`).join('')}</div>
       <p class="small muted" style="margin:8px 0">${esc(meta[2])}</p>${rpFilters()}
-      <p class="row" style="margin-top:10px"><button class="btn go" id="rpGo" type="button">Run report</button>${RP.out && RP.out.cols.length ? '<button class="btn" id="rcsv" type="button">Save for Excel (.csv)</button><button class="btn" id="rprint" type="button">Print</button>' : ''}</p></div>
+      <p class="row" style="margin-top:10px"><button class="btn go" id="rpGo" type="button">Run report</button>${RP.out && RP.out.cols.length ? '<button class="btn" id="rcsv" type="button">Save for Excel (.csv)</button><button class="btn" id="rprint" type="button">Print</button>' : ''}${RP.out && RP.out.visits && RP.out.visits.length ? `<button class="btn" id="rtk" type="button">🧾 Field tickets (${RP.out.visits.length})</button>` : ''}</p></div>
     <div id="rbody">${RP.busy ? '<p class="muted">Loading…</p>' : rpOutHTML(RP.out)}</div>`;
   const set = (k, v, rerun) => { RP[k] = v; if (rerun) { RP.out = null; drawNowForce(); } };
   $$('[data-rpt]', p).forEach(b => b.onclick = () => { RP.type = b.dataset.rpt; lsSet('dr-rp-type', RP.type); RP.out = null; drawNow(); });
   $('#rpGo').onclick = rpRun;
   if ($('#rcsv')) $('#rcsv').onclick = () => rpCSV(RP.out);
   if ($('#rprint')) $('#rprint').onclick = () => window.print();
+  if ($('#rtk')) $('#rtk').onclick = () => openTickets(RP.out.visits, 'Field tickets · ' + RP.out.title);
+  $$('[data-tk]', p).forEach(b => b.onclick = () => openTickets((RP.out.visits || []).filter(v => v.id === b.dataset.tk), 'Field ticket'));
   const on = (id, k, ev = 'change', rerun) => { const el = $('#' + id); if (el) el.addEventListener(ev, () => set(k, el.value, rerun)); };
   if ($('#rpEv')) $('#rpEv').addEventListener('change', () => { RP.routeId = ''; });
   on('rpEv', 'eventId', 'change', true); on('rpRt', 'routeId'); on('rpFrom', 'from'); on('rpTo', 'to'); on('rpDay', 'day'); on('rpMon', 'month'); on('rpCl', 'client'); on('rpSite', 'siteId');
@@ -1744,11 +1850,12 @@ async function setActive(x) {
 
 /* ---------- Import & backup ---------- */
 function data(p) {
-  p.innerHTML = `<div class="card"><h2>Import starting data</h2><p>Loads sites, routes and people from the file Claude prepared. Existing sites and routes with the same names are replaced; snow events and visits are not touched.</p>
+  p.innerHTML = `${companyCard()}<div class="card"><h2>Import starting data</h2><p>Loads sites, routes and people from the file Claude prepared. Existing sites and routes with the same names are replaced; snow events and visits are not touched.</p>
       <input type="file" id="imp" accept=".json,application/json"><div class="err" id="ierr"></div></div>
     <div class="card"><h2>Import people &amp; PINs</h2><p>Loads the people file Claude prepared from your employee list: updates each person’s full name and sets their PIN (last 4 digits of their phone). New people are added as crew. It takes a few seconds per person; keep this page open until it says done.</p>
       <input type="file" id="impP" accept=".json,application/json"><div id="impPlog" class="small" style="white-space:pre-line;margin-top:8px">${esc(S.impLog || '')}</div></div>
     <div class="card"><h2>Backup</h2><p>Saves everything (sites, routes, people, snow events and visits) as one file you can keep.</p><button class="btn" id="bak" type="button">Save backup file</button></div>`;
+  wireCompany();
   $('#imp').onchange = async () => {
     const f = $('#imp').files[0]; if (!f) return;
     try {
