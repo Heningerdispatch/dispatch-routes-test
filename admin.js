@@ -995,7 +995,7 @@ function ticketHTML(vs) {
   const edited = vs.some(v => v.editedBy);
   return `<section class="tk">
     <header><div class="logo"><img src="${esc(logo)}" alt=""></div>
-      <div class="co">${c.name ? `<b>${esc(c.name)}</b>` : ''}${contact.map(x => `<div>${esc(x)}</div>`).join('')}</div></header>
+      <div class="co"><b>${esc(c.name || 'Heninger Landscaping')}</b>${contact.map(x => `<div>${esc(x)}</div>`).join('')}</div></header>
     <div class="ttl"><h1>Field ticket · proof of service</h1><div><b>${esc(ticketNo(v0))}</b><br>${esc(new Date(v0.startMs).toLocaleDateString(undefined, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' }))}</div></div>
     <table class="site"><tr><th>Site</th><td><b>${esc(site.name)}</b></td><th>Client</th><td>${esc(site.owner || '')}</td></tr>
       <tr><th>Address</th><td>${addrList(site.addresses).map(esc).join('<br>')}</td><th>Bill to</th><td>${esc(site.billTo || site.owner || '')}</td></tr></table>
@@ -1035,7 +1035,7 @@ async function openTickets(src, title) {
       .tk { background: #fff; max-width: 7.6in; margin: 16px auto; padding: 0.3in; box-sizing: border-box; page-break-after: always; break-after: page; border: 1px solid #c9d1d9 }
       body.two .tk { padding: 0.18in; font-size: 10.5px } body.two .tk:nth-of-type(odd) { page-break-after: auto; break-after: auto; margin-bottom: 0.3in }
       header { display: flex; justify-content: space-between; gap: 16px; align-items: center; border-bottom: 3px solid #2f5a1f; padding-bottom: 8px }
-      .logo img { max-height: 105px; max-width: 2.4in; display: block } body.two .logo img { max-height: 70px } .co { text-align: right } .co b { font-size: 15px }
+      .logo img { max-height: 90px; max-width: 2.4in; display: block } body.two .logo img { max-height: 70px } .co { text-align: right } .co b { font-size: 17px; color: #2f5a1f }
       .ttl { display: flex; justify-content: space-between; align-items: flex-end; margin: 10px 0 8px } .ttl h1 { font-size: 18px; margin: 0; text-transform: uppercase; letter-spacing: .04em; color: #2f5a1f } .ttl div { text-align: right }
       body.two .ttl h1 { font-size: 14px }
       h2 { font-size: 10px; text-transform: uppercase; letter-spacing: .06em; color: #4a5866; margin: 12px 0 4px }
@@ -1058,7 +1058,7 @@ const ticketsFor = (siteId, from, to, title) => openTickets(loadVisits(from, to)
 function companyCard() {
   const c = S.company || {};
   return `<div class="card"><h2>Company details for field tickets</h2><p class="small muted">Shows at the top of every field ticket, beside the logo.</p>
-    <label class="f" for="coN">Company name <span class="muted small">(optional: the logo already has it)</span></label><input id="coN" value="${esc(c.name || '')}">
+    <label class="f" for="coN">Company name <span class="muted small">(prints above the address)</span></label><input id="coN" value="${esc(c.name || '')}" placeholder="Heninger Landscaping">
     <label class="f" for="coA">Address</label><input id="coA" value="${esc(c.address || '')}">
     <div class="two"><div><label class="f" for="coP">Phone</label><input id="coP" value="${esc(c.phone || '')}"></div><div><label class="f" for="coE">Email</label><input id="coE" value="${esc(c.email || '')}"></div></div>
     <label class="f" for="coW">Website</label><input id="coW" value="${esc(c.web || '')}">
