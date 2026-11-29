@@ -1038,7 +1038,7 @@ async function openTickets(src, title) {
       body.two .tk { min-height: 5.5in; padding: 0.3in 0.5in; font-size: 10.5px } body.two .tk:nth-of-type(odd) { page-break-after: auto; break-after: auto; margin-bottom: 0.3in }
       header { display: flex; justify-content: space-between; gap: 16px; align-items: center; border-bottom: 3px solid #2f5a1f; padding-bottom: 8px }
       .logo img { height: 100px; max-width: 2.4in; display: block } body.two .logo img { height: 72px }
-      .co { text-align: right; height: 100px; display: flex; flex-direction: column; justify-content: space-between; font-size: 14px; line-height: 1.15 } .co b { font-size: 22px; line-height: 1.1; color: #2f5a1f }
+      .co { text-align: right; height: 100px; display: flex; flex-direction: column; justify-content: flex-end; font-size: 13px; line-height: 1.35 } .co b { font-size: 19px; line-height: 1.3; color: #2f5a1f }
       body.two .co { height: 72px; font-size: 11px } body.two .co b { font-size: 16px }
       .ttl { display: flex; justify-content: space-between; align-items: flex-end; margin: 10px 0 8px } .ttl h1 { font-size: 18px; margin: 0; text-transform: uppercase; letter-spacing: .04em; color: #2f5a1f } .ttl div { text-align: right }
       body.two .ttl h1 { font-size: 14px }
