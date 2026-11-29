@@ -996,7 +996,7 @@ function ticketHTML(vs) {
   return `<section class="tk">
     <header><div class="logo"><img src="${esc(logo)}" alt=""></div>
       <div class="co"><b>${esc(c.name || 'Heninger Landscaping')}</b>${contact.map(x => `<div>${esc(x)}</div>`).join('')}</div></header>
-    <div class="ttl"><h1>Field ticket · proof of service</h1><div><b>${esc(ticketNo(v0))}</b><br>${esc(new Date(v0.startMs).toLocaleDateString(undefined, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' }))}</div></div>
+    <div class="ttl"><h1>Field ticket</h1><div><b>${esc(ticketNo(v0))}</b><br>${esc(new Date(v0.startMs).toLocaleDateString(undefined, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' }))}</div></div>
     <table class="site"><tr><th>Site</th><td><b>${esc(site.name)}</b></td><th>Client</th><td>${esc(site.owner || '')}</td></tr>
       <tr><th>Address</th><td>${addrList(site.addresses).map(esc).join('<br>')}</td><th>Bill to</th><td>${esc(site.billTo || site.owner || '')}</td></tr></table>
     <h2>Services</h2>
@@ -1028,12 +1028,13 @@ async function openTickets(src, title) {
     const two = lsGet('dr-tk-two', false);
     w.document.open();
     w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(title || 'Field tickets')}</title><style>
-      @page { size: letter; margin: 0.45in }
+      @page { size: letter portrait; margin: 0.5in }
       body { font: 12px/1.35 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #111; margin: 0; background: #e9edf1 }
       .bar { position: sticky; top: 0; background: #1f2a36; color: #fff; padding: 10px 16px; display: flex; gap: 12px; align-items: center; z-index: 2 }
       .bar button { font: inherit; font-size: 14px; padding: 7px 14px; border-radius: 8px; border: 0; cursor: pointer } .bar .p { background: #2f6b2a; color: #fff; font-weight: 700 }
-      .tk { background: #fff; max-width: 7.6in; margin: 16px auto; padding: 0.3in; box-sizing: border-box; page-break-after: always; break-after: page; border: 1px solid #c9d1d9 }
-      body.two .tk { padding: 0.18in; font-size: 10.5px } body.two .tk:nth-of-type(odd) { page-break-after: auto; break-after: auto; margin-bottom: 0.3in }
+      .tk { background: #fff; width: 8.5in; min-height: 11in; margin: 16px auto; padding: 0.5in; box-sizing: border-box; page-break-after: always; break-after: page; border: 1px solid #c9d1d9; display: flex; flex-direction: column }
+      .tk footer { margin-top: auto; padding-top: 6px }
+      body.two .tk { min-height: 5.5in; padding: 0.3in 0.5in; font-size: 10.5px } body.two .tk:nth-of-type(odd) { page-break-after: auto; break-after: auto; margin-bottom: 0.3in }
       header { display: flex; justify-content: space-between; gap: 16px; align-items: center; border-bottom: 3px solid #2f5a1f; padding-bottom: 8px }
       .logo img { max-height: 90px; max-width: 2.4in; display: block } body.two .logo img { max-height: 70px } .co { text-align: right } .co b { font-size: 17px; color: #2f5a1f }
       .ttl { display: flex; justify-content: space-between; align-items: flex-end; margin: 10px 0 8px } .ttl h1 { font-size: 18px; margin: 0; text-transform: uppercase; letter-spacing: .04em; color: #2f5a1f } .ttl div { text-align: right }
@@ -1045,7 +1046,7 @@ async function openTickets(src, title) {
       .svc th { text-align: left; font-size: 10px; text-transform: uppercase; letter-spacing: .04em; color: #4a5866; border-bottom: 1.5px solid #2f5a1f; padding: 4px 6px 4px 0 }
       .svc td { vertical-align: top; padding: 6px 6px 6px 0; border-bottom: 1px solid #dde3e8 } .svc tr { break-inside: avoid; page-break-inside: avoid }
       .m { color: #5b6773; font-size: 10px; margin-top: 2px } footer { margin-top: 12px; border-top: 1px solid #c9d1d9; padding-top: 6px }
-      @media print { body { background: #fff } .bar { display: none } .tk { margin: 0; border: 0; max-width: none; padding: 0 } body.two .tk { padding: 0 } }
+      @media print { body { background: #fff } .bar { display: none } .tk { margin: 0; border: 0; width: auto; min-height: 10in; padding: 0 } body.two .tk { min-height: 4.75in; padding: 0 } body.two .tk:nth-of-type(odd) { margin-bottom: 0.5in } }
     </style></head><body class="${two ? 'two' : ''}"><div class="bar"><b>${list.length} field ticket${list.length > 1 ? 's' : ''}</b><button class="p" onclick="print()">Print / Save as PDF</button>
       <label><input type="checkbox" id="two" ${two ? 'checked' : ''} onchange="document.body.classList.toggle('two', this.checked); try { localStorage.setItem('${window.__TEST_COPY ? 'test:' : ''}dr-tk-two', this.checked) } catch (e) {}"> Two per page</label></div>
       ${list.map(ticketHTML).join('')}</body></html>`);
