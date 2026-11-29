@@ -409,7 +409,8 @@ function eventForm(eid) {
   const ev = evById(eid); if (!ev) return;
   const allNote = (ev.notes || {})['*'];
   const ers = evRoutes(ev);
-  const d = dialog('Event details', `<label class="f" for="edN">Name</label><input id="edN" value="${esc(ev.name || '')}">${snowFields(ev)}
+  const own = canDeleteEvents();   // renaming an event is for the owner login only (firestore.rules)
+  const d = dialog('Event details', `<label class="f" for="edN">Name${own ? '' : ' <span class="muted small">(only Jody can rename an event)</span>'}</label><input id="edN" value="${esc(ev.name || '')}" ${own ? '' : 'disabled'}>${snowFields(ev)}
     ${whenField('edCall', ev.callMs)}
     <label class="f">By route: trigger and start time <button class="link small" type="button" data-rcall-all>Use the main start time for every route</button></label>${ers.map((r, i) => `<div class="row" style="gap:8px;align-items:center;margin:3px 0;border-left:5px solid ${esc(r.color || '#1d5fa8')};padding-left:8px"><span class="small" style="min-width:140px"><b>${esc(r.label)}</b></span><div style="flex:1;min-width:200px">${trigSelect('edTr' + i, trigOf(ev, r.id), false)}</div>${routeTimeSel(r.id, (ev.callBy || {})[r.id] || null)}</div>`).join('')}
     <label class="f" for="edNote">Note to every crew <span class="muted small">(optional)</span></label><textarea id="edNote" rows="2">${esc(allNote ? allNote.text : '')}</textarea>
@@ -419,7 +420,7 @@ function eventForm(eid) {
       if (t && (!allNote || allNote.text !== t)) notes['*'] = { text: t, by: S.me, at: Date.now() }; else if (!t) delete notes['*'];
       const trig = { ...(ev.trig || {}) }; ers.forEach((r, i) => { trig[r.id] = readTrig('edTr' + i); });
       const callBy = { ...(ev.callBy || {}) }, rt = routeTimes(d, 'edCall'); ers.forEach(r => { if (rt[r.id]) callBy[r.id] = rt[r.id]; else delete callBy[r.id]; });
-      try { await backend.update('events/' + eid, { name: $('#edN').value.trim() || ev.name, ...readSnow(), notes, callMs: readWhen('edCall'), callBy, trig }); d.close(); toast('Saved'); } catch (e) { $('#edErr').textContent = errText(e); }
+      try { await backend.update('events/' + eid, { ...(own ? { name: $('#edN').value.trim() || ev.name } : {}), ...readSnow(), notes, callMs: readWhen('edCall'), callBy, trig }); d.close(); toast('Saved'); } catch (e) { $('#edErr').textContent = errText(e); }
     } }]);
   wireWhen(d); wireTrig(d); wireRouteTimes(d);
 }
