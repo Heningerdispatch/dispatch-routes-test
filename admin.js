@@ -1,4 +1,4 @@
-// Office: live dashboard, snow events, reports, routes & sites, people & PINs, import/backup.
+// Office: live dashboard, snow events, reports, routes, people & PINs, import/backup.
 import { backend } from './backend.js';
 import {
   $, $$, esc, t12, day, dayTime, dur, hrs, slug, addrList, mapLink, parseLatLon, twoTap, toast, errText,
@@ -86,8 +86,34 @@ const stopsOf = r => (r.stops || []).map((st, i) => ({ ...st, n: i + 1, site: S.
 const evById = id => S.events.find(e => e.id === id) || null;
 const fileSafe = t => String(t).replace(/[\\/:*?"<>|]/g, '-');
 
+/* Crew start time: when the office wants a crew rolling. Set when sending work out, changeable per route on the dashboard.
+   It is separate from the Start button crews tap at each site. ev.callMs = whole event; ev.callBy[routeId] = one route's own time.
+   Crew for tonight: ev.assign[routeId] (office's pick for this event only; the route's usual crew doesn't change).
+   A quick job's route belongs only to that job, so its crew is just the route's members. */
+const LATE_MS = 15 * 60e3;
+const callOf = (ev, rid) => { if (!ev) return null; const b = ev.callBy || {}; return rid in b ? b[rid] : ev.callMs || null; };
+const crewOf = (ev, r) => (!r.temp && ev && ev.assign && ev.assign[r.id]) || r.members || [];
+const whenTxt = ms => !ms ? '' : new Date(ms).toDateString() === new Date().toDateString() ? t12(ms) : dayTime(ms);
+const readWhen = id => { const el = document.getElementById(id); return el && el.value ? new Date(el.value).getTime() : null; };
+function whenField(id, ms) {
+  return `<label class="f" for="${id}">Crew start time <span class="muted small">(optional: when the crew should be rolling. Not the same as the Start button they tap at each site)</span></label>
+    <input id="${id}" type="datetime-local" value="${ms ? toLocal(ms) : ''}">
+    <div class="row small" style="gap:10px;margin:4px 0 2px">${[['now', 'Now'], ['h1', 'In 1 hr'], ['h2', 'In 2 hrs'], ['5', '5:00 AM'], ['20', '8:00 PM'], ['x', 'Clear']].map(([k, l]) => `<button class="link" type="button" data-when="${id}" data-k="${k}">${l}</button>`).join('')}</div>`;
+}
+function wireWhen(root) {
+  $$('[data-when]', root || document).forEach(b => b.onclick = () => {
+    const el = document.getElementById(b.dataset.when); if (!el) return;
+    const k = b.dataset.k, now = Date.now();
+    let ms = null;
+    if (k === 'now') ms = now; else if (k === 'h1') ms = now + 3600e3; else if (k === 'h2') ms = now + 7200e3;
+    else if (k !== 'x') { const d = new Date(); d.setHours(+k, 0, 0, 0); if (d.getTime() < now - 30 * 60e3) d.setDate(d.getDate() + 1); ms = d.getTime(); }   // next 5 AM / 8 PM
+    if (ms) ms = Math.round(ms / 300e3) * 300e3;   // nearest 5 minutes
+    el.value = ms ? toLocal(ms) : ''; el.dispatchEvent(new Event('input'));
+  });
+}
+
 /* ---------- Shell ---------- */
-const TABS = [['dash', 'Live dashboard'], ['events', 'Dispatch'], ['sites', 'Addresses'], ['reports', 'Reports'], ['routes', 'Routes & sites'], ['people', 'People & PINs'], ['data', 'Import & backup']];
+const TABS = [['dash', 'Live dashboard'], ['events', 'Dispatch'], ['sites', 'Addresses'], ['reports', 'Reports'], ['routes', 'Routes'], ['people', 'People & PINs'], ['data', 'Import & backup']];
 let drawQueued = false;
 function draw() { if (drawQueued) return; drawQueued = true; requestAnimationFrame(() => { drawQueued = false; drawNow(); }); }
 function drawNowForce() { const ae = document.activeElement; if (ae && ae.blur) ae.blur(); drawNow(); }
@@ -146,7 +172,7 @@ function dash(p) {
     const rs = evRoutes(ev), vis = visitsOf(ev.id);
     const tot = rs.reduce((a, r) => { const st = routeStats(r, vis); a.d += st.done.length; a.t += st.stops.length; a.o += st.open ? 1 : 0; return a; }, { d: 0, t: 0, o: 0 });
     return `<section style="margin-bottom:22px"><div class="row" style="justify-content:space-between;margin:6px 0"><div><h2 style="margin:0">${esc(ev.name || 'Snow event')}</h2>
-        <div class="muted small">${ev.active === true ? '<b style="color:var(--ok)">● Running</b>' : 'Ended ' + esc(dayTime(ev.endMs))} · started ${esc(dayTime(ev.startMs))} by ${esc(first(ev.startedBy))} · ${rs.length} route${rs.length === 1 ? '' : 's'}</div></div>
+        <div class="muted small">${ev.active === true ? '<b style="color:var(--ok)">● Running</b>' : 'Ended ' + esc(dayTime(ev.endMs))} · started ${esc(dayTime(ev.startMs))} by ${esc(first(ev.startedBy))} · ${rs.length} route${rs.length === 1 ? '' : 's'}${ev.callMs ? ` · <b>crews start ${esc(whenTxt(ev.callMs))}</b>` : ''}</div></div>
         <div class="muted"><b>${tot.d} of ${tot.t}</b> sites done · ${tot.o} crew${tot.o === 1 ? '' : 's'} on site now</div></div>
       ${['quick', 'plow', 'drivelanes', 'sanding', 'sidewalk', 'day', 'checks'].map(pl => { const l = rs.filter(r => r.plan === pl); if (!l.length) return '';
         return `<h3>${esc(PLANS[pl].label)}</h3><div class="grid">${l.map(r => routeCard(r, ev)).join('')}</div>`; }).join('')}</section>`;
@@ -154,6 +180,7 @@ function dash(p) {
   const bl = $('#backLive'); if (bl) bl.onclick = () => { S.viewEventId = null; drawNow(); };
   const wire = () => $$('[data-rd]', p).forEach(b => b.onclick = () => routeDetail(b.dataset.rd, b.dataset.ev));
   $$('[data-qadd]', p).forEach(b => b.onclick = () => addForm(S.routes.find(x => x.id === b.dataset.qadd)));
+  $$('[data-crewf]', p).forEach(b => b.onclick = () => crewForm(b.dataset.crewf, b.dataset.ev));
   const f = $('#dashFind'); f.oninput = () => { dashFind = f.value; $('#dashHits').innerHTML = dashHits(list); wire(); };
   wire();
 }
@@ -186,18 +213,51 @@ function routeCard(r, ev) {
   // No sign-on yet: use the latest visit by one of this route's own crew (not someone helping from another route).
   const own = st.all.filter(v => (r.members || []).includes(v.startBy)).sort((a, b) => (b.startMs || 0) - (a.startMs || 0))[0];
   const tonight = ci ? ci.crew : own ? own.crew : null;
+  const assigned = !r.temp && ev.assign && ev.assign[r.id];
   const crewLine = tonight && tonight.length
     ? `<b>Crew:</b> ${esc(tonight.map(pname).join(', '))}${ci ? ` <span class="muted">· signed on ${t12(ci.at)}${ci.by && ci.crew.length > 1 ? ' on ' + esc(first(ci.by)) + '’s phone' : ''}</span>` : ''}`
-    : `<span class="muted">Usual crew: ${esc((r.members || []).map(pname).join(', ') || r.crewLabel || 'none set')}</span>`;
+    : assigned && assigned.length ? `<b>Assigned:</b> ${esc(assigned.map(pname).join(', '))} <span class="muted">· not signed on yet</span>`
+    : `<span class="muted">${r.temp ? 'Crew' : 'Usual crew'}: ${esc((r.members || []).map(pname).join(', ') || r.crewLabel || 'none set')}</span>`;
+  // Crew start time, and a red flag when the crew hasn't signed on or started a site 15 min after it.
+  const call = callOf(ev, r.id), live = ev.active === true, started = !!ci || st.all.length > 0;
+  const callLine = call ? `<div class="small">⏰ Crew start <b>${esc(whenTxt(call))}</b>${live && !started && call > Date.now() ? ` <span class="muted">· in ${dur(call - Date.now())}</span>` : ''}</div>` : '';
+  const flags = st.flags.slice();
+  if (live && call && !started && Date.now() > call + LATE_MS) flags.unshift(['red', `Not signed on · ${dur(Date.now() - call)} past start`]);
   const now = st.open ? `<div class="now" style="color:var(--accent)">On site: ${esc(S.sites[st.open.siteId] ? S.sites[st.open.siteId].name : '')} · ${dur(Date.now() - st.open.startMs)}</div>`
     : st.done.length === st.stops.length && st.stops.length ? `<div class="now" style="color:var(--ok)">✓ Route complete</div>`
     : st.all.length ? `<div class="now">Driving / between sites · next: ${esc(st.nextS ? st.nextS.site.name : '')}</div>` : `<div class="now muted">Not started</div>`;
   return `<div class="rcard" style="--c:${esc(r.color || '#1d5fa8')}"><div class="row" style="justify-content:space-between"><h3>${esc(r.label)}</h3><b>${st.done.length}/${st.stops.length}</b></div>
     <div class="crew">${crewLine}${r.machine ? ` <span class="muted">· ${esc(r.machine)}</span>` : ''}</div>
     <div class="prog"><div class="bar"><b style="width:${st.stops.length ? st.done.length / st.stops.length * 100 : 0}%"></b></div></div>
-    ${now}<div class="small muted">${st.last ? 'Last activity ' + t12(st.last) + ' (' + dur(Date.now() - st.last) + ' ago)' : ''}</div>
-    <div>${st.flags.map(([c, t]) => `<span class="flag ${c}">${esc(t)}</span>`).join('')}</div>
-    <p style="margin:8px 0 0" class="row"><button class="btn sm" type="button" data-rd="${esc(r.id)}" data-ev="${esc(ev.id)}">Details & fixes</button>${r.temp && ev.active === true ? `<button class="btn sm" type="button" data-qadd="${esc(r.id)}">+ Add a site</button>` : ''}</p></div>`;
+    ${now}${callLine}<div class="small muted">${st.last ? 'Last activity ' + t12(st.last) + ' (' + dur(Date.now() - st.last) + ' ago)' : ''}</div>
+    <div>${flags.map(([c, t]) => `<span class="flag ${c}">${esc(t)}</span>`).join('')}</div>
+    <p style="margin:8px 0 0" class="row"><button class="btn sm" type="button" data-rd="${esc(r.id)}" data-ev="${esc(ev.id)}">Details & fixes</button>${live ? `<button class="btn sm" type="button" data-crewf="${esc(r.id)}" data-ev="${esc(ev.id)}">+ Add crew</button>` : ''}${r.temp && live ? `<button class="btn sm" type="button" data-qadd="${esc(r.id)}">+ Add a site</button>` : ''}</p></div>`;
+}
+/* + Add crew on a running route: who's on it for this event, and its crew start time.
+   Ticked people see the route at the top of their crew app. A normal route's usual crew doesn't change; a quick job's crew does. */
+function crewForm(rid, eid) {
+  const r = S.routes.find(x => x.id === rid), ev = evById(eid); if (!r || !ev) return;
+  const ci = (S.crewsBy[eid] || {})[rid];
+  const cur = new Set(ci ? ci.crew : crewOf(ev, r));
+  const elsewhere = {};   // who's already on another running route
+  for (const e of running()) for (const x of evRoutes(e)) {
+    if (x.id === rid && e.id === eid) continue;
+    const c = (S.crewsBy[e.id] || {})[x.id];
+    for (const id of (c ? c.crew : crewOf(e, x))) elsewhere[id] = x.label;
+  }
+  const ppl = S.people.filter(x => x.active !== false).sort((a, b) => (cur.has(b.id) - cur.has(a.id)) || a.name.localeCompare(b.name));
+  const body = `<p class="muted small">${esc(ev.name || '')}. Ticked people see this route at the top of their crew app.${r.temp ? '' : ' This is for this event only: the route’s usual crew stays the same.'}</p>
+    ${ci ? `<p class="small">Signed on at ${t12(ci.at)} by ${esc(first(ci.by))}. Changes here update the crew on the dashboard; people you add can also pick this route on their own phone.</p>` : ''}
+    <div class="checks" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:4px 8px">${ppl.map(x => `<label style="margin:0;padding:6px 8px;min-height:40px"><input type="checkbox" data-cfp value="${esc(x.id)}" ${cur.has(x.id) ? 'checked' : ''}>${esc(x.name)}${elsewhere[x.id] && !cur.has(x.id) ? ` <span class="small muted">(on ${esc(elsewhere[x.id])})</span>` : ''}</label>`).join('')}</div>
+    ${whenField('cfCall', callOf(ev, rid))}<div class="err" id="cfErr"></div>`;
+  const d = dialog(`Crew for ${r.label}`, body, [{ label: 'Cancel' }, { label: 'Save', cls: 'primary', run: async d => {
+    const ids = $$('[data-cfp]:checked', d).map(x => x.value), call = readWhen('cfCall');
+    const ops = [{ op: 'update', path: 'events/' + eid, data: r.temp ? { callBy: { ...(ev.callBy || {}), [rid]: call } } : { assign: { ...(ev.assign || {}), [rid]: ids }, callBy: { ...(ev.callBy || {}), [rid]: call } } }];
+    if (r.temp) ops.push({ op: 'update', path: 'routes/' + rid, data: { members: ids, crewLabel: crewText(ids) } });
+    if (ci && ids.length) ops.push({ op: 'update', path: 'crews/' + ci.id, data: { crew: ids } });
+    try { await backend.batch(ops); d.close(); toast(`${r.label}: crew saved`); } catch (e) { $('#cfErr').textContent = errText(e); }
+  } }]);
+  wireWhen(d);
 }
 function visitLine(v, site) {
   const fl = [];
@@ -247,16 +307,18 @@ function events(p) {
   const plans = ['plow', 'drivelanes', 'sanding', 'sidewalk', 'day'].map(pl => [pl, S.routes.filter(r => r.plan === pl && !r.archived && !r.hidden)]).filter(x => x[1].length);
   const hiddenN = S.routes.filter(r => !r.archived && r.hidden).length;
   p.innerHTML = `${run.length ? `<h2>Running now</h2>${run.map(e => `<div class="card"><div class="row" style="justify-content:space-between"><div><b>${esc(e.name)}</b>
-        <div class="muted small">Started ${esc(dayTime(e.startMs))} · ${evRoutes(e).map(r => esc(r.label)).join(', ')}</div></div>
+        <div class="muted small">Started ${esc(dayTime(e.startMs))}${e.callMs ? ' · crews start <b>' + esc(whenTxt(e.callMs)) + '</b>' : ''} · ${evRoutes(e).map(r => esc(r.label)).join(', ')}</div></div>
         <button class="btn danger" data-end="${e.id}" type="button">${e.quick ? 'End this quick job' : e.checks ? 'End these site checks' : 'End this snow event'}</button></div></div>`).join('')}
       <p class="small muted">Save its report first if you want a copy (Reports tab).</p>` : ''}
     <div class="card"><h2>Start a snow event</h2>
       <p class="muted small">Tick the routes going out. You can run more than one snow event at once, for example sidewalks at 5 AM and plows at 8 PM. A route already in a running event can’t be added to another.</p>
       <label class="f" for="evn">Name</label><input id="evn" value="${esc(def)}">
+      ${whenField('evCall', null)}
+      <p class="small muted" style="margin-top:2px">Every route in it gets this start time. Change one route’s time or crew on the Live dashboard with <b>+ Add crew</b>.</p>
       ${plans.map(([pl, rs]) => `<h3 class="row" style="justify-content:space-between">${esc(PLANS[pl].label)} <button class="link" data-all="${pl}" type="button">Select all</button></h3>
         <div class="checks">${rs.map(r => `<label style="${busy[r.id] ? 'opacity:.55' : ''}"><input type="checkbox" data-plan="${pl}" value="${r.id}" ${busy[r.id] ? 'disabled' : ''}>
           ${esc(r.label)}${r.crewLabel ? ' · ' + esc(r.crewLabel) : ''}${busy[r.id] ? ` <span class="small muted">(in ${esc(busy[r.id].name)})</span>` : ''}</label>`).join('')}</div>`).join('')}
-      <p class="small muted">Full plow routes and drive lane routes use the same machines, so usually tick one or the other.${hiddenN ? ` ${hiddenN} hidden route${hiddenN > 1 ? 's aren’t' : ' isn’t'} listed; show ${hiddenN > 1 ? 'them' : 'it'} on Routes &amp; sites.` : ''}</p>
+      <p class="small muted">Full plow routes and drive lane routes use the same machines, so usually tick one or the other.${hiddenN ? ` ${hiddenN} hidden route${hiddenN > 1 ? 's aren’t' : ' isn’t'} listed; show ${hiddenN > 1 ? 'them' : 'it'} on Routes.` : ''}</p>
       <div class="err" id="everr"></div>
       <button class="btn go" id="startEv" type="button">Start snow event</button></div>
     ${checksCard(busy)}
@@ -271,8 +333,9 @@ function events(p) {
     if (!routes.length) { $('#everr').textContent = 'Tick at least one route.'; return; }
     const id = backend.newId('events');
     try {
-      await backend.set('events/' + id, { name: $('#evn').value.trim() || def, routes, startMs: Date.now(), startedBy: S.me, active: true });
-      ensureVisits(id); S.viewEventId = null; S.tab = 'dash'; lsSet('dr-admin-tab', 'dash'); toast('Snow event started'); drawNow();
+      const callMs = readWhen('evCall');
+      await backend.set('events/' + id, { name: $('#evn').value.trim() || def, routes, startMs: Date.now(), startedBy: S.me, active: true, callMs });
+      ensureVisits(id); S.viewEventId = null; S.tab = 'dash'; lsSet('dr-admin-tab', 'dash'); toast(callMs ? 'Snow event sent out · crews start ' + whenTxt(callMs) : 'Snow event started'); drawNow();
     } catch (e) { toast(errText(e), 'bad'); }
   });
   $$('[data-end]', p).forEach(b => twoTap(b, 'Tap again to end it', async () => {
@@ -281,7 +344,7 @@ function events(p) {
     const temp = S.routes.filter(r => r.temp && (ev.routes || []).includes(r.id)).map(r => ({ op: 'update', path: 'routes/' + r.id, data: { archived: true } }));
     try { await backend.batch([{ op: 'update', path: 'events/' + b.dataset.end, data: { active: false, endMs: Date.now(), endedBy: S.me } }, ...temp]); toast(ev.quick ? 'Quick job ended' : ev.checks ? 'Site checks ended' : 'Snow event ended'); } catch (e) { toast(errText(e), 'bad'); }
   }));
-  wireQuickJob(p); wireChecks(p);
+  wireQuickJob(p); wireChecks(p); wireWhen(p);
   $$('[data-editev]', p).forEach(b => b.onclick = () => editEvent(b.dataset.editev));
   $$('[data-delev]', p).forEach(b => twoTap(b, 'Tap again to delete for good', () => deleteEvent(b.dataset.delev)));
   $$('[data-view]', p).forEach(b => b.onclick = () => { S.viewEventId = b.dataset.view; ensureVisits(S.viewEventId); S.tab = 'dash'; drawNow(); });
@@ -290,7 +353,7 @@ function events(p) {
 
 /* Site checks go out on their own: during a snow event, after it, or with no snow event at all. Each run is its own event with its own report.
    "Follow crew routes" builds a check list for this run from the sites on the routes you pick (e.g. Sidewalk Crew 2 + Day Crew).
-   Saved check routes (Routes & sites → Site checks) can go out too. Whoever is ticked sees it first on their phone. */
+   Saved check routes (Routes → Site checks) can go out too. Whoever is ticked sees it first on their phone. */
 function checksCard(busy) {
   const saved = S.routes.filter(r => r.plan === 'checks' && !r.temp && !r.archived);
   const crewRs = S.routes.filter(r => !r.archived && !r.hidden && !r.temp && PLANS[r.plan] && r.plan !== 'checks');
@@ -306,6 +369,7 @@ function checksCard(busy) {
     ${saved.length ? `<h3>Saved check routes</h3><div class="checks">${saved.map(r => `<label style="${busy[r.id] ? 'opacity:.55' : ''}"><input type="checkbox" data-ckr value="${esc(r.id)}" ${busy[r.id] ? 'disabled' : ''}>${esc(r.label)} <span class="small muted">· ${(r.stops || []).length} sites${busy[r.id] ? ` · out now in ${esc(busy[r.id].name)}` : ''}</span></label>`).join('')}</div>` : ''}
     <h3>Who’s checking</h3><div class="checks" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:4px 8px">${ppl.map(x => `<label style="margin:0;padding:6px 8px;min-height:40px"><input type="checkbox" data-ckp value="${esc(x.id)}">${esc(x.name)}</label>`).join('')}</div>
     <p class="small muted">They see it at the top of their list on the crew app. Anyone signed in can also pick it from “All routes running now”.</p>
+    ${whenField('ckCall', null)}
     <div class="err" id="ckErr"></div><button class="btn go" id="ckGo" type="button">Send out site checks</button></div>`;
 }
 function wireChecks(p) {
@@ -326,7 +390,7 @@ function wireChecks(p) {
       routes.unshift(rid);
     }
     if (who.length) saved.forEach(rid => ops.push({ op: 'update', path: 'routes/' + rid, data: { members: who, crewLabel: crewText(who) } }));
-    ops.push({ op: 'set', path: 'events/' + id, data: { name, routes, startMs: Date.now(), startedBy: S.me, active: true, checks: true } });
+    ops.push({ op: 'set', path: 'events/' + id, data: { name, routes, startMs: Date.now(), startedBy: S.me, active: true, checks: true, callMs: readWhen('ckCall') } });
     try { await backend.batch(ops); ensureVisits(id); S.viewEventId = null; S.tab = 'dash'; lsSet('dr-admin-tab', 'dash'); toast('Site checks sent out'); drawNow(); } catch (e) { toast(errText(e), 'bad'); }
   });
 }
@@ -383,6 +447,7 @@ function editEvent(eid) {
   const plans = Object.keys(PLANS).map(pl => [pl, S.routes.filter(r => r.plan === pl && (cur.has(r.id) || (!r.archived && !r.hidden)))]).filter(x => x[1].length);
   const body = `<label class="f" for="eeN">Name</label><input id="eeN" value="${esc(ev.name || '')}">
     <label class="f" for="eeS">Started</label><input id="eeS" type="datetime-local" value="${toLocal(ev.startMs)}">
+    ${whenField('eeCall', ev.callMs)}
     ${ev.active === true ? '<p class="small muted">Still running: end it from the Dispatch tab.</p>' : `<label class="f" for="eeE">Ended</label><input id="eeE" type="datetime-local" value="${toLocal(ev.endMs)}">`}
     ${plans.map(([pl, rs]) => `<h3>${esc(PLANS[pl].label)}</h3><div class="checks">${rs.map(r => {
       const n = vis.filter(v => v.routeId === r.id && v.status !== 'cancelled').length, dis = ev.active === true && busy[r.id] && !cur.has(r.id);
@@ -394,14 +459,15 @@ function editEvent(eid) {
     const eMs = $('#eeE') && $('#eeE').value ? new Date($('#eeE').value).getTime() : ev.endMs;
     if (!routes.length) { $('#eeErr').textContent = 'Keep at least one route.'; return; }
     if (ev.active !== true && eMs && sMs && eMs < sMs) { $('#eeErr').textContent = 'The end time is before the start time.'; return; }
-    const data = { name: $('#eeN').value.trim() || ev.name, startMs: sMs, routes };
+    const data = { name: $('#eeN').value.trim() || ev.name, startMs: sMs, routes, callMs: readWhen('eeCall') };
     if (ev.active !== true && eMs) data.endMs = eMs;
     try { await backend.update('events/' + eid, data); ensureVisits(eid); d.close(); toast('Snow event saved'); } catch (e) { $('#eeErr').textContent = errText(e); }
   } }]);
+  wireWhen($('#dlg'));
 }
 
 /* ---------- Quick job: a one-off route with just the sites you pick, run as its own event ---------- */
-const QJ = { name: '', sites: [], crew: [], q: '' };
+const QJ = { name: '', sites: [], crew: [], q: '', call: '' };
 const qjDefault = () => 'Quick job – ' + day(Date.now()) + ' ' + t12(Date.now());
 function quickJobCard() {
   const ppl = S.people.filter(x => x.active !== false).sort((a, b) => a.name.localeCompare(b.name));
@@ -414,6 +480,7 @@ function quickJobCard() {
     <div id="qjList">${qjListHTML()}</div>
     <details style="margin-top:10px" ${QJ.crew.length ? 'open' : ''}><summary><b>Who’s going</b> <span class="muted small">(optional: it shows as their route at the top of the crew app)</span></summary>
       <div class="checks" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:4px 8px">${ppl.map(x => `<label style="margin:0;padding:6px 8px"><input type="checkbox" data-qjc="${esc(x.id)}" ${QJ.crew.includes(x.id) ? 'checked' : ''}>${esc(x.name)}</label>`).join('')}</div></details>
+    ${whenField('qjCall', QJ.call ? new Date(QJ.call).getTime() : null)}
     <div class="err" id="qjErr"></div>
     <button class="btn go" id="qjGo" type="button">Start quick job</button></div>`;
 }
@@ -437,6 +504,7 @@ function wireQuickJob(p) {
     $$('[data-qjrm]', p).forEach(b => b.onclick = () => { QJ.sites.splice(+b.dataset.qjrm, 1); refresh(); });
   };
   $('#qjName').oninput = e => { QJ.name = e.target.value; };
+  $('#qjCall').oninput = e => { QJ.call = e.target.value; };
   $('#qjFind').oninput = e => { QJ.q = e.target.value; refresh(); };
   $$('[data-qjc]', p).forEach(c => c.onchange = () => { QJ.crew = $$('[data-qjc]:checked', p).map(x => x.dataset.qjc); });
   refresh();
@@ -448,20 +516,20 @@ function wireQuickJob(p) {
   twoTap($('#qjGo'), 'Tap again to send it out', async () => {
     if (!QJ.sites.length) { $('#qjErr').textContent = 'Add at least one site.'; return; }
     try {
-      await sendQuickJob(QJ.name.trim() || qjDefault(), QJ.sites.slice(), QJ.crew.slice());
-      QJ.name = ''; QJ.sites = []; QJ.crew = []; QJ.q = '';
+      await sendQuickJob(QJ.name.trim() || qjDefault(), QJ.sites.slice(), QJ.crew.slice(), readWhen('qjCall'));
+      QJ.name = ''; QJ.sites = []; QJ.crew = []; QJ.q = ''; QJ.call = '';
     } catch (e) { toast(errText(e), 'bad'); }
   });
 }
 // Planned hours: copy from the site's regular route if it has one.
 const qjStop = id => { const st = S.routes.filter(r => !r.archived && !r.temp).flatMap(r => r.stops || []).find(x => x.siteId === id) || {}; return { siteId: id, lo: st.lo ?? null, hi: st.hi ?? st.lo ?? null }; };
 const crewText = ids => ids.map(first).join(ids.length > 2 ? ', ' : ' & ').replace(/, ([^,]*)$/, ' & $1');
-async function sendQuickJob(name, siteIds, crew) {
+async function sendQuickJob(name, siteIds, crew, callMs = null) {
   const rid = backend.newId('routes'), eid = backend.newId('events');
   await backend.batch([
     { op: 'set', path: 'routes/' + rid, data: { plan: 'quick', temp: true, label: name, order: 0, color: '#7c3aed', area: 'Quick job', crewLabel: crewText(crew), machine: '', members: crew, stops: siteIds.map(qjStop), archived: false, hidden: false } },
-    { op: 'set', path: 'events/' + eid, data: { name, routes: [rid], startMs: Date.now(), startedBy: S.me, active: true, quick: true } }]);
-  ensureVisits(eid); S.viewEventId = null; S.tab = 'dash'; lsSet('dr-admin-tab', 'dash'); toast('Quick job sent out'); drawNow();
+    { op: 'set', path: 'events/' + eid, data: { name, routes: [rid], startMs: Date.now(), startedBy: S.me, active: true, quick: true, callMs } }]);
+  ensureVisits(eid); S.viewEventId = null; S.tab = 'dash'; lsSet('dr-admin-tab', 'dash'); toast(callMs ? 'Quick job sent out · crew starts ' + whenTxt(callMs) : 'Quick job sent out'); drawNow();
 }
 
 /* ---------- Addresses: browse every site, whether or not it's on a route ---------- */
@@ -553,14 +621,14 @@ function adQuickJob(id) {
     <label class="f" for="aqW">Quick job</label><select id="aqW"><option value="__new">New quick job: send it out now</option>
       ${rq.map(x => `<option value="${esc(x.r.id)}">Add to running quick job: ${esc(x.r.label)}${(x.r.stops || []).some(y => y.siteId === id) ? ' (already on it)' : ''}</option>`).join('')}
       <option value="__build">New quick job: add more sites first (opens Dispatch)</option></select>
-    <div id="aqNB"><label class="f" for="aqN">Name</label><input id="aqN" placeholder="${esc(qjDefault())}"></div>
+    <div id="aqNB"><label class="f" for="aqN">Name</label><input id="aqN" placeholder="${esc(qjDefault())}">${whenField('aqCall', null)}</div>
     <label class="f">Assign to</label>
     <div class="checks" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:4px 8px">${ppl.map(x => `<label style="margin:0;padding:6px 8px;min-height:40px"><input type="checkbox" data-aqc="${esc(x.id)}">${esc(x.name)}</label>`).join('')}</div>
     <p class="small muted">The quick job shows at the top of their route list in the crew app.</p><div class="err" id="aqErr"></div>`;
   const d = dialog('Quick job', body, [{ label: 'Cancel' }, { label: 'Send out', cls: 'go', run: async d => {
     const which = $('#aqW').value, crew = $$('[data-aqc]:checked', d).map(x => x.dataset.aqc);
     try {
-      if (which === '__new') { await sendQuickJob($('#aqN').value.trim() || qjDefault(), [id], crew); d.close(); return; }
+      if (which === '__new') { await sendQuickJob($('#aqN').value.trim() || qjDefault(), [id], crew, readWhen('aqCall')); d.close(); return; }
       if (which === '__build') {
         if (!QJ.sites.includes(id)) QJ.sites.push(id);
         QJ.crew = [...new Set([...QJ.crew, ...crew])]; if ($('#aqN').value.trim()) QJ.name = $('#aqN').value.trim();
@@ -581,7 +649,7 @@ function adQuickJob(id) {
     $$('[data-aqc]', d).forEach(c => { c.checked = r ? (r.members || []).includes(c.dataset.aqc) : (w === '__build' ? QJ.crew.includes(c.dataset.aqc) : false); });
     $('#dlgF .btn.go').textContent = w === '__build' ? 'Add and open Dispatch' : r ? 'Add to this quick job' : 'Send out';
   };
-  $('#aqW').onchange = sync; sync();
+  $('#aqW').onchange = sync; sync(); wireWhen(d);
 }
 
 /* ---------- Reports ---------- */
@@ -649,7 +717,7 @@ function reports(p) {
   };
 }
 
-/* ---------- Routes & sites ---------- */
+/* ---------- Routes ---------- */
 let rsPlan = lsGet('dr-rs-plan', 'sidewalk'), rsRoute = lsGet('dr-rs-route', null), rsFind = '';
 function routeOverviewCard(r) {
   const stops = stopsOf(r);
@@ -663,7 +731,7 @@ function routeOverviewCard(r) {
     <div>${dl ? `<span class="flag red">${dl} deadline${dl > 1 ? 's' : ''}</span>` : ''}${est ? `<span class="flag amber">${est} pin${est > 1 ? 's' : ''} estimated</span>` : ''}${r.plan !== 'drivelanes' && noHrs ? `<span class="flag amber">${noHrs} without hours</span>` : ''}</div>
     <p class="row" style="margin:8px 0 0"><button class="btn sm" type="button" data-open="${esc(r.id)}">Open route</button><button class="btn sm" type="button" data-hide="${esc(r.id)}">${r.hidden ? 'Show to crews' : 'Hide'}</button></p></div>`;
 }
-/* ---------- All-routes map on Routes & sites: every route's sites in its route colour, filtered by type ---------- */
+/* ---------- All-routes map on Routes: every route's sites in its route colour, filtered by type ---------- */
 const MAP_PLANS = ['plow', 'drivelanes', 'sanding', 'sidewalk', 'day', 'checks'];
 let allMapView = null;
 function allMapHTML() {
@@ -899,7 +967,7 @@ function newSite(copyOf) {
     `${copyOf ? '<p class="small muted">Same address, pin and notes, kept as its own site so its visits and billing stay separate. Give it a name you’ll tell apart (e.g. add who it’s billed to) and fill in Bill to.</p>' : ''}${siteFields(c, null, true)}
     <label class="f">Put it on a route <span class="muted small">(optional)</span></label><select id="nsRoute"><option value="">Not on a route for now</option>${rs.map(r => `<option value="${esc(r.id)}">${esc(PLANS[r.plan].short)} · ${esc(r.label)}</option>`).join('')}</select>
     <div class="two" id="nsHrs" hidden><div><label class="f">Planned hrs</label><input id="sLo" inputmode="decimal"></div><div><label class="f">Up to hrs</label><input id="sHi" inputmode="decimal"></div></div>
-    <p class="small muted">It goes at the end of the route; reorder it on Routes &amp; sites.</p>`,
+    <p class="small muted">It goes at the end of the route; reorder it on Routes.</p>`,
     [{ label: 'Cancel' }, { label: copyOf ? 'Save copy' : 'Add address', cls: 'primary', run: async d => {
       const v = readSite(null); if (!v) return;
       if (copyOf) Object.assign(v.site, { mapFile: v.site.mapFile || S.sites[copyOf].mapFile || '' });
