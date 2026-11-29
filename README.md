@@ -13,7 +13,7 @@ Copy the changed files to the real dispatch-routes repo, EXCEPT these test-only 
 backend.js, test-mode.js, backend-mock.js (harmless), index.html, admin.html, manifest.webmanifest, admin.webmanifest, sw.js, README.md.
 
 ## Dispatch features added Nov 29 (check the Firebase rules before moving to the real app)
-- Snow events now also save: `callMs`, `callBy`, `assign`, `mods` (sites added/skipped/moved for that event), `notes`, `machines`, `snowCm`, `trigger`.
+- Snow events now also save: `callMs`, `callBy`, `assign`, `mods` (sites added/skipped/moved for that event), `notes`, `machines`, `snowCm`, `trig` (trigger per route).
 - New collection `calls` (client call log): office admins read/write; crews don't need it.
-- Sites can have `monthMax` (services included per month).
+- Sites can have `monthMax` = { plow, sidewalk, sanding } (services included per month, by type). Quick job routes can have `svc`.
 - Admins (not just Jody) must be allowed to update those event fields while an event is running.
