@@ -227,24 +227,24 @@ function shiftStarts() {
 const SVC = { plow: 'Plow', sidewalk: 'Sidewalk', sanding: 'Sanding' };
 const kindsOf = r => !r ? [] : r.svc !== undefined && r.plan === 'quick' ? (r.svc ? [r.svc] : []) : ({ sidewalk: ['sidewalk'], plow: ['plow'], drivelanes: ['plow'], sanding: ['sanding'], day: ['plow', 'sidewalk', 'sanding'] }[r.plan] || []);
 const maxOf = (siteId, kind) => { const mm = (S.sites[siteId] || {}).monthMax; return mm && typeof mm === 'object' ? +mm[kind] || 0 : 0; };
-function svcInfo(siteId, eid, kind) {
+function svcInfo(siteId, eid, kind, vis = S.monthVis) {   // vis: that month's visits (reports pass older months)
   const evs = {};   // eventId -> { t: first completed visit, full: had more than drive lanes }
-  for (const v of S.monthVis) {
+  for (const v of vis) {
     if (v.siteId !== siteId || v.status !== 'done' || !evById(v.eventId)) continue;
     const r = S.routes.find(x => x.id === v.routeId); if (!kindsOf(r).includes(kind)) continue;
     const e = evs[v.eventId] = evs[v.eventId] || { t: Infinity, full: false };
     e.t = Math.min(e.t, v.startMs || 0); if (kind !== 'plow' || r.plan !== 'drivelanes') e.full = true;
   }
-  const nos = {}; let n = 0, waiting = false;   // waiting: drive lanes done, full plow still to come
+  const nos = {}, dates = []; let n = 0, waiting = false;   // waiting: drive lanes done, full plow still to come
   for (const [id, e] of Object.entries(evs).sort((a, b) => a[1].t - b[1].t)) {
-    if (!waiting) n++;
+    if (!waiting) { n++; dates.push(e.t); }
     waiting = !e.full; nos[id] = n;
   }
   const max = maxOf(siteId, kind), no = nos[eid] ?? null;
-  return { k: kind, no, count: n, max, extra: !!(max && no && no > max) };
+  return { k: kind, no, count: n, max, extra: !!(max && no && no > max), dates };
 }
 // This visit's service number for each type its route does.
-const svcFor = (siteId, eid, r) => kindsOf(r).map(k => svcInfo(siteId, eid, k)).filter(x => x.no);
+const svcFor = (siteId, eid, r, vis) => kindsOf(r).map(k => svcInfo(siteId, eid, k, vis)).filter(x => x.no);
 const svcText = x => `${SVC[x.k]} ${x.no} this month${x.max ? ` (${x.max} incl.)` : ''}`;
 // Month so far for a site, all three types.
 const svcSummary = siteId => Object.keys(SVC).map(k => svcInfo(siteId, null, k)).filter(x => x.count || x.max)
@@ -975,70 +975,269 @@ function adQuickJob(id) {
   $('#aqW').onchange = sync; sync(); wireWhen(d);
 }
 
-/* ---------- Reports ---------- */
-function reportRows(ev, routeId) {
-  const rows = [], vis = visitsOf(ev.id);
-  for (const r of evRoutes(ev).filter(r => !routeId || r.id === routeId)) {
-    const st = routeStats(r, vis, ev);
-    for (const s of st.list) {
-      const vs = st.vOf(s);
-      if (!vs.length) rows.push({ r, s, v: null });
-      vs.forEach(v => rows.push({ r, s, v }));
-    }
-  }
-  return rows;
+/* ---------- Reports ----------
+   Pick a report, set its filters, Run. Every report shows as a table and saves for Excel (.csv) or prints.
+   Visits are loaded for whole months around the dates asked for, so service numbers (and extra billing) are right for that month. */
+const RTYPES = [
+  ['event', 'By snow event', 'Every site on every route in one event: done, not done or skipped.'],
+  ['site', 'By site', 'Every visit to one site over a date range, with services by type and client calls.'],
+  ['day', 'By day', 'Everything done on one day, across all events, route by route.'],
+  ['billing', 'Billing by client', 'One month: services per site by type, what the contract includes, and extra billing.'],
+  ['hours', 'Crew hours', 'Each person’s shifts from the app: sign-on, first and last site, time on site. To check against time cards.'],
+  ['problems', 'Problems', 'Missed sites, still-open visits, under 5 min, no GPS, started far from site, edited times.'],
+  ['calls', 'Client calls', 'Calls logged over a date range: what was said, who took it, how fast it was resolved.'],
+  ['timing', 'Route timing', 'Planned hours against actual for each route in each event, to rebalance routes.']];
+const d0 = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; };
+const RP = { type: lsGet('dr-rp-type', 'event'), eventId: null, routeId: '', siteId: '', siteQ: '', from: dateVal(new Date(d0().setDate(1))), to: dateVal(d0()), day: dateVal(d0()), month: dateVal(d0()).slice(0, 7), client: '', out: null, busy: false };
+const dayMs = v => new Date(v + 'T00:00').getTime();
+const nextDay = v => { const d = new Date(v + 'T00:00'); d.setDate(d.getDate() + 1); return d.getTime(); };
+const mKey = ms => { const d = new Date(ms); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); };
+const mRange = key => { const [y, m] = key.split('-').map(Number); return [new Date(y, m - 1, 1).getTime(), new Date(y, m, 1).getTime()]; };
+const mName = key => { const [y, m] = key.split('-').map(Number); return new Date(y, m - 1, 1).toLocaleDateString(undefined, { month: 'long', year: 'numeric' }); };
+const routeById = id => S.routes.find(x => x.id === id);
+const hrsTxt = ms => ms == null ? '' : (ms / 3600e3).toFixed(2);
+async function loadVisits(from, to) {
+  const a = mRange(mKey(from))[0], b = mRange(mKey(to - 1))[1];
+  const vs = (await backend.list('visits', [['startMs', '>=', a], ['startMs', '<', b]])).filter(v => v.startMs >= a && v.startMs < b && v.status !== 'cancelled');
+  const byM = {}; for (const v of vs) (byM[mKey(v.startMs)] = byM[mKey(v.startMs)] || []).push(v);
+  return { all: vs, inRange: vs.filter(v => v.startMs >= from && v.startMs < to), month: ms => byM[mKey(ms)] || [] };
 }
-function rowFlags(s, v) {
-  if (!v) return s.skip ? 'Skipped: ' + (s.skip.why || '') : 'NOT DONE';
+const stopOf = (ev, r, siteId) => (ev && r ? evStops(ev, r, S.sites).find(x => x.siteId === siteId) : null) || {};
+function vFlags(v, site, stop, svcs) {
   const f = [];
-  if (s.added) f.push(s.from ? 'Moved here from ' + ((S.routes.find(x => x.id === s.from) || {}).label || 'another route') : 'Added for this event');
-  if (v.status === 'done') for (const sv of svcFor(v.siteId, v.eventId, S.routes.find(x => x.id === v.routeId))) f.push(svcText(sv) + (sv.extra ? ': EXTRA BILLING' : ''));
+  if (stop.added) f.push(stop.from ? 'Moved here from ' + ((routeById(stop.from) || {}).label || 'another route') : 'Added for this event');
   if (v.status === 'open') f.push('Still open');
   if (v.status === 'done' && v.endMs - v.startMs < SHORT_MS) f.push('Under 5 min');
   if (!v.startGeo || (v.status === 'done' && !v.endGeo)) f.push('No GPS');
-  const d = metres(s.site, v.startGeo); if (d != null && d > FAR_M) f.push(`Started ${d} m from site`);
+  const d = metres(site, v.startGeo); if (d != null && d > FAR_M) f.push(`Started ${d} m from site`);
   if (v.editedBy) f.push('Edited by ' + first(v.editedBy));
+  for (const sv of svcs || []) f.push(svcText(sv) + (sv.extra ? ': EXTRA BILLING' : ''));
   return f.join('; ');
 }
-/* One line of weather for the whole report: temperature range, lowest wind chill and the conditions seen at site starts. */
-function wxSummary(rows) {
-  const ws = rows.map(x => x.v && x.v.weather).filter(w => w && w.t != null);
-  if (!ws.length) return '<p class="small muted">Weather: none recorded yet (it’s stamped when a crew taps Start site).</p>';
+const gpsCell = v => !v || !v.startGeo ? '' : { t: v.endGeo ? 'start · end' : 'start', href: geoLink(v.startGeo), csv: `${v.startGeo.lat},${v.startGeo.lon}${v.endGeo ? ' | ' + v.endGeo.lat + ',' + v.endGeo.lon : ''}` };
+const VCOLS = ['Date', 'Event', 'Route', 'Trigger', '#', 'Site', 'Client', 'Bill to', 'Address(es)', 'Visit', 'Start', 'Complete', 'Min on site', 'Planned', 'Weather at start', 'Crew', 'Machine', 'Nektar & FLHA', 'GPS', 'Flags'];
+// One row for a visit (or for a stop with no visit when v is null).
+function vRow(v, ev, r, stop, site, svcs) {
+  const at = v ? v.startMs : ev ? ev.startMs : null;
+  const flags = v ? vFlags(v, site, stop, svcs) : stop.skip ? 'Skipped: ' + (stop.skip.why || '') : 'NOT DONE';
+  return { bad: !v && !stop.skip, c: [at ? day(at) : '', ev ? ev.name : '', r ? r.label : '', ev && r ? trigOf(ev, r.id) : '', stop.n ?? (stop.skip ? '–' : ''), { t: site.name, b: true }, site.owner || '', site.billTo || site.owner || '', addrList(site.addresses).join(' / '),
+    v ? v.n || 1 : '', v ? t12(v.startMs) : '', v && v.endMs ? (day(v.endMs) === day(v.startMs) ? t12(v.endMs) : dayTime(v.endMs)) : '', v && v.endMs ? Math.round((v.endMs - v.startMs) / 60000) : '', hrs(stop.lo, stop.hi),
+    v && v.weather ? wxText(v.weather) : '', v ? (v.crew || [v.startBy]).map(pname).join(', ') : '', ev && r ? machineOf(ev, r) : '', v && v.nfMs ? 'Confirmed' : '', gpsCell(v), flags] };
+}
+function wxLine(vs) {
+  const ws = vs.map(v => v && v.weather).filter(w => w && w.t != null);
+  if (!ws.length) return '';
   const ts = ws.map(w => w.t), ch = ws.map(w => w.chill).filter(x => x != null), conds = [...new Set(ws.map(w => w.cond).filter(Boolean))];
   const lo = Math.round(Math.min(...ts)), hi = Math.round(Math.max(...ts));
-  return `<p><b>Weather at site starts:</b> ${lo === hi ? lo : lo + ' to ' + hi}°C${ch.length ? ` · wind chill down to ${Math.round(Math.min(...ch))}` : ''}${conds.length ? ' · ' + esc(conds.join(', ')) : ''} <span class="muted small">(Environment Canada, ${ws.length} reading${ws.length > 1 ? 's' : ''})</span></p>`;
+  return `Weather at site starts: ${lo === hi ? lo : lo + ' to ' + hi}°C${ch.length ? ` · wind chill down to ${Math.round(Math.min(...ch))}` : ''}${conds.length ? ' · ' + conds.join(', ') : ''}`;
+}
+
+/* ----- the eight reports: each returns { title, notes: [lines], cols, rows, extra? } ----- */
+async function rpEvent() {
+  const ev = evById(RP.eventId) || running()[0] || S.events[0]; if (!ev) return { title: 'No snow events yet', cols: [], rows: [] };
+  const L = await loadVisits(ev.startMs, (ev.endMs || Date.now()) + 1), vs = L.all.filter(v => v.eventId === ev.id), rows = [];
+  for (const r of evRoutes(ev).filter(r => !RP.routeId || r.id === RP.routeId)) {
+    for (const st of evStops(ev, r, S.sites)) {
+      const mine = vs.filter(v => v.routeId === r.id && v.siteId === st.siteId).sort((a, b) => a.startMs - b.startMs);
+      if (!mine.length) rows.push(vRow(null, ev, r, st, st.site));
+      for (const v of mine) rows.push(vRow(v, ev, r, st, st.site, v.status === 'done' ? svcFor(v.siteId, ev.id, r, L.month(v.startMs)) : []));
+    }
+  }
+  const done = vs.filter(v => v.status === 'done').length, missed = rows.filter(x => x.bad).length, skipped = rows.filter(x => !x.bad && /^Skipped/.test(x.c[19])).length;
+  return { title: ev.name + (RP.routeId ? ' · ' + ((routeById(RP.routeId) || {}).label || '') : ''), file: ev.name,
+    notes: [`Started ${dayTime(ev.startMs)}${ev.endMs ? ' · ended ' + dayTime(ev.endMs) : ' · still running'}${ev.snowCm != null ? ` · ${ev.snowCm} cm snowfall` : ''}`,
+      `${done} completed visits · ${missed} sites not done${skipped ? ` · ${skipped} skipped` : ''}`, wxLine(vs)], cols: VCOLS, rows };
+}
+async function rpSite() {
+  const site = S.sites[RP.siteId]; if (!site) return { title: 'Pick a site first', cols: [], rows: [] };
+  const from = dayMs(RP.from), to = nextDay(RP.to), L = await loadVisits(from, to);
+  const vs = L.inRange.filter(v => v.siteId === site.id).sort((a, b) => a.startMs - b.startMs);
+  const rows = vs.map(v => { const ev = evById(v.eventId), r = routeById(v.routeId); return vRow(v, ev, r, stopOf(ev, r, site.id), site, v.status === 'done' ? svcFor(site.id, v.eventId, r, L.month(v.startMs)) : []); });
+  const months = [...new Set(L.all.filter(v => v.siteId === site.id).map(v => mKey(v.startMs)))].sort();
+  const notes = [`${site.owner || ''}${site.billTo ? ' · bill to ' + site.billTo : ''} · ${addrList(site.addresses).join(' / ')}`, `${RP.from} to ${RP.to} · ${vs.filter(v => v.status === 'done').length} completed visits`];
+  for (const m of months) notes.push(`${mName(m)}: ` + Object.keys(SVC).map(k => svcInfo(site.id, null, k, L.month(mRange(m)[0]))).filter(x => x.count || x.max)
+    .map(x => `${SVC[x.k]} ${x.count}${x.max ? ' of ' + x.max + ' included' : ''}${x.max && x.count > x.max ? ` (${x.count - x.max} EXTRA)` : ''}`).join(' · '));
+  const calls = (await backend.list('calls', [['at', '>=', from], ['at', '<', to]])).filter(c => c.siteId === site.id && c.at >= from && c.at < to).sort((a, b) => a.at - b.at);
+  return { title: site.name, file: site.name + ' ' + RP.from + ' to ' + RP.to, notes, cols: VCOLS, rows,
+    extra: calls.length ? `<h3>Client calls</h3>${calls.map(c => callLine(c, false)).join('')}` : '' };
+}
+async function rpDay() {
+  const from = dayMs(RP.day), to = nextDay(RP.day), L = await loadVisits(from, to);
+  const vs = L.inRange.sort((a, b) => ((routeById(a.routeId) || {}).order || 0) - ((routeById(b.routeId) || {}).order || 0) || a.routeId.localeCompare(b.routeId) || a.startMs - b.startMs);
+  const rows = vs.map(v => { const ev = evById(v.eventId), r = routeById(v.routeId), site = S.sites[v.siteId] || { name: v.siteId }; return vRow(v, ev, r, stopOf(ev, r, v.siteId), site, v.status === 'done' ? svcFor(v.siteId, v.eventId, r, L.month(v.startMs)) : []); });
+  const evs = S.events.filter(e => e.startMs < to && (e.active === true || (e.endMs || 0) >= from));
+  const byRoute = {}; for (const v of vs) if (v.status === 'done') byRoute[v.routeId] = (byRoute[v.routeId] || 0) + 1;
+  return { title: 'Day report · ' + day(from), file: 'Day ' + RP.day, cols: VCOLS, rows,
+    notes: [`Events: ${evs.map(e => e.name + (e.snowCm != null ? ` (${e.snowCm} cm)` : '')).join(', ') || 'none'}`, `${vs.filter(v => v.status === 'done').length} completed visits · ` + Object.entries(byRoute).map(([rid, n]) => `${(routeById(rid) || {}).label || rid} ${n}`).join(' · '), wxLine(vs)] };
+}
+async function rpBilling() {
+  const [a, b] = mRange(RP.month), L = await loadVisits(a, b), mv = L.all, cl = RP.client.toLowerCase();
+  const ids = [...new Set(mv.filter(v => v.status === 'done').map(v => v.siteId))].filter(id => S.sites[id]);
+  const bill = s => s.billTo || s.owner || '(no client)';
+  const sites = ids.map(id => S.sites[id]).filter(s => !cl || bill(s).toLowerCase() === cl).sort((x, y) => bill(x).localeCompare(bill(y)) || x.name.localeCompare(y.name));
+  const rows = []; let cur = null, sub = null, grand = 0;
+  const tot = { plow: 0, sidewalk: 0, sanding: 0, plowX: 0, sidewalkX: 0, sandingX: 0 };
+  const subRow = () => { if (sub) for (const k in tot) tot[k] += sub[k]; if (sub && sub.n > 1) rows.push({ sub: true, c: [{ t: cur + ' total', b: true }, '', '', '', sub.plow, '', sub.plowX || '', sub.sidewalk, '', sub.sidewalkX || '', sub.sanding, '', sub.sandingX || '', sub.x || '', ''] }); };
+  for (const s of sites) {
+    if (bill(s) !== cur) { subRow(); cur = bill(s); sub = { plow: 0, sidewalk: 0, sanding: 0, plowX: 0, sidewalkX: 0, sandingX: 0, x: 0, n: 0 }; }
+    sub.n++;
+    const k = Object.fromEntries(Object.keys(SVC).map(t => [t, svcInfo(s.id, null, t, mv)]));
+    const x = t => k[t].max && k[t].count > k[t].max ? k[t].count - k[t].max : 0, tx = x('plow') + x('sidewalk') + x('sanding');
+    for (const t of Object.keys(SVC)) { sub[t] += k[t].count; sub[t + 'X'] += x(t); }
+    sub.x += tx; grand += tx;
+    const dates = Object.keys(SVC).filter(t => k[t].dates.length).map(t => `${SVC[t]}: ${k[t].dates.map(ms => new Date(ms).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })).join(', ')}`).join(' | ');
+    rows.push({ c: [bill(s), { t: s.name, b: true }, s.owner || '', addrList(s.addresses).join(' / '), k.plow.count, k.plow.max || '', x('plow') ? { t: String(x('plow')), b: true } : '', k.sidewalk.count, k.sidewalk.max || '', x('sidewalk') ? { t: String(x('sidewalk')), b: true } : '', k.sanding.count, k.sanding.max || '', x('sanding') ? { t: String(x('sanding')), b: true } : '', tx ? { t: String(tx), b: true } : '', dates] });
+  }
+  subRow();
+  if (sites.length > 1) rows.push({ sub: true, c: [{ t: 'All clients total', b: true }, '', '', '', tot.plow, '', tot.plowX || '', tot.sidewalk, '', tot.sidewalkX || '', tot.sanding, '', tot.sandingX || '', grand || '', ''] });
+  const evs = S.events.filter(e => e.startMs >= a && e.startMs < b && !e.checks).sort((x, y) => x.startMs - y.startMs);
+  return { title: 'Billing · ' + mName(RP.month) + (RP.client ? ' · ' + RP.client : ''), file: 'Billing ' + RP.month + (RP.client ? ' ' + RP.client : ''),
+    notes: [`${sites.length} sites serviced · ${grand} extra service${grand === 1 ? '' : 's'} to bill`, 'Drive lanes then the full plow after them count as one plow service. Day Crew 1D counts as plow, sidewalk and sanding. Blank “incl.” = no limit set on the site.',
+      'Events: ' + (evs.map(e => `${day(e.startMs)} ${e.name}${e.snowCm != null ? ` (${e.snowCm} cm)` : ''}`).join(' · ') || 'none')],
+    cols: ['Bill to', 'Site', 'Client', 'Address(es)', 'Plow', 'Plow incl.', 'Plow extra', 'Sidewalk', 'Sidewalk incl.', 'Sidewalk extra', 'Sanding', 'Sanding incl.', 'Sanding extra', 'Extra total', 'Service dates'], rows };
+}
+async function rpHours() {
+  const from = dayMs(RP.from), to = nextDay(RP.to), L = await loadVisits(from - 864e5, to + 864e5);
+  const crews = (await backend.list('crews', [['at', '>=', from - 864e5], ['at', '<', to + 864e5]])).filter(c => c.at >= from - 864e5 && c.at < to + 864e5);
+  const acts = {}, add = (id, o) => { (acts[id] = acts[id] || []).push(o); };
+  for (const c of crews) for (const id of c.crew || []) add(id, { t: c.at, signOn: true, routeId: c.routeId });
+  for (const v of L.all.filter(v => v.startMs >= from - 864e5 && v.startMs < to + 864e5)) for (const id of (v.crew || [v.startBy])) add(id, { t: v.startMs, end: v.endMs || null, v });
+  const rows = [];
+  for (const id of Object.keys(acts).sort((a, b) => pname(a).localeCompare(pname(b)))) {
+    const list = acts[id].sort((a, b) => a.t - b.t), shifts = []; let cur = null, last = 0;
+    for (const a of list) { if (!cur || a.t - last > GAP_MS) { cur = []; shifts.push(cur); } cur.push(a); last = Math.max(last, a.end || a.t, a.t); }
+    let tot = 0, totOn = 0, n = 0;
+    for (const sh of shifts) {
+      const st = sh[0].t; if (st < from || st >= to) continue;
+      const vs = sh.filter(a => a.v), sign = sh.find(a => a.signOn), end = Math.max(...sh.map(a => a.end || a.t)), on = vs.reduce((x, a) => x + (a.end ? a.end - a.t : 0), 0);
+      const routes = [...new Set(sh.map(a => a.v ? a.v.routeId : a.routeId))].map(r => (routeById(r) || {}).label || r);
+      tot += end - st; totOn += on; n++;
+      rows.push({ c: [day(st), { t: pname(id), b: true }, sign ? t12(sign.t) : '', vs.length ? t12(vs[0].t) : '', end ? (day(end) === day(st) ? t12(end) : dayTime(end)) : '', hrsTxt(end - st), hrsTxt(on), vs.filter(a => a.v.status === 'done').length, routes.join(', '), sh.some(a => a.v && a.v.status === 'open') ? 'Visit still open' : !sign ? 'No sign-on' : ''] });
+    }
+    if (n) rows.push({ sub: true, c: [{ t: pname(id) + ' total', b: true }, '', '', '', '', hrsTxt(tot), hrsTxt(totOn), '', `${n} shift${n > 1 ? 's' : ''}`, ''] });
+  }
+  return { title: `Crew hours · ${RP.from} to ${RP.to}`, file: 'Crew hours ' + RP.from + ' to ' + RP.to,
+    notes: ['From the route app only: a shift runs from sign-on (or first site) to the last site completed, so the drive back to the yard isn’t included. A new shift starts after a 6-hour gap. Use it to check time cards, not as the time card.'],
+    cols: ['Date', 'Person', 'Signed on', 'First site', 'Last site done', 'Shift hrs', 'Hrs on site', 'Sites done', 'Routes', 'Check'], rows };
+}
+async function rpProblems() {
+  const from = dayMs(RP.from), to = nextDay(RP.to), L = await loadVisits(from, to), rows = [];
+  for (const v of L.inRange) {
+    const site = S.sites[v.siteId] || { name: v.siteId }, ev = evById(v.eventId), r = routeById(v.routeId), who = (v.crew || [v.startBy]).map(pname).join(', ');
+    const add = (p, d) => rows.push({ t: v.startMs, c: [dayTime(v.startMs), ev ? ev.name : '', r ? r.label : '', { t: site.name, b: true }, p, d, who] });
+    if (v.status === 'open') add('Still open', `Started ${t12(v.startMs)}, never completed`);
+    if (v.status === 'done' && v.endMs - v.startMs < SHORT_MS) add('Under 5 min', `${Math.round((v.endMs - v.startMs) / 60000)} min on site`);
+    if (!v.startGeo || (v.status === 'done' && !v.endGeo)) add('No GPS', !v.startGeo ? 'No location at Start' : 'No location at Complete');
+    const d = metres(site, v.startGeo); if (d != null && d > FAR_M) add('Started far from site', `${d > 1500 ? (d / 1000).toFixed(1) + ' km' : d + ' m'} away`);
+    if (v.editedBy) add('Times edited', `By ${pname(v.editedBy)}${v.editedMs ? ' on ' + dayTime(v.editedMs) : ''}`);
+  }
+  for (const ev of S.events.filter(e => e.startMs >= from && e.startMs < to)) {
+    const evs = L.all.filter(v => v.eventId === ev.id);
+    for (const r of evRoutes(ev)) for (const st of evStops(ev, r, S.sites)) {
+      if (evs.some(v => v.routeId === r.id && v.siteId === st.siteId && v.status === 'done')) continue;
+      rows.push({ t: ev.startMs, bad: !st.skip, c: [dayTime(ev.startMs), ev.name, r.label, { t: st.site.name, b: true }, st.skip ? (st.skip.to ? 'Moved' : 'Skipped') : ev.active === true ? 'Not done yet' : 'Missed', st.skip ? st.skip.why || '' : ev.active === true ? 'Event still running' : 'Event ended with no completed visit', crewOf(ev, r).map(pname).join(', ')] });
+    }
+  }
+  rows.sort((a, b) => a.t - b.t);
+  const count = p => rows.filter(x => x.c[4] === p).length;
+  return { title: `Problems · ${RP.from} to ${RP.to}`, file: 'Problems ' + RP.from + ' to ' + RP.to,
+    notes: [['Missed', 'Not done yet', 'Still open', 'Under 5 min', 'No GPS', 'Started far from site', 'Times edited', 'Skipped', 'Moved'].map(p => [p, count(p)]).filter(x => x[1]).map(([p, n]) => `${p}: ${n}`).join(' · ') || 'Nothing flagged'],
+    cols: ['When', 'Event', 'Route', 'Site', 'Problem', 'Detail', 'Crew'], rows };
+}
+async function rpCalls() {
+  const from = dayMs(RP.from), to = nextDay(RP.to);
+  const cs = (await backend.list('calls', [['at', '>=', from], ['at', '<', to]])).filter(c => c.at >= from && c.at < to).sort((a, b) => a.at - b.at);
+  const rows = cs.map(c => { const s = S.sites[c.siteId] || { name: c.siteId };
+    return { bad: c.open, c: [dayTime(c.at), { t: s.name, b: true }, s.billTo || s.owner || '', c.who || '', c.kind || '', c.text || '', pname(c.by), c.open ? 'OPEN' : 'Resolved', c.open ? '' : dayTime(c.doneAt), c.fix || '', c.open ? '' : hrsTxt(c.doneAt - c.at)] }; });
+  const closed = cs.filter(c => !c.open), avg = closed.length ? closed.reduce((a, c) => a + (c.doneAt - c.at), 0) / closed.length : null;
+  return { title: `Client calls · ${RP.from} to ${RP.to}`, file: 'Client calls ' + RP.from + ' to ' + RP.to,
+    notes: [`${cs.length} calls · ${cs.filter(c => c.kind === 'Complaint').length} complaints · ${cs.filter(c => c.open).length} still open${avg != null ? ` · resolved in ${hrsTxt(avg)} hrs on average` : ''}`],
+    cols: ['When', 'Site', 'Bill to', 'Caller', 'Type', 'What they said', 'Taken by', 'Status', 'Resolved', 'What was done', 'Hrs to resolve'], rows };
+}
+async function rpTiming() {
+  const from = dayMs(RP.from), to = nextDay(RP.to), evs = S.events.filter(e => e.startMs >= from && e.startMs < to && !e.checks).sort((a, b) => a.startMs - b.startMs);
+  const L = await loadVisits(from, to + 3 * 864e5), rows = [];
+  for (const ev of evs) for (const r of evRoutes(ev)) {
+    const stops = evStops(ev, r, S.sites).filter(s => !s.skip), vs = L.all.filter(v => v.eventId === ev.id && v.routeId === r.id && v.status === 'done');
+    if (!vs.length && ev.active === true) continue;
+    const plan = stops.every(s => mid(s) != null) ? stops.reduce((a, s) => a + mid(s), 0) : null;
+    const st = vs.length ? Math.min(...vs.map(v => v.startMs)) : null, en = vs.length ? Math.max(...vs.map(v => v.endMs || v.startMs)) : null, on = vs.reduce((a, v) => a + (v.endMs - v.startMs), 0);
+    const doneN = new Set(vs.map(v => v.siteId)).size, diff = plan != null && st ? en - st - plan : null;
+    rows.push({ bad: doneN < stops.length, c: [day(ev.startMs), ev.name, { t: r.label, b: true }, trigOf(ev, r.id), `${doneN}/${stops.length}`, plan != null ? hrsTxt(plan) : 'not set', st ? hrsTxt(en - st) : '', hrsTxt(on), diff == null ? '' : (diff > 0 ? '+' : '') + hrsTxt(diff), st ? t12(st) : '', en ? t12(en) : '', [...new Set(vs.flatMap(v => v.crew || []))].map(first).join(', '), machineOf(ev, r)] });
+  }
+  return { title: `Route timing · ${RP.from} to ${RP.to}`, file: 'Route timing ' + RP.from + ' to ' + RP.to,
+    notes: ['Actual = first site start to last site complete (no drive out from or back to the yard). Planned = the planned hours on the route’s stops (middle of any range). + means it took longer than planned.'],
+    cols: ['Date', 'Event', 'Route', 'Trigger', 'Sites done', 'Planned hrs', 'Actual hrs', 'Hrs on site', 'Over / under', 'First start', 'Last done', 'Crew', 'Machine'], rows };
+}
+const RUN = { event: rpEvent, site: rpSite, day: rpDay, billing: rpBilling, hours: rpHours, problems: rpProblems, calls: rpCalls, timing: rpTiming };
+
+function rpFilters() {
+  const t = RP.type, range = `<div class="row" style="gap:8px;align-items:flex-end"><label>From<input type="date" id="rpFrom" value="${RP.from}"></label><label>To<input type="date" id="rpTo" value="${RP.to}"></label>
+      <span class="small row" style="gap:10px;padding-bottom:10px">${[['wk', 'Last 7 days'], ['tm', 'This month'], ['lm', 'Last month']].map(([k, l]) => `<button class="link" type="button" data-rq="${k}">${l}</button>`).join('')}</span></div>`;
+  if (t === 'event') {
+    const ev = evById(RP.eventId) || running()[0] || S.events[0];
+    return `<div class="row"><label class="grow">Snow event<select id="rpEv">${S.events.map(e => `<option value="${e.id}" ${ev && e.id === ev.id ? 'selected' : ''}>${esc(e.name)}${e.active === true ? ' (running)' : ''}</option>`).join('')}</select></label>
+      <label class="grow">Route<select id="rpRt"><option value="">All routes</option>${evRoutes(ev).map(r => `<option value="${r.id}" ${RP.routeId === r.id ? 'selected' : ''}>${esc(PLANS[r.plan] ? PLANS[r.plan].short : '')} · ${esc(r.label)}</option>`).join('')}</select></label></div>`;
+  }
+  if (t === 'site') {
+    const opts = Object.values(S.sites).sort((a, b) => a.name.localeCompare(b.name));
+    return `<label class="f" style="margin-top:0">Site</label><input id="rpSq" type="search" placeholder="Type a name, client or address" value="${esc(RP.siteQ)}" autocomplete="off">
+      <select id="rpSite" style="margin-top:6px"><option value="">Pick a site</option>${opts.map(s => `<option value="${esc(s.id)}" ${RP.siteId === s.id ? 'selected' : ''}>${esc(s.name)}${s.owner ? ' · ' + esc(s.owner) : ''}</option>`).join('')}</select>${range}`;
+  }
+  if (t === 'day') return `<label>Day<input type="date" id="rpDay" value="${RP.day}"></label>`;
+  if (t === 'billing') {
+    const ms = Array.from({ length: 13 }, (_, i) => { const d = d0(); d.setDate(1); d.setMonth(d.getMonth() - i); return mKey(d.getTime()); });
+    const clients = [...new Set(Object.values(S.sites).map(s => s.billTo || s.owner).filter(Boolean))].sort();
+    return `<div class="row"><label class="grow">Month<select id="rpMon">${ms.map(m => `<option value="${m}" ${RP.month === m ? 'selected' : ''}>${mName(m)}</option>`).join('')}</select></label>
+      <label class="grow">Client (bill to)<select id="rpCl"><option value="">All clients</option>${clients.map(c => `<option ${RP.client === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></label></div>`;
+  }
+  return range;
+}
+const cellHTML = x => x == null ? '' : typeof x === 'object' ? (x.href ? `<a href="${esc(x.href)}" target="_blank" rel="noopener">${esc(x.t)}</a>` : x.b ? `<b>${esc(x.t)}</b>` : esc(x.t)) : esc(String(x));
+function rpOutHTML(o) {
+  if (!o) return '<p class="muted">Set the filters and tap <b>Run report</b>.</p>';
+  return `<h2>${esc(o.title)}</h2>${(o.notes || []).filter(Boolean).map(n => `<p class="muted" style="margin:2px 0">${esc(n)}</p>`).join('')}
+    ${o.cols.length ? `<div class="tscroll" style="margin-top:8px"><table class="t"><thead><tr>${o.cols.map(c => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>
+    ${o.rows.map(r => `<tr style="${r.bad ? 'background:var(--warn-bg)' : ''}${r.sub ? 'background:color-mix(in srgb, var(--line) 45%, transparent)' : ''}">${r.c.map(x => `<td>${cellHTML(x)}</td>`).join('')}</tr>`).join('') || `<tr><td colspan="${o.cols.length}" class="muted">Nothing found for these filters.</td></tr>`}</tbody></table></div>` : ''}${o.extra || ''}`;
+}
+function rpCSV(o) {
+  const q = x => { const v = x == null ? '' : typeof x === 'object' ? (x.csv ?? x.t) : x; return `"${String(v).replace(/"/g, '""')}"`; };
+  const out = [[o.title], ...(o.notes || []).filter(Boolean).map(n => [n]), [], o.cols, ...o.rows.map(r => r.c)].map(r => r.map(q).join(','));
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['﻿' + out.join('\r\n')], { type: 'text/csv' }));
+  a.download = fileSafe(o.file || o.title) + '.csv'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+async function rpRun() {
+  RP.busy = true; $('#rbody').innerHTML = '<p class="muted">Loading…</p>';
+  try { RP.out = await RUN[RP.type](); } catch (e) { RP.out = null; toast(errText(e), 'bad'); }
+  RP.busy = false; if (S.tab === 'reports') drawNow();
 }
 function reports(p) {
-  const ev = evById(S.repEventId) || running()[0] || S.events[0] || null;
-  if (ev) ensureVisits(ev.id);
-  p.innerHTML = `<div class="card noprint"><div class="row">
-    <label class="grow">Snow event<select id="rev">${S.events.map(e => `<option value="${e.id}" ${ev && e.id === ev.id ? 'selected' : ''}>${esc(e.name)}${e.active === true ? ' (running)' : ''}</option>`).join('')}</select></label>
-    <label class="grow">Route<select id="rrt"><option value="">All routes</option>${evRoutes(ev).map(r => `<option value="${r.id}">${esc(PLANS[r.plan].short)} · ${esc(r.label)}</option>`).join('')}</select></label></div>
-    <p class="row"><button class="btn" id="rcsv" type="button">Save for Excel (.csv)</button><button class="btn" id="rprint" type="button">Print</button></p></div><div id="rbody"></div>`;
-  if (!ev) { $('#rbody').innerHTML = '<p class="muted">No snow events yet.</p>'; return; }
-  $('#rev').onchange = () => { S.repEventId = $('#rev').value; ensureVisits(S.repEventId); $('#rev').blur(); drawNow(); };
-  const body = () => {
-    const rows = reportRows(ev, $('#rrt').value), doneN = rows.filter(x => x.v && x.v.status === 'done').length, skipN = rows.filter(x => !x.v && x.s.skip).length;
-    $('#rbody').innerHTML = `<h2>${esc(ev.name)}</h2><p class="muted">Started ${esc(dayTime(ev.startMs))}${ev.endMs ? ' · ended ' + esc(dayTime(ev.endMs)) : ''} · ${doneN} completed visits · ${rows.filter(x => !x.v && !x.s.skip).length} sites not done${skipN ? ` · ${skipN} skipped` : ''}${ev.snowCm != null ? ` · <b>${esc(ev.snowCm)} cm</b> snowfall` : ''}</p>${wxSummary(rows)}
-      <div class="tscroll"><table class="t"><thead><tr><th>Route</th><th>#</th><th>Site</th><th>Bill to</th><th>Address(es)</th><th>Visit</th><th>Start</th><th>Complete</th><th>Time on site</th><th>Planned</th><th>Weather at start</th><th>Crew</th><th>Nektar &amp; FLHA</th><th>GPS</th><th>Flags</th></tr></thead><tbody>
-      ${rows.map(({ r, s, v }) => `<tr style="${v || s.skip ? '' : 'background:var(--warn-bg)'}"><td>${esc(r.label)}${trigOf(ev, r.id) ? `<br><span class="small muted">Trigger: ${esc(trigOf(ev, r.id))}</span>` : ''}</td><td>${s.n ?? '–'}</td><td><b>${esc(s.site.name)}</b></td><td>${esc(s.site.billTo || s.site.owner || '')}</td><td>${addrList(s.site.addresses).map(esc).join('<br>')}</td>
-        <td>${v ? v.n || 1 : ''}</td><td>${v ? esc(dayTime(v.startMs)) : ''}</td><td>${v && v.endMs ? esc(dayTime(v.endMs)) : ''}</td><td>${v && v.endMs ? dur(v.endMs - v.startMs) : ''}</td><td>${esc(hrs(s.lo, s.hi))}</td>
-        <td>${v && v.weather ? esc(wxText(v.weather)) : ''}</td><td>${v ? esc((v.crew || []).map(first).join(', ')) : ''}</td><td>${v && v.nfMs ? 'Confirmed' : ''}</td>
-        <td>${v && v.startGeo ? `<a href="${geoLink(v.startGeo)}" target="_blank" rel="noopener">start</a>` : ''} ${v && v.endGeo ? `<a href="${geoLink(v.endGeo)}" target="_blank" rel="noopener">end</a>` : ''}</td>
-        <td>${esc(rowFlags(s, v))}</td></tr>`).join('')}</tbody></table></div>`;
-  };
-  $('#rrt').onchange = body; body();
-  $('#rprint').onclick = () => window.print();
-  $('#rcsv').onclick = () => {
-    const rows = reportRows(ev, $('#rrt').value), q = x => `"${String(x ?? '').replace(/"/g, '""')}"`;
-    const out = [['Snow event', 'Snowfall (cm)', 'Trigger', 'Route', 'Stop #', 'Site', 'Client', 'Bill to', 'Address(es)', 'Visit #', 'Start', 'Complete', 'Minutes on site', 'Planned hrs', 'Temp (°C)', 'Condition', 'Wind chill', 'Wind (km/h)', 'Weather station', 'Crew', 'Nektar & FLHA', 'Start GPS', 'Complete GPS', 'Flags'].map(q).join(',')];
-    for (const { r, s, v } of rows) out.push([ev.name, ev.snowCm ?? '', trigOf(ev, r.id), r.label, s.n ?? '', s.site.name, s.site.owner, s.site.billTo || s.site.owner || '', addrList(s.site.addresses).join(' / '), v ? v.n || 1 : '', v ? dayTime(v.startMs) : '', v && v.endMs ? dayTime(v.endMs) : '',
-      v && v.endMs ? Math.round((v.endMs - v.startMs) / 60000) : '', hrs(s.lo, s.hi),
-      ...(w => [w.t ?? '', w.cond || '', w.chill ?? '', w.wind != null ? `${w.dir ? w.dir + ' ' : ''}${w.wind}${w.gust ? ' gust ' + w.gust : ''}` : '', w.place ? 'Env. Canada – ' + w.place : ''])((v && v.weather) || {}),
-      v ? (v.crew || []).map(pname).join(', ') : '', v && v.nfMs ? 'Confirmed' : '',
-      v && v.startGeo ? `${v.startGeo.lat},${v.startGeo.lon}` : '', v && v.endGeo ? `${v.endGeo.lat},${v.endGeo.lon}` : '', rowFlags(s, v)].map(q).join(','));
-    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['﻿' + out.join('\r\n')], { type: 'text/csv' }));
-    a.download = `${fileSafe(ev.name)}${$('#rrt').value ? ' - ' + fileSafe($('#rrt').selectedOptions[0].textContent) : ''}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  if (S.repEventId) { RP.type = 'event'; RP.eventId = S.repEventId; RP.routeId = ''; S.repEventId = null; RP.out = null; setTimeout(rpRun, 0); }
+  const meta = RTYPES.find(x => x[0] === RP.type) || RTYPES[0];
+  p.innerHTML = `<div class="card noprint"><div class="row" style="gap:6px">${RTYPES.map(([k, l]) => `<button class="btn sm ${RP.type === k ? 'primary' : ''}" type="button" data-rpt="${k}">${l}</button>`).join('')}</div>
+      <p class="small muted" style="margin:8px 0">${esc(meta[2])}</p>${rpFilters()}
+      <p class="row" style="margin-top:10px"><button class="btn go" id="rpGo" type="button">Run report</button>${RP.out && RP.out.cols.length ? '<button class="btn" id="rcsv" type="button">Save for Excel (.csv)</button><button class="btn" id="rprint" type="button">Print</button>' : ''}</p></div>
+    <div id="rbody">${RP.busy ? '<p class="muted">Loading…</p>' : rpOutHTML(RP.out)}</div>`;
+  const set = (k, v, rerun) => { RP[k] = v; if (rerun) { RP.out = null; drawNowForce(); } };
+  $$('[data-rpt]', p).forEach(b => b.onclick = () => { RP.type = b.dataset.rpt; lsSet('dr-rp-type', RP.type); RP.out = null; drawNow(); });
+  $('#rpGo').onclick = rpRun;
+  if ($('#rcsv')) $('#rcsv').onclick = () => rpCSV(RP.out);
+  if ($('#rprint')) $('#rprint').onclick = () => window.print();
+  const on = (id, k, ev = 'change', rerun) => { const el = $('#' + id); if (el) el.addEventListener(ev, () => set(k, el.value, rerun)); };
+  if ($('#rpEv')) $('#rpEv').addEventListener('change', () => { RP.routeId = ''; });
+  on('rpEv', 'eventId', 'change', true); on('rpRt', 'routeId'); on('rpFrom', 'from'); on('rpTo', 'to'); on('rpDay', 'day'); on('rpMon', 'month'); on('rpCl', 'client'); on('rpSite', 'siteId');
+  $$('[data-rq]', p).forEach(b => b.onclick = () => {
+    const t = d0(); let f, e = new Date(t);
+    if (b.dataset.rq === 'wk') { f = new Date(t); f.setDate(f.getDate() - 6); }
+    else if (b.dataset.rq === 'tm') { f = new Date(t); f.setDate(1); }
+    else { f = new Date(t.getFullYear(), t.getMonth() - 1, 1); e = new Date(t.getFullYear(), t.getMonth(), 0); }
+    RP.from = dateVal(f); RP.to = dateVal(e); $('#rpFrom').value = RP.from; $('#rpTo').value = RP.to;
+  });
+  const sq = $('#rpSq');
+  if (sq) sq.oninput = () => {
+    RP.siteQ = sq.value; const w = sq.value.toLowerCase().split(/\s+/).filter(Boolean); let hit = null;
+    $$('#rpSite option').forEach(o => { if (!o.value) return; const s = S.sites[o.value] || {}, h = w.every(x => [o.textContent, ...addrList(s.addresses)].join(' ').toLowerCase().includes(x)); o.hidden = !h; if (h && !hit) hit = o; });
+    if (hit) { $('#rpSite').value = hit.value; RP.siteId = hit.value; }
   };
 }
 
