@@ -1,6 +1,6 @@
 // Offline support: keeps the app's own files and the Firebase library on the phone.
 // Own files: network first (so updates arrive), cached copy when there's no signal. Firebase library: cache first.
-const CACHE = 'dispatch-routes-test-v1';
+const CACHE = 'dispatch-routes-v3';
 const FB = 'https://www.gstatic.com/firebasejs/10.14.1/';
 const SHELL = ['./', './index.html', './admin.html', './app.css', './backend.js', './backend-firebase.js', './firebase-config.js',
   './common.js', './crew.js', './admin.js', './manifest.webmanifest', './admin.webmanifest', './setup.html', './icon-192.png', './icon-512.png',
@@ -9,7 +9,7 @@ self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => Promise.all(SHELL.map(u => c.add(new Request(u, { cache: 'reload' })).catch(() => {})))).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', e => {
-  e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE && k.startsWith('dispatch-routes-test')).map(k => caches.delete(k)))).then(() => self.clients.claim()));
+  e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim()));
 });
 self.addEventListener('fetch', e => {
   const req = e.request;
