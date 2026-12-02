@@ -2,7 +2,7 @@
 import { backend } from './backend.js';
 import {
   $, $$, esc, t12, day, dayTime, dur, hrs, slug, addrList, mapLink, parseLatLon, twoTap, toast, errText,
-  crewEmail, pinPassword, randPin, visitIndex, geoLink, metres, PLANS, lsGet, lsSet, drawRouteMap, PHOTO_SLOTS, YARD, SAND_YARD, baseOf, perLoadOf, siteQ, wxText, evStops, machineOf, mapViewer, legendHTML, loadSiteMaps, mapDocIds, siteInEffect, contractTag
+  crewEmail, pinPassword, randPin, visitIndex, geoLink, metres, PLANS, lsGet, lsSet, drawRouteMap, PHOTO_SLOTS, FLHA_DEFAULT, flhaCfg, flhaOk, flhaRowOk, flhaRating, FLHA_MIN, YARD, SAND_YARD, baseOf, perLoadOf, siteQ, wxText, evStops, machineOf, mapViewer, legendHTML, loadSiteMaps, mapDocIds, siteInEffect, contractTag
 } from './common.js';
 
 const app = $('#app');
@@ -72,6 +72,8 @@ function start() {
   S.unsubs.push(backend.watchList('people', [], ps => { S.people = ps.sort((a, b) => a.name.localeCompare(b.name)); draw(); }, fail));
   // Client calls from the last 45 days, and this month's site visits (to count services per site for contracts with a monthly limit).
   S.unsubs.push(backend.watch('settings/company', d => { S.company = d || {}; if (S.tab === 'data') draw(); }));
+  S.flhaRaw = null; S.flha = flhaCfg(null);
+  S.unsubs.push(backend.watch('meta/flha', d => { S.flhaRaw = d; S.flha = flhaCfg(d); if (S.tab === 'flha') draw(); }, () => {}));
   const m0 = new Date(); m0.setDate(1); m0.setHours(0, 0, 0, 0);
   S.unsubs.push(backend.watchList('visits', [['startMs', '>=', m0.getTime()]], vs => { S.monthVis = vs; if (S.tab === 'dash' || S.tab === 'reports') draw(); }, fail));
   setInterval(() => { if (S.tab === 'dash') draw(); }, 60000);
@@ -147,7 +149,7 @@ function routeTimes(root, baseId) {
 }
 function wireRouteTimes(root) { $$('[data-rcall-all]', root).forEach(b => b.onclick = () => { $$('select[data-rcall]', root).forEach(x => { x.value = ''; }); toast('Every route uses the main start time'); }); }
 /* ---------- Shell ---------- */
-const TABS = [['dash', 'Live dashboard'], ['events', 'Dispatch'], ['sites', 'Addresses'], ['reports', 'Reports'], ['routes', 'Routes'], ['people', 'People & PINs'], ['data', 'Import & backup']];
+const TABS = [['dash', 'Live dashboard'], ['events', 'Dispatch'], ['sites', 'Addresses'], ['reports', 'Reports'], ['routes', 'Routes'], ['people', 'People & PINs'], ['flha', 'FLHA'], ['data', 'Import & backup']];
 let drawQueued = false;
 function draw() { if (drawQueued) return; drawQueued = true; requestAnimationFrame(() => { drawQueued = false; drawNow(); }); }
 function drawNowForce() { const ae = document.activeElement; if (ae && ae.blur) ae.blur(); drawNow(); }
@@ -158,11 +160,70 @@ function drawNow() {
   app.innerHTML = `<nav class="otabs noprint" role="tablist">${TABS.map(([k, l]) => `<button role="tab" type="button" data-tab="${k}" aria-selected="${S.tab === k}">${l}</button>`).join('')}</nav><div id="pane"></div>`;
   $$('[data-tab]').forEach(b => b.onclick = () => { S.tab = b.dataset.tab; lsSet('dr-admin-tab', S.tab); tabHome(S.tab); window.scrollTo(0, 0); drawNow(); });
   const selTab = $('[data-tab][aria-selected="true"]'); if (selTab && selTab.scrollIntoView && innerWidth < 600) selTab.scrollIntoView({ block: 'nearest', inline: 'nearest' });   // keep the open tab in view on a phone
-  ({ dash, events, sites: sitesTab, reports, routes: routesTab, people, data }[S.tab] || dash)($('#pane'));
+  ({ dash, events, sites: sitesTab, reports, routes: routesTab, people, flha: flhaTab, data }[S.tab] || dash)($('#pane'));
   window.scrollTo(0, y);
   if (keepId) { const el = document.getElementById(keepId); if (el) { el.focus({ preventScroll: true }); if (caret != null && el.setSelectionRange) el.setSelectionRange(caret, caret); } }
 }
 
+/* ---------- FLHA tab: the lists crews pick from, and the usual hazards for each task ---------- */
+const FL_LISTS = [['tasks', 'Tasks', 'Which task each kind of route starts with is set further down.'], ['hazards', 'Hazards', ''], ['controls', 'Controls', ''],
+  ['sev', 'Severity', 'Start each with its number, e.g. “1 Minor”.'], ['like', 'Likelihood', 'Start each with its letter, e.g. “B Possible”. Rating shows as 1B Possible.'], ['ppe', 'PPE options', '']];
+function flhaTab(p) {
+  const c = S.flha;
+  const plans = [['sidewalk', 'Sidewalk routes'], ['plow', 'Plow routes'], ['drivelanes', 'Drive lane routes'], ['sanding', 'Sanding routes'], ['day', 'Day crew routes'], ['checks', 'Site checks']];
+  const svcs = [['plow', 'Quick job: Plow'], ['sidewalk', 'Quick job: Sidewalk'], ['sanding', 'Quick job: Sanding'], ['melt', 'Quick job: Apply ice melt'], ['checks', 'Quick job: Site check']];
+  const tsel = (id, val) => `<select id="${id}">${c.tasks.map(t => `<option ${t === val ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>`;
+  const g = c.general || {};
+  p.innerHTML = `<div class="card"><h2>FLHA (field level hazard assessment)</h2>
+      <p class="small muted">Crews fill one out at every site before they can complete it: the task, 4 general questions and at least ${FLHA_MIN} hazards with a control and a rating.
+      It starts with the usual hazards for the task (below), or the last ones that phone used for that task. From the second site on, they can tap “No change: same FLHA”.
+      Crews can also type their own hazard or control. Each visit’s FLHA prints on its field ticket.</p></div>
+    <div class="card"><h2>Lists</h2><p class="small muted">One item per line. Changes reach crews’ phones right away.</p>
+      <div class="two">${FL_LISTS.map(([k, l, h]) => `<div><label class="f">${l}</label><textarea id="fl_${k}" rows="${Math.min(12, Math.max(4, c[k].length + 1))}" style="width:100%">${esc(c[k].join('\n'))}</textarea>${h ? `<div class="small muted">${h}</div>` : ''}</div>`).join('')}</div>
+      <p class="row"><button class="btn primary" id="flSaveLists" type="button">Save lists</button><button class="btn" id="flReset" type="button">Put back the standard lists</button></p></div>
+    <div class="card"><h2>General answers to start with</h2><div class="two">
+      <div><label class="f">Working alone</label><select id="flAlone">${['No', 'Yes'].map(x => `<option ${g.alone === x ? 'selected' : ''}>${x}</option>`).join('')}</select></div>
+      <div><label class="f">Muster point</label><input id="flMuster" value="${esc(g.muster || '')}"></div>
+      <div><label class="f">Emergency response plan discussed</label><select id="flErp">${['Yes', 'No'].map(x => `<option ${g.erp === x ? 'selected' : ''}>${x}</option>`).join('')}</select></div>
+      <div><label class="f">PPE ticked</label><div class="row" style="gap:4px 12px">${c.ppe.map(x => `<label class="small" style="display:inline-flex;gap:4px;align-items:center"><input type="checkbox" data-flppe="${esc(x)}" style="width:auto" ${(g.ppe || []).includes(x) ? 'checked' : ''}>${esc(x)}</label>`).join('')}</div></div>
+    </div><p class="row"><button class="btn primary" id="flSaveGen" type="button">Save</button></p></div>
+    <div class="card"><h2>Which task each route starts with</h2><div class="two">
+      ${plans.map(([k, l]) => `<div><label class="f">${l}</label>${tsel('flp_' + k, c.taskByPlan[k])}</div>`).join('')}
+      ${svcs.map(([k, l]) => `<div><label class="f">${l}</label>${tsel('fls_' + k, c.taskBySvc[k])}</div>`).join('')}
+    </div><p class="row"><button class="btn primary" id="flSaveMap" type="button">Save</button></p></div>
+    <div class="card"><h2>Usual hazards for each task</h2><p class="small muted">What a crew’s FLHA starts with the first time they do that task on a phone. They can change it on site.</p>
+      <label class="f">Task</label><select id="flT">${c.tasks.map(t => `<option ${t === S.flT ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>
+      <div id="flRows"></div>
+      <p class="row"><button class="btn" id="flAddRow" type="button">+ Add a hazard</button><button class="btn primary" id="flSaveRows" type="button">Save usual hazards</button></p></div>`;
+  if (!c.tasks.includes(S.flT)) S.flT = c.tasks[0];
+  let rows = JSON.parse(JSON.stringify((c.defaults || {})[S.flT] || []));
+  const sel = (list, v, i, k) => `<select data-fr="${i}" data-fk="${k}"><option value="">Pick…</option>${[...list, ...(v && !list.includes(v) ? [v] : [])].map(x => `<option ${x === v ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>`;
+  const paint = () => {
+    while (rows.length < FLHA_MIN) rows.push({ h: '', c: '', s: '', l: '' });
+    $('#flRows').innerHTML = rows.map((r, i) => `<div class="card" style="padding:8px 10px;margin:8px 0"><div class="row" style="justify-content:space-between"><b>Hazard ${i + 1}</b>${rows.length > FLHA_MIN ? `<button class="link" type="button" data-frm="${i}">Remove</button>` : ''}</div>
+      <div class="two"><div><label class="f">Hazard</label>${sel(c.hazards, r.h, i, 'h')}</div><div><label class="f">Control</label>${sel(c.controls, r.c, i, 'c')}</div>
+      <div><label class="f">Severity</label>${sel(c.sev, r.s, i, 's')}</div><div><label class="f">Likelihood</label>${sel(c.like, r.l, i, 'l')}</div></div></div>`).join('');
+    $$('[data-fr]').forEach(el => el.onchange = () => { rows[+el.dataset.fr][el.dataset.fk] = el.value; });
+    $$('[data-frm]').forEach(b => b.onclick = () => { rows.splice(+b.dataset.frm, 1); paint(); });
+  };
+  paint();
+  const save = async data => { try { await backend.set('meta/flha', data, { merge: true }); toast('Saved'); } catch (e) { toast(errText(e), 'bad'); } };
+  $('#flT').onchange = e => { S.flT = e.target.value; rows = JSON.parse(JSON.stringify((c.defaults || {})[S.flT] || [])); paint(); };
+  $('#flAddRow').onclick = () => { rows.push({ h: '', c: '', s: '', l: '' }); paint(); };
+  $('#flSaveRows').onclick = () => { const ok = rows.filter(flhaRowOk); if (ok.length < FLHA_MIN) return toast(`Fill in at least ${FLHA_MIN} full hazards`, 'bad'); save({ defaults: { ...(c.defaults || {}), [S.flT]: ok } }); };
+  $('#flSaveLists').onclick = () => { const d = {}; for (const [k, l] of FL_LISTS) { d[k] = $('#fl_' + k).value.split('\n').map(x => x.trim()).filter(Boolean); if (!d[k].length) return toast(l + ' can’t be empty', 'bad'); } save(d); };
+  $('#flReset').onclick = () => { if (confirm('Put back the standard lists, general answers and usual hazards? Your changes here will be replaced.')) save(JSON.parse(JSON.stringify(FLHA_DEFAULT))); };
+  $('#flSaveGen').onclick = () => save({ general: { alone: $('#flAlone').value, erp: $('#flErp').value, muster: $('#flMuster').value.trim(), ppe: $$('[data-flppe]').filter(x => x.checked).map(x => x.dataset.flppe) } });
+  $('#flSaveMap').onclick = () => save({ taskByPlan: Object.fromEntries(plans.map(([k]) => [k, $('#flp_' + k).value])), taskBySvc: Object.fromEntries(svcs.map(([k]) => [k, $('#fls_' + k).value])) });
+}
+// FLHA as text for reports, and as a block for field tickets.
+const flhaText = f => !f ? '' : `${f.task}: ` + (f.rows || []).filter(flhaRowOk).map(r => `${r.h} (${r.c}, ${flhaRating(r)})`).join('; ') + (f.same ? ' [no change from last site]' : '');
+function flhaTicketHTML(v) {
+  const f = v.flha; if (!f || !flhaOk(f)) return '';
+  return `<div class="fl"><b>FLHA</b> · ${esc(f.task)} · ${esc(t12(f.at || v.startMs))}${f.same ? ' · no change from the previous site' : ''}
+    <div class="m">Working alone: ${esc(f.alone)} · PPE: ${esc((f.ppe || []).join(', ') || 'none listed')} · Muster point: ${esc(f.muster || '')} · Emergency plan discussed: ${esc(f.erp)}</div>
+    <table class="flt"><thead><tr><th>Hazard</th><th>Control</th><th>Rating</th></tr></thead><tbody>${(f.rows || []).filter(flhaRowOk).map(r => `<tr><td>${esc(r.h)}</td><td>${esc(r.c)}</td><td>${esc(flhaRating(r))}</td></tr>`).join('')}</tbody></table></div>`;
+}
 /* ---------- Dialog ---------- */
 function dialog(title, body, buttons) {
   const d = $('#dlg'); $('#dlgH').textContent = title; $('#dlgB').innerHTML = body; const f = $('#dlgF'); f.innerHTML = '';
@@ -594,7 +655,7 @@ function visitLine(v, site) {
   const d = metres(site, v.startGeo); if (d != null && d > FAR_M) fl.push(`<span class="flag amber">started ${d > 1500 ? (d / 1000).toFixed(1) + ' km' : d + ' m'} from site</span>`);
   if (v.editedBy) fl.push(`<span class="flag green">edited by ${esc(first(v.editedBy))}</span>`);
   return `${t12(v.startMs)}–${v.endMs ? t12(v.endMs) : '…'} ${v.endMs ? '· ' + dur(v.endMs - v.startMs) : ''} · ${esc((v.crew || [v.startBy]).map(first).join(', '))}
-    ${v.weather ? ' · 🌡 ' + esc(wxText(v.weather)) : ''}${meltText(v) ? ' · 🧂 ' + esc(meltText(v)) : ''}${v.nfMs ? ' · Nektar Daily Log & FLHA ✓' : ''} ${v.startGeo ? `· <a href="${geoLink(v.startGeo)}" target="_blank" rel="noopener">start GPS</a>` : ''} ${v.endGeo ? `<a href="${geoLink(v.endGeo)}" target="_blank" rel="noopener">end GPS</a>` : ''} ${fl.join('')}`;
+    ${v.weather ? ' · 🌡 ' + esc(wxText(v.weather)) : ''}${meltText(v) ? ' · 🧂 ' + esc(meltText(v)) : ''}${flhaOk(v.flha) ? ' · FLHA ✓' : ''}${v.nfMs ? ' · Nektar ✓' : ''} ${v.startGeo ? `· <a href="${geoLink(v.startGeo)}" target="_blank" rel="noopener">start GPS</a>` : ''} ${v.endGeo ? `<a href="${geoLink(v.endGeo)}" target="_blank" rel="noopener">end GPS</a>` : ''} ${fl.join('')}`;
 }
 function upd(id, data, rid, eid) { backend.update('visits/' + id, data).then(() => { toast('Saved'); if (rid) setTimeout(() => routeDetail(rid, eid), 50); }).catch(e => toast(errText(e), 'bad')); }
 const toLocal = ms => { if (!ms) return ''; const d = new Date(ms - new Date(ms).getTimezoneOffset() * 60000); return d.toISOString().slice(0, 16); };
@@ -603,7 +664,7 @@ function editVisit(id, rid, eid) {
   dialog('Edit visit times', `<p class="muted small">${esc((S.sites[v.siteId] || {}).name || '')}. The report shows that you edited it.</p>
     <label class="f">Start</label><input type="datetime-local" id="vs" value="${toLocal(v.startMs)}">
     <label class="f">Complete</label><input type="datetime-local" id="ve" value="${toLocal(v.endMs)}">
-    <label class="f"><input type="checkbox" id="vnf" ${v.nfMs ? 'checked' : ''} style="width:auto"> Nektar Daily Log &amp; FLHA confirmed</label>`,
+    <label class="f"><input type="checkbox" id="vnf" ${v.nfMs ? 'checked' : ''} style="width:auto"> Nektar Daily Log confirmed</label>`,
     [{ label: 'Cancel', run: () => routeDetail(rid, eid) }, { label: 'Save', cls: 'primary', run: () => {
       const s = new Date($('#vs').value).getTime(), e = $('#ve').value ? new Date($('#ve').value).getTime() : null;
       if (!s || (e && e < s)) return toast('Check the times', 'bad');
@@ -1385,11 +1446,12 @@ function ticketHTML(vs) {
     <h2>Services</h2>
     <table class="svc"><thead><tr><th style="width:27%">Service</th><th style="width:12%">Start</th><th style="width:12%">Complete</th><th style="width:26%">Crew</th><th>Weather at start</th></tr></thead><tbody>
       ${vs.map(v => { const ev = evById(v.eventId), r = routeById(v.routeId), trig = ev && r ? trigOf(ev, r.id) : '';
-        return `<tr><td><b>${svcLines(r).map(esc).join('<br>')}</b>${trig || (ev && ev.snowCm != null) ? `<div class="m">${[trig ? 'Trigger: ' + esc(trig) : '', ev && ev.snowCm != null ? esc(ev.snowCm + ' cm snowfall') : ''].filter(Boolean).join(' · ')}</div>` : ''}${meltText(v) ? `<div class="m">Ice melt applied: ${esc(meltText(v))}</div>` : ''}${v.nfMs ? '<div class="m">Hazard assessment (FLHA) done</div>' : ''}</td>
+        return `<tr><td><b>${svcLines(r).map(esc).join('<br>')}</b>${trig || (ev && ev.snowCm != null) ? `<div class="m">${[trig ? 'Trigger: ' + esc(trig) : '', ev && ev.snowCm != null ? esc(ev.snowCm + ' cm snowfall') : ''].filter(Boolean).join(' · ')}</div>` : ''}${meltText(v) ? `<div class="m">Ice melt applied: ${esc(meltText(v))}</div>` : ''}${flhaOk(v.flha) || v.nfMs ? '<div class="m">Hazard assessment (FLHA) done</div>' : ''}</td>
           <td>${esc(t12(v.startMs))}${v.editedBy ? '*' : ''}</td><td>${v.endMs ? esc(day(v.endMs) === day(v.startMs) ? t12(v.endMs) : dayTime(v.endMs)) + (v.editedBy ? '*' : '') : ''}</td>
           <td>${(v.crew || [v.startBy]).map(id => esc(pname(id))).join('<br>')}</td><td>${v.weather ? esc(wxText(v.weather)) : ''}</td></tr>`; }).join('')}
     </tbody></table>
     ${edited ? '<p class="m">* Time adjusted by the office.</p>' : ''}
+    ${vs.some(v => flhaOk(v.flha)) ? `<h2>Hazard assessment (FLHA)</h2>${vs.map(flhaTicketHTML).join('')}` : ''}
     <div class="pho" data-vids="${vs.map(v => esc(v.id)).join(',')}"></div>
     <footer>${c.footer ? `<div>${esc(c.footer)}</div>` : ''}<div class="m">Start and complete times and weather were recorded automatically on the crew’s phone at the site (weather: Environment Canada). Photos are stamped with the site and time they were taken. Printed ${esc(dayTime(Date.now()))}.</div></footer></section>`;
 }
@@ -1432,6 +1494,7 @@ async function openTickets(src, title) {
       .svc th { text-align: left; font-size: 10px; text-transform: uppercase; letter-spacing: .04em; color: #4a5866; border-bottom: 1.5px solid #2f5a1f; padding: 4px 6px 4px 0 }
       .svc td { vertical-align: top; padding: 6px 6px 6px 0; border-bottom: 1px solid #dde3e8 } .svc tr { break-inside: avoid; page-break-inside: avoid }
       .m { color: #5b6773; font-size: 10px; margin-top: 2px }
+      .fl { margin: 4px 0 8px; break-inside: avoid } .flt th { text-align: left; font-size: 9.5px; text-transform: uppercase; color: #4a5866; border-bottom: 1px solid #2f5a1f; padding: 3px 6px 3px 0 } .flt td { padding: 3px 6px 3px 0; border-bottom: 1px solid #e5e9ed; font-size: 10.5px }
       .phg { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px } .phg figure { margin: 0; break-inside: avoid } .phg img { width: 100%; height: 2.6in; object-fit: contain; background: #f2f4f6; border: 1px solid #c9d1d9; display: block }
       .phg figcaption { font-size: 10px; color: #4a5866; margin-top: 2px } body.two .phg { grid-template-columns: repeat(4, 1fr) } body.two .phg img { height: 1.1in } #phNote { font-size: 13px; opacity: .85 }
       footer { margin-top: 12px; border-top: 1px solid #c9d1d9; padding-top: 6px }
@@ -1569,14 +1632,14 @@ function vFlags(v, site, stop, svcs) {
 }
 const gpsCell = v => !v || !v.startGeo ? '' : { t: v.endGeo ? 'start · end' : 'start', href: geoLink(v.startGeo), csv: `${v.startGeo.lat},${v.startGeo.lon}${v.endGeo ? ' | ' + v.endGeo.lat + ',' + v.endGeo.lon : ''}` };
 const meltText = v => v && v.melt && v.melt.amt != null ? (v.melt.unit === 'bin' ? `${v.melt.amt}% of a bin` : `${v.melt.amt} kg`) : '';
-const VCOLS = ['Date', 'Event', 'Route', 'Trigger', '#', 'Site', 'Job code', 'Client', 'Bill to', 'Address(es)', 'Visit', 'Start', 'Complete', 'Min on site', 'Planned', 'Weather at start', 'Crew', 'Machine', 'Ice melt', 'Nektar Daily Log & FLHA', 'GPS', 'Flags', 'Field ticket'];
+const VCOLS = ['Date', 'Event', 'Route', 'Trigger', '#', 'Site', 'Job code', 'Client', 'Bill to', 'Address(es)', 'Visit', 'Start', 'Complete', 'Min on site', 'Planned', 'Weather at start', 'Crew', 'Machine', 'Ice melt', 'FLHA', 'Nektar Daily Log', 'GPS', 'Flags', 'Field ticket'];
 // One row for a visit (or for a stop with no visit when v is null).
 function vRow(v, ev, r, stop, site, svcs) {
   const at = v ? v.startMs : ev ? ev.startMs : null;
   const flags = [reasonLabel(ev) ? reasonLabel(ev) + (ev.reasonNote ? ': ' + ev.reasonNote : '') : '', v ? vFlags(v, site, stop, svcs) : stop.skip ? 'Skipped: ' + (stop.skip.why || '') : 'NOT DONE'].filter(Boolean).join('; ');
   return { v, bad: !v && !stop.skip, c: [at ? day(at) : '', ev ? ev.name : '', r ? r.label : '', ev && r ? trigOf(ev, r.id) : '', stop.n ?? (stop.skip ? '–' : ''), { t: site.name, b: true }, site.jobCode || '', site.owner || '', site.billTo || site.owner || '', addrList(site.addresses).join(' / '),
     v ? v.n || 1 : '', v ? t12(v.startMs) : '', v && v.endMs ? (day(v.endMs) === day(v.startMs) ? t12(v.endMs) : dayTime(v.endMs)) : '', v && v.endMs ? Math.round((v.endMs - v.startMs) / 60000) : '', hrs(stop.lo, stop.hi),
-    v && v.weather ? wxText(v.weather) : '', v ? (v.crew || [v.startBy]).map(pname).join(', ') : '', ev && r ? machineOf(ev, r) : '', v ? meltText(v) : '', v && v.nfMs ? 'Confirmed' : '', gpsCell(v), flags, v && v.status === 'done' ? { t: ticketNo(v), vid: v.id } : ''] };
+    v && v.weather ? wxText(v.weather) : '', v ? (v.crew || [v.startBy]).map(pname).join(', ') : '', ev && r ? machineOf(ev, r) : '', v ? meltText(v) : '', v && flhaOk(v.flha) ? flhaText(v.flha) : '', v && v.nfMs ? 'Confirmed' : '', gpsCell(v), flags, v && v.status === 'done' ? { t: ticketNo(v), vid: v.id } : ''] };
 }
 function wxLine(vs) {
   const ws = vs.map(v => v && v.weather).filter(w => w && w.t != null);

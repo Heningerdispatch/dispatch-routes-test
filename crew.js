@@ -2,7 +2,7 @@
 import { backend } from './backend.js';
 import {
   $, $$, esc, t12, dur, hrs, addrList, mapLink, legs, getGeo, twoTap, toast, errText, lsGet, lsSet,
-  crewEmail, pinPassword, visitIndex, registerSW, PLANS, YARD, baseOf, driveLink, PHOTO_SLOTS, shrinkPhoto, dayTime, drawRouteMap, getWeather, wxText, evStops, machineOf, mapViewer, loadSiteMaps, siteInEffect
+  crewEmail, pinPassword, visitIndex, registerSW, PLANS, YARD, baseOf, driveLink, PHOTO_SLOTS, shrinkPhoto, flhaCfg, flhaOk, flhaRowOk, flhaTask, flhaRating, FLHA_MIN, dayTime, drawRouteMap, getWeather, wxText, evStops, machineOf, mapViewer, loadSiteMaps, siteInEffect
 } from './common.js';
 
 const app = $('#app');
@@ -95,6 +95,8 @@ function startWatches() {
   S.unsubs.push(backend.watchList('routes', [], rs => { S.routes = rs.sort((a, b) => (a.order || 0) - (b.order || 0)); got.routes = true; if (ready()) render(); }, fail));
   S.unsubs.push(backend.watchList('people', [], ps => { S.people = ps; got.people = true; if (ready()) render(); }, fail));
   S.unsubs.push(backend.watchList('sites', [], ss => { S.sites = Object.fromEntries(ss.map(s => [s.id, s])); got.sites = true; if (ready()) render(); }, fail));
+  S.flha = flhaCfg(null);
+  S.unsubs.push(backend.watch('meta/flha', d => { S.flha = flhaCfg(d); }, () => {}));
 }
 let visitUnsub = null, visitFor = null;
 function watchVisits() {
@@ -108,7 +110,7 @@ function watchVisits() {
     S.visits = vs; S.visitsMeta = m; netBadge();
     // Only redraw when this crew's own route changed, so a half-done two-tap isn't reset by other crews' updates.
     const rid = (lsGet(PICK, null) || {}).routeId;
-    const sig = JSON.stringify(vs.filter(v => v.routeId === rid).map(v => [v.id, v.status, v.addrTicks, v.nfMs, v.endMs]).sort());
+    const sig = JSON.stringify(vs.filter(v => v.routeId === rid).map(v => [v.id, v.status, v.addrTicks, v.nfMs, v.endMs, v.flha && v.flha.at]).sort());
     if (sig === lastSig && S.route) return;
     lastSig = sig; render();
   });
@@ -120,6 +122,97 @@ function watchVisits() {
     if (sig !== lastFlags) { lastFlags = sig; if (S.route) render(); }
   }, () => {});
   S.unsubs.push(() => { if (visitUnsub) visitUnsub(); visitUnsub = null; visitFor = null; if (flagUnsub) flagUnsub(); flagUnsub = null; });
+}
+/* ---------- FLHA: one per site visit ----------
+   Starts from the last FLHA this phone did for the same task (or the office's usual hazards for it), so most sites are
+   check-and-save. From the second site on, "No change" copies the last site's FLHA in one tap. */
+const FLHA_LAST = 'dr-flha-last';
+function prevFlha(v) {
+  return (S.visits || []).filter(x => x.id !== v.id && x.flha && flhaOk(x.flha) && x.routeId === v.routeId).sort((a, b) => (b.flha.at || 0) - (a.flha.at || 0))[0] || null;
+}
+function flhaBlock(v) {
+  const f = v.flha;
+  if (flhaOk(f)) return `<div class="flha got"><b>✓ FLHA done</b> <span class="small">· ${esc(f.task)} · ${(f.rows || []).filter(flhaRowOk).length} hazards${f.same ? ' · no change from last site' : ''}</span>
+    <button type="button" class="link" data-flha="edit" data-vid="${esc(v.id)}">View / change</button></div>`;
+  const p = prevFlha(v);
+  if (p) return `<div class="flha"><b>📋 FLHA</b><div class="small" style="margin:2px 0 8px">Anything changed since <b>${esc((S.sites[p.siteId] || {}).name || 'your last site')}</b>?</div>
+    <div class="row" style="gap:6px"><button type="button" class="btn go" data-flha="same" data-vid="${esc(v.id)}" style="flex:1 1 160px">No change: same FLHA</button>
+    <button type="button" class="btn" data-flha="edit" data-vid="${esc(v.id)}" style="flex:1 1 160px">Something changed</button></div></div>`;
+  return `<button type="button" class="btn primary full" data-flha="edit" data-vid="${esc(v.id)}" style="margin:8px 0">📋 Fill out FLHA (required)</button>`;
+}
+function flhaSave(v, f) {
+  f = { ...f, rows: (f.rows || []).map(r => ({ h: String(r.h || '').trim(), c: String(r.c || '').trim(), s: r.s || '', l: r.l || '' })).filter(flhaRowOk), muster: String(f.muster || '').trim(), at: Date.now(), by: myId() };
+  save(backend.update('visits/' + v.id, { flha: f }));
+  const last = lsGet(FLHA_LAST, {}) || {}; last[f.task] = { rows: f.rows, alone: f.alone, ppe: f.ppe, muster: f.muster, erp: f.erp }; lsSet(FLHA_LAST, last);
+  v.flha = f; toast('📋 FLHA saved'); render();
+}
+function flhaSame(v) {
+  const p = prevFlha(v); if (!p) return flhaForm(v);
+  const { task, alone, ppe, muster, erp, rows } = p.flha;
+  flhaSave(v, { task, alone, ppe, muster, erp, rows, same: true, sameAs: p.siteId });
+}
+function flhaStart(task) {
+  const cfg = S.flha, last = (lsGet(FLHA_LAST, {}) || {})[task], g = cfg.general || {};
+  const base = last || { ...g, rows: (cfg.defaults || {})[task] || [] };
+  const rows = (base.rows || []).map(r => ({ ...r }));
+  while (rows.length < FLHA_MIN) rows.push({ h: '', c: '', s: '', l: '' });
+  return { task, alone: base.alone || g.alone || '', ppe: [...(base.ppe || g.ppe || [])], muster: base.muster ?? g.muster ?? '', erp: base.erp || g.erp || '', rows };
+}
+function flhaForm(v) {
+  const cfg = S.flha, r = S.routes.find(x => x.id === v.routeId), site = S.sites[v.siteId] || {};
+  let F = v.flha ? JSON.parse(JSON.stringify(v.flha)) : flhaStart(flhaTask(cfg, r));
+  delete F.same; delete F.sameAs;
+  while (F.rows.length < FLHA_MIN) F.rows.push({ h: '', c: '', s: '', l: '' });
+  let d = document.getElementById('flhaDlg');
+  if (!d) { d = document.createElement('dialog'); d.id = 'flhaDlg'; d.innerHTML = '<div class="dh">FLHA</div><div class="db"></div><div class="df"></div>'; document.body.appendChild(d); }
+  const opts = (list, val) => { const l = [...list]; if (val && !l.includes(val)) l.push(val);
+    return `<option value="">Pick…</option>${l.map(x => `<option ${x === val ? 'selected' : ''}>${esc(x)}</option>`).join('')}<option value="__other">Other (type my own)…</option>`; };
+  const seg = (k, vals) => `<div class="seg">${vals.map(x => `<button type="button" class="${F[k] === x ? 'on' : ''}" data-seg="${k}" data-val="${esc(x)}">${esc(x)}</button>`).join('')}</div>`;
+  const pick = (i, k, list, label) => { const row = F.rows[i], own = row['_' + k];
+    return `<label class="f">${label}</label>${own ? `<div class="row" style="gap:6px;flex-wrap:nowrap"><input data-ri="${i}" data-rk="${k}" value="${esc(row[k] || '')}" placeholder="Type it here" style="flex:1 1 auto;min-width:0"><button type="button" class="btn sm" data-list="${i}" data-lk="${k}">List</button></div>`
+      : `<select data-ri="${i}" data-rk="${k}">${opts(list, row[k])}</select>`}`; };
+  const body = () => {
+    const okN = F.rows.filter(flhaRowOk).length;
+    return `<div class="small muted" style="margin:6px 0 10px"><b>${esc(site.name || '')}</b>${site.jobCode ? ' · Job ' + esc(site.jobCode) : ''} · ${esc(r ? r.label : '')} · ${esc(new Date().toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))}<br>Crew: ${(S.crew || []).map(id => esc(personName(id))).join(', ')}</div>
+      <label class="f">Task</label><select id="fTask">${(cfg.tasks || []).concat(F.task && !(cfg.tasks || []).includes(F.task) ? [F.task] : []).map(t => `<option ${t === F.task ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>
+      <h3 style="margin:14px 0 4px">General</h3>
+      <label class="f">Is anyone working alone?</label>${seg('alone', ['No', 'Yes'])}
+      <label class="f">PPE</label><div class="chips">${[...new Set([...(cfg.ppe || []), ...(F.ppe || [])])].map(x => `<button type="button" class="chip ${F.ppe.includes(x) ? 'on' : ''}" data-ppe="${esc(x)}">${F.ppe.includes(x) ? '✓ ' : ''}${esc(x)}</button>`).join('')}</div>
+      <label class="f">Muster point</label><input id="fMuster" value="${esc(F.muster || '')}" placeholder="e.g. Truck, front entrance">
+      <label class="f">Emergency response plan discussed?</label>${seg('erp', ['Yes', 'No'])}
+      <h3 style="margin:14px 0 4px">Hazards <span class="small muted">(at least ${FLHA_MIN})</span></h3>
+      ${F.rows.map((row, i) => `<div class="hz ${flhaRowOk(row) ? 'ok' : ''}"><div class="row" style="justify-content:space-between"><b>Hazard ${i + 1}</b>${F.rows.length > FLHA_MIN ? `<button type="button" class="link" data-rm="${i}">Remove</button>` : ''}</div>
+        ${pick(i, 'h', cfg.hazards || [], 'Hazard')}${pick(i, 'c', cfg.controls || [], 'Control')}
+        <div class="two"><div><label class="f">Severity</label><select data-ri="${i}" data-rk="s"><option value="">Pick…</option>${(cfg.sev || []).map(x => `<option ${x === row.s ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select></div>
+          <div><label class="f">Likelihood</label><select data-ri="${i}" data-rk="l"><option value="">Pick…</option>${(cfg.like || []).map(x => `<option ${x === row.l ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select></div></div>
+        ${flhaRowOk(row) ? `<div class="small muted">Rating ${esc(flhaRating(row))}</div>` : ''}</div>`).join('')}
+      <button type="button" class="btn" id="fAdd" style="margin-top:6px">+ Add a hazard</button>
+      <p class="small ${okN >= FLHA_MIN ? 'muted' : ''}" style="margin-top:10px">${okN >= FLHA_MIN ? `✓ ${okN} hazards filled in` : `${okN} of ${FLHA_MIN} hazards filled in`}</p>`;
+  };
+  const paint = () => {
+    const y = d.querySelector('.db').scrollTop;
+    d.querySelector('.db').innerHTML = body(); d.querySelector('.db').scrollTop = y; wire();
+    const ok = flhaOk(F), sb = d.querySelector('#fSave'); if (sb) { sb.disabled = !ok; sb.textContent = ok ? 'Save FLHA' : 'Fill in everything to save'; }
+  };
+  const wire = () => {
+    const q = sel => d.querySelectorAll(sel);
+    d.querySelector('#fTask').onchange = e => { const t = e.target.value; const st = flhaStart(t); F = { ...F, task: t, rows: st.rows }; paint(); };
+    q('[data-seg]').forEach(b => b.onclick = () => { F[b.dataset.seg] = b.dataset.val; paint(); });
+    q('[data-ppe]').forEach(b => b.onclick = () => { const x = b.dataset.ppe; F.ppe = F.ppe.includes(x) ? F.ppe.filter(y => y !== x) : [...F.ppe, x]; paint(); });
+    d.querySelector('#fMuster').oninput = e => { F.muster = e.target.value; const sb = d.querySelector('#fSave'), ok = flhaOk(F); sb.disabled = !ok; sb.textContent = ok ? 'Save FLHA' : 'Fill in everything to save'; };
+    q('select[data-ri]').forEach(el => el.onchange = () => { const row = F.rows[+el.dataset.ri], k = el.dataset.rk;
+      if (el.value === '__other') { row['_' + k] = true; row[k] = ''; } else row[k] = el.value; paint(); });
+    q('input[data-ri]').forEach(el => { el.oninput = () => { F.rows[+el.dataset.ri][el.dataset.rk] = el.value; const sb = d.querySelector('#fSave'), ok = flhaOk(F); sb.disabled = !ok; sb.textContent = ok ? 'Save FLHA' : 'Fill in everything to save'; }; el.onblur = () => paint(); });
+    q('[data-list]').forEach(b => b.onclick = () => { const row = F.rows[+b.dataset.list]; delete row['_' + b.dataset.lk]; row[b.dataset.lk] = ''; paint(); });
+    q('[data-rm]').forEach(b => b.onclick = () => { F.rows.splice(+b.dataset.rm, 1); paint(); });
+    d.querySelector('#fAdd').onclick = () => { F.rows.push({ h: '', c: '', s: '', l: '' }); paint(); setTimeout(() => { const db = d.querySelector('.db'); db.scrollTop = db.scrollHeight; }, 50); };
+  };
+  d.querySelector('.dh').textContent = '📋 FLHA: ' + (site.name || '');
+  d.querySelector('.df').innerHTML = '<button type="button" class="btn" id="fCancel">Cancel</button><button type="button" class="btn go" id="fSave">Save FLHA</button>';
+  d.querySelector('#fCancel').onclick = () => d.close();
+  d.querySelector('#fSave').onclick = () => { if (!flhaOk(F)) return toast('Fill in the task, general questions and at least 3 full hazards', 'bad'); d.close(); const out = { ...F, rows: F.rows.map(({ h, c, s, l }) => ({ h, c, s, l })) }; flhaSave(v, out); };
+  d.querySelector('.db').scrollTop = 0;
+  paint(); d.showModal();
 }
 /* ---------- Before / after photos ----------
    The picture itself is in photos/{visitId}~{slot}; photoflags/{visitId} just says which ones exist, so phones don't
@@ -435,12 +528,14 @@ function stopHTML(s, vs, open, next, checks) {
   if (mine) {
     const left = multi ? adr.filter((a, i) => !ticks[i]).length : 0, nf = !!mine.nfMs;
     const needPh = checks ? 0 : Math.max(0, 2 - photoCount(mine)), md = meltDraft(mine.id);
-    const block = left ? `Tick ${left === adr.length ? 'all ' + left : left + ' more'} address${left > 1 ? 'es' : ''}` : needPh ? `Add ${needPh === 2 ? '2 photos' : '1 more photo'}` : !nf ? 'Confirm Nektar Daily Log & FLHA' : '';
+    const fOk = flhaOk(mine.flha);
+    const block = !fOk ? 'Fill out the FLHA first' : left ? `Tick ${left === adr.length ? 'all ' + left : left + ' more'} address${left > 1 ? 'es' : ''}` : needPh ? `Add ${needPh === 2 ? '2 photos' : '1 more photo'}` : !nf ? 'Confirm Nektar Daily Log' : '';
     act = `<div class="onsince">On site since ${t12(mine.startMs)} · <span data-since="${mine.startMs}">${dur(Date.now() - mine.startMs)}</span></div>
+      ${flhaBlock(mine)}
       ${checks ? '' : photosHTML(mine, true)}
       ${checks ? '' : `<div class="melt"><label for="melt-${esc(mine.id)}">Ice melt applied</label><div class="row" style="gap:6px;flex-wrap:nowrap"><input id="melt-${esc(mine.id)}" data-melt="${esc(mine.id)}" type="number" inputmode="decimal" min="0" step="any" placeholder="0" value="${esc(md.amt ?? '')}" style="flex:1 1 auto;min-width:0">
         <select data-meltu="${esc(mine.id)}" style="flex:0 0 auto;width:auto"><option value="kg" ${md.unit !== 'bin' ? 'selected' : ''}>kg</option><option value="bin" ${md.unit === 'bin' ? 'selected' : ''}>% of a bin</option></select></div></div>`}
-      <label class="conf ${nf ? 'got' : ''}" data-nf role="checkbox" tabindex="0" aria-checked="${nf}"><span class="box">${nf ? '✓' : ''}</span>Nektar Daily Log &amp; FLHA</label>
+      <label class="conf ${nf ? 'got' : ''}" data-nf role="checkbox" tabindex="0" aria-checked="${nf}"><span class="box">${nf ? '✓' : ''}</span>Nektar Daily Log</label>
       <div class="acts"><button type="button" class="btn ${block ? '' : 'go'} full" data-complete ${block ? 'disabled' : ''}>${block || 'Complete site'}</button>
       <button type="button" class="link" data-cancel>Started by mistake? Cancel this visit</button></div>`;
   } else {
@@ -461,6 +556,8 @@ function stopHTML(s, vs, open, next, checks) {
 function wireStops(stops, vOf, open) {
   const me = myId();
   wirePhotos(id => (S.visits || []).find(v => v.id === id));
+  $$('[data-flha]').forEach(b => b.onclick = () => { const v = (S.visits || []).find(x => x.id === b.dataset.vid); if (!v) return;
+    if (b.dataset.flha === 'same') flhaSame(v); else flhaForm(v); });
   $$('li.stop').forEach(li => {
     const s = stops.find(x => x.siteId === li.dataset.site); if (!s) return;
     const mine = open && open.siteId === s.siteId ? open : null;
