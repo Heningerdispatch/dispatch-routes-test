@@ -1,12 +1,12 @@
 {
-  "name": "TEST Dispatch Routes",
-  "short_name": "TEST Routes",
+  "name": "TEST HL",
+  "short_name": "TEST HL",
   "description": "Heninger Landscaping winter service routes",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#1f2a36",
+  "background_color": "#ffffff",
   "theme_color": "#ff8a00",
   "icons": [
     {

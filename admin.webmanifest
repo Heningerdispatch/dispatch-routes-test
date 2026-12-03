@@ -1,11 +1,11 @@
 {
-  "name": "TEST Dispatch Routes – Office",
-  "short_name": "TEST Office",
+  "name": "TEST HL Office",
+  "short_name": "TEST HL Office",
   "description": "Heninger Landscaping office dashboard",
   "start_url": "./admin.html",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#1f2a36",
+  "background_color": "#ffffff",
   "theme_color": "#ff8a00",
   "icons": [
     {
