@@ -655,7 +655,7 @@ function visitLine(v, site) {
   const d = metres(site, v.startGeo); if (d != null && d > FAR_M) fl.push(`<span class="flag amber">started ${d > 1500 ? (d / 1000).toFixed(1) + ' km' : d + ' m'} from site</span>`);
   if (v.editedBy) fl.push(`<span class="flag green">edited by ${esc(first(v.editedBy))}</span>`);
   return `${t12(v.startMs)}–${v.endMs ? t12(v.endMs) : '…'} ${v.endMs ? '· ' + dur(v.endMs - v.startMs) : ''} · ${esc((v.crew || [v.startBy]).map(first).join(', '))}
-    ${v.weather ? ' · 🌡 ' + esc(wxText(v.weather)) : ''}${meltText(v) ? ' · 🧂 ' + esc(meltText(v)) : ''}${flhaOk(v.flha) ? ' · FLHA ✓' : ''}${v.nfMs ? ' · Nektar ✓' : ''} ${v.startGeo ? `· <a href="${geoLink(v.startGeo)}" target="_blank" rel="noopener">start GPS</a>` : ''} ${v.endGeo ? `<a href="${geoLink(v.endGeo)}" target="_blank" rel="noopener">end GPS</a>` : ''} ${fl.join('')}`;
+    ${v.weather ? ' · 🌡 ' + esc(wxText(v.weather)) : ''}${meltText(v) ? ' · 🧂 ' + esc(meltText(v)) : ''}${flhaOk(v.flha) ? ' · FLHA ✓' : ''} ${v.startGeo ? `· <a href="${geoLink(v.startGeo)}" target="_blank" rel="noopener">start GPS</a>` : ''} ${v.endGeo ? `<a href="${geoLink(v.endGeo)}" target="_blank" rel="noopener">end GPS</a>` : ''} ${fl.join('')}`;
 }
 function upd(id, data, rid, eid) { backend.update('visits/' + id, data).then(() => { toast('Saved'); if (rid) setTimeout(() => routeDetail(rid, eid), 50); }).catch(e => toast(errText(e), 'bad')); }
 const toLocal = ms => { if (!ms) return ''; const d = new Date(ms - new Date(ms).getTimezoneOffset() * 60000); return d.toISOString().slice(0, 16); };
@@ -664,11 +664,11 @@ function editVisit(id, rid, eid) {
   dialog('Edit visit times', `<p class="muted small">${esc((S.sites[v.siteId] || {}).name || '')}. The report shows that you edited it.</p>
     <label class="f">Start</label><input type="datetime-local" id="vs" value="${toLocal(v.startMs)}">
     <label class="f">Complete</label><input type="datetime-local" id="ve" value="${toLocal(v.endMs)}">
-    <label class="f"><input type="checkbox" id="vnf" ${v.nfMs ? 'checked' : ''} style="width:auto"> Nektar Daily Log confirmed</label>`,
+`,
     [{ label: 'Cancel', run: () => routeDetail(rid, eid) }, { label: 'Save', cls: 'primary', run: () => {
       const s = new Date($('#vs').value).getTime(), e = $('#ve').value ? new Date($('#ve').value).getTime() : null;
       if (!s || (e && e < s)) return toast('Check the times', 'bad');
-      upd(id, { startMs: s, endMs: e, status: e ? 'done' : 'open', nfMs: $('#vnf').checked ? (v.nfMs || e || s) : null, editedBy: S.me, editedMs: Date.now() }, rid, eid);
+      upd(id, { startMs: s, endMs: e, status: e ? 'done' : 'open', editedBy: S.me, editedMs: Date.now() }, rid, eid);
     } }]);
 }
 
@@ -1641,14 +1641,14 @@ function vFlags(v, site, stop, svcs) {
 }
 const gpsCell = v => !v || !v.startGeo ? '' : { t: v.endGeo ? 'start · end' : 'start', href: geoLink(v.startGeo), csv: `${v.startGeo.lat},${v.startGeo.lon}${v.endGeo ? ' | ' + v.endGeo.lat + ',' + v.endGeo.lon : ''}` };
 const meltText = v => v && v.melt && v.melt.amt != null ? (v.melt.unit === 'bin' ? `${v.melt.amt}% of a bin` : `${v.melt.amt} kg`) : '';
-const VCOLS = ['Date', 'Event', 'Route', 'Trigger', '#', 'Site', 'Job code', 'Client', 'Bill to', 'Address(es)', 'Visit', 'Start', 'Complete', 'Min on site', 'Planned', 'Weather at start', 'Crew', 'Machine', 'Ice melt', 'FLHA', 'Nektar Daily Log', 'GPS', 'Flags', 'Field ticket'];
+const VCOLS = ['Date', 'Event', 'Route', 'Trigger', '#', 'Site', 'Job code', 'Client', 'Bill to', 'Address(es)', 'Visit', 'Start', 'Complete', 'Min on site', 'Planned', 'Weather at start', 'Crew', 'Machine', 'Ice melt', 'FLHA', 'GPS', 'Flags', 'Field ticket'];
 // One row for a visit (or for a stop with no visit when v is null).
 function vRow(v, ev, r, stop, site, svcs) {
   const at = v ? v.startMs : ev ? ev.startMs : null;
   const flags = [reasonLabel(ev) ? reasonLabel(ev) + (ev.reasonNote ? ': ' + ev.reasonNote : '') : '', v ? vFlags(v, site, stop, svcs) : stop.skip ? 'Skipped: ' + (stop.skip.why || '') : 'NOT DONE'].filter(Boolean).join('; ');
   return { v, bad: !v && !stop.skip, c: [at ? day(at) : '', ev ? ev.name : '', r ? r.label : '', ev && r ? trigOf(ev, r.id) : '', stop.n ?? (stop.skip ? '–' : ''), { t: site.name, b: true }, site.jobCode || '', site.owner || '', site.billTo || site.owner || '', addrList(site.addresses).join(' / '),
     v ? v.n || 1 : '', v ? t12(v.startMs) : '', v && v.endMs ? (day(v.endMs) === day(v.startMs) ? t12(v.endMs) : dayTime(v.endMs)) : '', v && v.endMs ? Math.round((v.endMs - v.startMs) / 60000) : '', hrs(stop.lo, stop.hi),
-    v && v.weather ? wxText(v.weather) : '', v ? (v.crew || [v.startBy]).map(pname).join(', ') : '', ev && r ? machineOf(ev, r) : '', v ? meltText(v) : '', v && flhaOk(v.flha) ? flhaText(v.flha) : '', v && v.nfMs ? 'Confirmed' : '', gpsCell(v), flags, v && v.status === 'done' ? { t: ticketNo(v), vid: v.id } : ''] };
+    v && v.weather ? wxText(v.weather) : '', v ? (v.crew || [v.startBy]).map(pname).join(', ') : '', ev && r ? machineOf(ev, r) : '', v ? meltText(v) : '', v && flhaOk(v.flha) ? flhaText(v.flha) : '', gpsCell(v), flags, v && v.status === 'done' ? { t: ticketNo(v), vid: v.id } : ''] };
 }
 function wxLine(vs) {
   const ws = vs.map(v => v && v.weather).filter(w => w && w.t != null);

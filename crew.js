@@ -591,13 +591,12 @@ function stopHTML(s, vs, open, next, checks) {
     const left = multi ? adr.filter((a, i) => !ticks[i]).length : 0, nf = !!mine.nfMs;
     const needPh = checks ? 0 : Math.max(0, 2 - photoCount(mine)), md = meltDraft(mine.id);
     const fOk = flhaDone(mine.flha);
-    const block = !fOk ? (flhaOk(mine.flha) ? 'Everyone signs the FLHA' : 'Fill out the FLHA first') : left ? `Tick ${left === adr.length ? 'all ' + left : left + ' more'} address${left > 1 ? 'es' : ''}` : needPh ? `Add ${needPh === 2 ? '2 photos' : '1 more photo'}` : !nf ? 'Confirm Nektar Daily Log' : '';
+    const block = !fOk ? (flhaOk(mine.flha) ? 'Everyone signs the FLHA' : 'Fill out the FLHA first') : left ? `Tick ${left === adr.length ? 'all ' + left : left + ' more'} address${left > 1 ? 'es' : ''}` : needPh ? `Add ${needPh === 2 ? '2 photos' : '1 more photo'}` : '';
     act = `<div class="onsince">On site since ${t12(mine.startMs)} · <span data-since="${mine.startMs}">${dur(Date.now() - mine.startMs)}</span></div>
       ${flhaBlock(mine)}
       ${checks ? '' : photosHTML(mine, true)}
       ${checks ? '' : `<div class="melt"><label for="melt-${esc(mine.id)}">Ice melt applied</label><div class="row" style="gap:6px;flex-wrap:nowrap"><input id="melt-${esc(mine.id)}" data-melt="${esc(mine.id)}" type="number" inputmode="decimal" min="0" step="any" placeholder="0" value="${esc(md.amt ?? '')}" style="flex:1 1 auto;min-width:0">
         <select data-meltu="${esc(mine.id)}" style="flex:0 0 auto;width:auto"><option value="kg" ${md.unit !== 'bin' ? 'selected' : ''}>kg</option><option value="bin" ${md.unit === 'bin' ? 'selected' : ''}>% of a bin</option></select></div></div>`}
-      <label class="conf ${nf ? 'got' : ''}" data-nf role="checkbox" tabindex="0" aria-checked="${nf}"><span class="box">${nf ? '✓' : ''}</span>Nektar Daily Log</label>
       <div class="acts"><button type="button" class="btn ${block ? '' : 'go'} full" data-complete ${block ? 'disabled' : ''}>${block || 'Complete site'}</button>
       <button type="button" class="link" data-cancel>Started by mistake? Cancel this visit</button></div>`;
   } else {
