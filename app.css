@@ -299,3 +299,4 @@ dialog.podlg { width: min(760px, 100vw) }
 .rpbar { display: grid; grid-template-columns: 150px 1fr 90px; gap: 8px; align-items: center; font-size: .88rem }
 .rpbar span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap } .rpbar i { display: block; height: 14px; border-radius: 4px; background: #1d5fa8 } .rpbar b { text-align: right; font-weight: 600 }
 @media print { .rpbar i { -webkit-print-color-adjust: exact; print-color-adjust: exact } }
+.pophs { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px } .pophs img { height: 120px; max-width: 100%; border-radius: 8px; object-fit: cover } .pophs > div { flex-basis: 100% }

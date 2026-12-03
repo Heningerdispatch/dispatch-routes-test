@@ -169,7 +169,7 @@ export function openPO(id) {
       <tr><td colspan="3" style="text-align:right"><b>Total</b></td><td style="text-align:right"><b>${money(t.total)}</b></td></tr></tbody></table>
     ${po.notes ? `<p><b>Notes:</b> ${esc(po.notes)}</p>` : ''}${po.woNo ? `<p class="small">For work order <b>${esc(po.woNo)}</b></p>` : ''}
     ${po.recv ? `<div class="card" style="padding:10px"><b>Received</b> ${esc(day(po.recv.at))} by ${esc(pn(po.recv.by))} · final amount <b>${money(po.recv.amount)}</b>${po.recv.inv ? ' · invoice ' + esc(po.recv.inv) : ''}${po.recv.note ? '<div class="small">' + esc(po.recv.note) + '</div>' : ''}
-      ${Math.abs(po.recv.amount - t.total) > 0.01 ? `<div class="small" style="color:#b8323a">${money(po.recv.amount - t.total)} different from the PO</div>` : ''}<div id="poPh" class="small muted">${po.photo ? 'Loading receipt…' : 'No receipt photo'}</div></div>` : ''}
+      ${Math.abs(po.recv.amount - t.total) > 0.01 ? `<div class="small" style="color:#b8323a">${money(po.recv.amount - t.total)} different from the PO</div>` : ''}<div id="poPh" class="pophs small muted">${po.photo || po.nPh ? 'Loading photos…' : 'No receipt or invoice photo yet'}</div></div>` : ''}
     ${po.books ? `<p class="small">Entered in QuickBooks by ${esc(pn(po.books.by))} ${esc(day(po.books.at))}${po.books.ref ? ' · bill ' + esc(po.books.ref) : ''}</p>` : ''}
     <details><summary class="small">History</summary>${(po.log || []).map(l => `<div class="small">${esc(day(l.at))} ${esc(t12(l.at))} · ${esc(pn(l.by))}: ${esc(l.what)}</div>`).join('')}</details>`;
   const btns = [];
@@ -179,10 +179,12 @@ export function openPO(id) {
   if (['pending', 'approved'].includes(po.status) && (mine || g.poAll && g.limit !== 0)) btns.push({ label: 'Cancel PO', cls: 'danger', two: 'Tap again to cancel', run: () => setSt(po, 'cancelled', 'Cancelled') });
   if (canAp) { btns.push({ label: 'Not approved', cls: 'danger', run: () => reject(po) }); btns.push({ label: 'Approve', cls: 'primary', run: () => setSt(po, 'approved', 'Approved') }); }
   if (canRecv) btns.push({ label: 'Received', cls: 'primary', run: () => receive(po) });
+  if (['approved', 'received', 'closed'].includes(po.status) && (mine || g.poReceive || g.poBooks)) btns.push({ label: '📷 Add photo', run: () => addPhotos(po) });
   if (po.status === 'received' && g.poBooks) btns.push({ label: 'Entered in QuickBooks', cls: 'primary', run: () => books(po) });
   if (CX.app !== 'crew') btns.push({ label: 'Close' });
   const d = dlg(`Purchase order ${po.no}`, body, btns); d.classList.add('podlg'); X.view = () => openPO(id);
-  if (po.photo && $('#poPh')) CX.backend.get('pophotos/' + po.id).then(ph => { const el = $('#poPh'); if (el && ph && ph.img) el.innerHTML = `<img src="${ph.img}" alt="Receipt" style="max-width:100%;border-radius:8px;margin-top:6px">`; }).catch(() => {});
+  if ((po.photo || po.nPh) && $('#poPh')) Promise.all([po.photo ? CX.backend.get('pophotos/' + po.id) : null, ...Array.from({ length: po.nPh || 0 }, (_, i) => CX.backend.get(`pophotos/${po.id}~${i + 1}`))])
+    .then(ps => { const el = $('#poPh'); if (el) el.innerHTML = ps.filter(p => p && p.img).map(p => `<a href="${p.img}" target="_blank" rel="noopener"><img src="${p.img}" alt="Receipt or invoice"></a>`).join('') || 'No photos'; }).catch(() => {});
 }
 async function setSt(po, status, what, extra = {}) {
   try { await CX.backend.update('pos/' + po.id, { status, ...extra, log: [...(po.log || []), { by: me(), at: Date.now(), what }] }); toast(what); }
@@ -192,22 +194,41 @@ function reject(po) {
   dlg(`Not approving ${po.no}`, `<label class="f" for="rjW">Reason (the requester sees this)</label><input id="rjW" placeholder="e.g. Use the parts in stock; get a second quote">`,
     [{ label: 'Back', run: () => openPO(po.id) }, { label: 'Not approved', cls: 'danger', run: async () => { const w = $('#rjW').value.trim(); if (!w) return toast('Add a reason', 'bad'); await setSt(po, 'rejected', 'Not approved: ' + w); openPO(po.id); } }]);
 }
+const photoPicker = () => `<label class="f">Photos of the receipt, invoice or packing slip</label><label class="btn full" style="text-align:center">📷 Take or pick a photo<input id="rcP" type="file" accept="image/*" capture="environment" hidden></label><div id="rcPv" class="pophs small muted">You can add up to 4.</div>`;
+function wirePhotos(po, imgs) {
+  $('#rcP').onchange = async () => { const f = $('#rcP').files[0]; $('#rcP').value = ''; if (!f) return; if (imgs.length >= 4) return toast('Up to 4 photos at a time', 'bad');
+    const box = $('#rcPv'); if (!imgs.length) box.textContent = 'Shrinking photo…';
+    try { imgs.push(await shrinkPhoto(f, `${po.no} · ${po.vendor} · ${day(Date.now())}`)); box.innerHTML = imgs.map(i => `<img src="${i}" alt="">`).join('') + `<div>${imgs.length} photo${imgs.length > 1 ? 's' : ''}. Tap the button again to add another.</div>`; }
+    catch (e) { box.textContent = e.message; } };
+}
+async function savePhotos(po, imgs) {
+  let n = po.nPh || 0;
+  for (const img of imgs) { n++; await CX.backend.set(`pophotos/${po.id}~${n}`, { img, by: me(), at: Date.now() }); }
+  return n;
+}
 function receive(po) {
-  let img = '';
+  const imgs = [];
   dlg(`Received ${po.no}`, `<label class="f" for="rcA">Final amount on the receipt (with GST)</label><input id="rcA" type="number" inputmode="decimal" step="0.01" value="${poTotals(po).total.toFixed(2)}">
-    <label class="f" for="rcI">Invoice / receipt # (optional)</label><input id="rcI">
-    <label class="f">Photo of the receipt or packing slip</label><label class="btn full" style="text-align:center">📷 Take or pick a photo<input id="rcP" type="file" accept="image/*" capture="environment" hidden></label><div id="rcPv" class="small muted"></div>
-    <label class="f" for="rcN">Note (optional)</label><input id="rcN" placeholder="e.g. 1 part back-ordered">`,
+    <label class="f" for="rcI">Invoice / receipt # (optional)</label><input id="rcI">${photoPicker()}
+    <label class="f" for="rcN">Note (optional)</label><input id="rcN" placeholder="e.g. 1 part back-ordered">
+    <p class="small muted">No receipt yet? Save now and use <b>📷 Add photo</b> on the PO when the invoice comes in.</p>`,
     [{ label: 'Back', run: () => openPO(po.id) }, { label: 'Save', cls: 'primary', run: async () => {
       const amount = +$('#rcA').value; if (!(amount >= 0) || $('#rcA').value === '') return toast('Enter the final amount', 'bad');
       try {
-        if (img) await CX.backend.set('pophotos/' + po.id, { img, by: me(), at: Date.now() });
-        await setSt(po, 'received', 'Received', { photo: !!img, recv: { by: me(), at: Date.now(), amount: Math.round(amount * 100) / 100, inv: $('#rcI').value.trim(), note: $('#rcN').value.trim() } });
+        const nPh = await savePhotos(po, imgs);
+        await setSt(po, 'received', 'Received' + (imgs.length ? ` with ${imgs.length} photo${imgs.length > 1 ? 's' : ''}` : ''), { nPh, recv: { by: me(), at: Date.now(), amount: Math.round(amount * 100) / 100, inv: $('#rcI').value.trim(), note: $('#rcN').value.trim() } });
         openPO(po.id);
       } catch (e) { toast(errText(e), 'bad'); }
     } }]);
-  $('#rcP').onchange = async () => { const f = $('#rcP').files[0]; if (!f) return; $('#rcPv').textContent = 'Shrinking photo…';
-    try { img = await shrinkPhoto(f, `${po.no} · ${po.vendor} · ${day(Date.now())}`); $('#rcPv').innerHTML = `<img src="${img}" alt="" style="max-width:100%;max-height:220px;border-radius:8px">`; } catch (e) { $('#rcPv').textContent = e.message; } };
+  wirePhotos(po, imgs);
+}
+function addPhotos(po) {
+  const imgs = [];
+  dlg(`Photos for ${po.no}`, photoPicker(), [{ label: 'Back', run: () => openPO(po.id) }, { label: 'Save photos', cls: 'primary', run: async () => {
+    if (!imgs.length) return toast('Take or pick a photo first', 'bad');
+    try { const nPh = await savePhotos(po, imgs); await setSt(po, po.status, `Added ${imgs.length} photo${imgs.length > 1 ? 's' : ''}`, { nPh }); openPO(po.id); } catch (e) { toast(errText(e), 'bad'); }
+  } }]);
+  wirePhotos(po, imgs);
 }
 function books(po) {
   dlg(`Entered in QuickBooks: ${po.no}`, `<label class="f" for="bkR">QuickBooks bill # or reference (optional)</label><input id="bkR">`,
