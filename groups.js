@@ -9,7 +9,7 @@ export const GROUPS = [
   { id: 'crew', name: 'Crew', office: false, limit: 0, poAll: false, poBooks: false, poReceive: false, manage: false, assets: false }
 ];
 // What each setting means (shown in the Groups card).
-export const GROUP_FLAGS = [['office', 'Office app'], ['poAll', 'Sees all POs'], ['poReceive', 'Receives orders'], ['poBooks', 'Marks POs entered in QuickBooks'], ['assets', 'Edits assets'], ['manage', 'Changes groups']];
+export const GROUP_FLAGS = [['office', 'Office app'], ['poAll', 'Sees all POs'], ['poReceive', 'Receives orders'], ['poBooks', 'Marks POs entered in QuickBooks'], ['assets', 'Assets & work orders'], ['manage', 'Changes groups']];
 export function groupsCfg(m) {
   return GROUPS.map(g => { const o = (m && m.groups && m.groups[g.id]) || {}; return { ...g, ...o, id: g.id }; });
 }

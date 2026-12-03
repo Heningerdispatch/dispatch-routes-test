@@ -7,6 +7,8 @@ import {
 import { initTime, timeTab } from './timeclock.js';
 import { startPO, poTab, poBadge, allPOs } from './purchasing.js';
 import { startAssets, assetsTab } from './assets.js';
+import { startWO, woTab, openWO, wosFor, newWOForm, reportForm, preuseForm, printSheet, allWOs } from './workorders.js';
+import { maintFor } from './checklists.js';
 import { GROUPS, GROUP_FLAGS, groupsCfg, groupId, groupOf, limitTxt } from './groups.js';
 
 const app = $('#app');
@@ -82,7 +84,9 @@ function start() {
   S.unsubs.push(backend.watchList('visits', [['startMs', '>=', m0.getTime()]], vs => { S.monthVis = vs; if (S.tab === 'dash' || S.tab === 'reports') draw(); }, fail));
   S.gcfg = groupsCfg(null); S.unsubs.push(backend.watch('meta/groups', d => { S.gcfg = groupsCfg(d); if (S.tab === 'people') draw(); }, () => {}));
   S.unsubs.push(startPO({ backend, app: 'office', me: () => S.me, people: () => S.people, sites: () => S.sites, pname, company: () => S.company || {}, draw, changed: draw }));
-  S.unsubs.push(startAssets({ backend, me: () => S.me, people: () => S.people, pname, draw, pos: allPOs, changed: () => { if (S.tab === 'assets') draw(); } }));
+  S.unsubs.push(startAssets({ backend, me: () => S.me, people: () => S.people, pname, draw, pos: allPOs, changed: () => { if (S.tab === 'assets' || S.tab === 'wo') draw(); },
+    wos: wosFor, openWO, newWO: newWOForm, report: reportForm, preuse: preuseForm, printBlank: a => printSheet(null, maintFor(a)) }));
+  S.unsubs.push(startWO({ backend, app: 'office', me: () => S.me, people: () => S.people, pname, draw, changed: draw }));
   initTime({ backend, unsubs: S.unsubs, me: () => S.me, people: () => S.people, pname, dialog, draw, tab: () => S.tab, company: () => S.company || {} });
   setInterval(() => { if (S.tab === 'dash' || S.tab === 'time') draw(); }, 60000);
 }
@@ -157,7 +161,7 @@ function routeTimes(root, baseId) {
 }
 function wireRouteTimes(root) { $$('[data-rcall-all]', root).forEach(b => b.onclick = () => { $$('select[data-rcall]', root).forEach(x => { x.value = ''; }); toast('Every route uses the main start time'); }); }
 /* ---------- Shell ---------- */
-const TABS = [['dash', 'Live dashboard'], ['events', 'Dispatch'], ['sites', 'Addresses'], ['reports', 'Reports'], ['po', 'Purchasing'], ['assets', 'Assets'], ['routes', 'Routes'], ['time', 'Time'], ['people', 'People & PINs'], ['flha', 'Safety'], ['data', 'Import & backup']];
+const TABS = [['dash', 'Live dashboard'], ['events', 'Dispatch'], ['sites', 'Addresses'], ['reports', 'Reports'], ['po', 'Purchasing'], ['assets', 'Assets'], ['wo', 'Work orders'], ['routes', 'Routes'], ['time', 'Time'], ['people', 'People & PINs'], ['flha', 'Safety'], ['data', 'Import & backup']];
 let drawQueued = false;
 function draw() { if (drawQueued) return; drawQueued = true; requestAnimationFrame(() => { drawQueued = false; drawNow(); }); }
 function drawNowForce() { const ae = document.activeElement; if (ae && ae.blur) ae.blur(); drawNow(); }
@@ -165,10 +169,10 @@ function drawNow() {
   if (!S.ident || S.busy) return;
   if (document.activeElement && /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName) && app.contains(document.activeElement) && S.tab !== 'dash') return; // don't wipe a form being typed in
   const y = window.scrollY, ae = document.activeElement, keepId = ae && ae.id && app.contains(ae) ? ae.id : null, caret = keepId && ae.selectionStart != null ? ae.selectionStart : null;
-  app.innerHTML = `<nav class="otabs noprint" role="tablist">${TABS.map(([k, l]) => `<button role="tab" type="button" data-tab="${k}" aria-selected="${S.tab === k}">${l}${k === 'po' && poBadge() ? ` <span class="tag amber">${poBadge()}</span>` : ''}</button>`).join('')}</nav><div id="pane"></div>`;
+  app.innerHTML = `<nav class="otabs noprint" role="tablist">${TABS.map(([k, l]) => `<button role="tab" type="button" data-tab="${k}" aria-selected="${S.tab === k}">${l}${k === 'po' && poBadge() ? ` <span class="tag amber">${poBadge()}</span>` : ''}${k === 'wo' && allWOs().filter(w => w.status === 'new').length ? ` <span class="tag amber">${allWOs().filter(w => w.status === 'new').length}</span>` : ''}</button>`).join('')}</nav><div id="pane"></div>`;
   $$('[data-tab]').forEach(b => b.onclick = () => { S.tab = b.dataset.tab; lsSet('dr-admin-tab', S.tab); tabHome(S.tab); window.scrollTo(0, 0); drawNow(); });
   const selTab = $('[data-tab][aria-selected="true"]'); if (selTab && selTab.scrollIntoView && innerWidth < 600) selTab.scrollIntoView({ block: 'nearest', inline: 'nearest' });   // keep the open tab in view on a phone
-  ({ dash, events, sites: sitesTab, reports, routes: routesTab, people, po: poTab, assets: assetsTab, time: timeTab, flha: flhaTab, data }[S.tab] || dash)($('#pane'));
+  ({ dash, events, sites: sitesTab, reports, routes: routesTab, people, po: poTab, assets: assetsTab, wo: woTab, time: timeTab, flha: flhaTab, data }[S.tab] || dash)($('#pane'));
   window.scrollTo(0, y);
   if (keepId) { const el = document.getElementById(keepId); if (el) { el.focus({ preventScroll: true }); if (caret != null && el.setSelectionRange) el.setSelectionRange(caret, caret); } }
 }

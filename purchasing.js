@@ -98,8 +98,9 @@ export function poTab(p) {
 }
 
 /* ---------- New / edit ---------- */
-function poForm(po) {
-  const isNew = !po; po = po || { lines: [{ desc: '', qty: 1, price: '' }], gst: true, cat: PO_CATS[0] };
+export const newPO = pre => poForm(null, pre);
+function poForm(po, pre) {
+  const isNew = !po; po = po || { lines: [{ desc: '', qty: 1, price: '' }], gst: true, cat: PO_CATS[0], ...(pre || {}) };
   const sites = Object.values(CX.sites() || {}).filter(s => s.active !== false).sort((a, b) => a.name.localeCompare(b.name));
   const lineRow = (l, i) => `<div class="poline" data-li="${i}"><input data-lf="desc" placeholder="Item / part # / description" value="${esc(l.desc || '')}"><input data-lf="qty" type="number" inputmode="decimal" step="any" min="0" value="${esc(l.qty ?? 1)}" aria-label="Quantity"><input data-lf="price" type="number" inputmode="decimal" step="0.01" min="0" placeholder="$ each" value="${esc(l.price ?? '')}" aria-label="Price each"><button class="btn sm" data-ldel="${i}" type="button" aria-label="Remove line">✕</button></div>`;
   const d = dlg(isNew ? 'New purchase order' : `Change ${po.no}`, `<datalist id="poVend">${X.vendors.map(v => `<option value="${esc(v.name)}">`).join('')}</datalist>
@@ -130,7 +131,7 @@ function poForm(po) {
     const lines = read(), vendor = $('#pfV').value.trim();
     if (!vendor) return toast('Enter the vendor', 'bad');
     if (!lines.length || lines.some(l => !l.desc)) return toast('Each item needs a description', 'bad');
-    const asset = assetByUnit($('#pfU').value), data = { vendor, cat: $('#pfC').value, unit: asset ? asset.unit : $('#pfU').value.trim(), assetId: asset ? asset.id : null, job: $('#pfJ').value.trim(), lines, gst: $('#pfG').checked, notes: $('#pfN').value.trim(), urgent: $('#pfX').checked };
+    const asset = assetByUnit($('#pfU').value), data = { vendor, cat: $('#pfC').value, unit: asset ? asset.unit : $('#pfU').value.trim(), assetId: asset ? asset.id : null, woId: po.woId || null, woNo: po.woNo || null, job: $('#pfJ').value.trim(), lines, gst: $('#pfG').checked, notes: $('#pfN').value.trim(), urgent: $('#pfX').checked };
     const t = poTotals(data); data.total = Math.round(t.total * 100) / 100;
     try {
       if (!X.vendors.some(v => v.name.toLowerCase() === vendor.toLowerCase())) CX.backend.set('vendors/' + CX.backend.newId(), { name: vendor, by: me(), at: Date.now() }).catch(() => {});
@@ -166,7 +167,7 @@ export function openPO(id) {
       ${(po.lines || []).map(l => `<tr><td>${esc(l.desc)}</td><td style="text-align:right">${esc(l.qty)}</td><td style="text-align:right">${money(l.price)}</td><td style="text-align:right">${money(l.qty * l.price)}</td></tr>`).join('')}
       <tr><td colspan="3" style="text-align:right">Subtotal</td><td style="text-align:right">${money(t.sub)}</td></tr><tr><td colspan="3" style="text-align:right">GST</td><td style="text-align:right">${money(t.tax)}</td></tr>
       <tr><td colspan="3" style="text-align:right"><b>Total</b></td><td style="text-align:right"><b>${money(t.total)}</b></td></tr></tbody></table>
-    ${po.notes ? `<p><b>Notes:</b> ${esc(po.notes)}</p>` : ''}
+    ${po.notes ? `<p><b>Notes:</b> ${esc(po.notes)}</p>` : ''}${po.woNo ? `<p class="small">For work order <b>${esc(po.woNo)}</b></p>` : ''}
     ${po.recv ? `<div class="card" style="padding:10px"><b>Received</b> ${esc(day(po.recv.at))} by ${esc(pn(po.recv.by))} · final amount <b>${money(po.recv.amount)}</b>${po.recv.inv ? ' · invoice ' + esc(po.recv.inv) : ''}${po.recv.note ? '<div class="small">' + esc(po.recv.note) + '</div>' : ''}
       ${Math.abs(po.recv.amount - t.total) > 0.01 ? `<div class="small" style="color:#b8323a">${money(po.recv.amount - t.total)} different from the PO</div>` : ''}<div id="poPh" class="small muted">${po.photo ? 'Loading receipt…' : 'No receipt photo'}</div></div>` : ''}
     ${po.books ? `<p class="small">Entered in QuickBooks by ${esc(pn(po.books.by))} ${esc(day(po.books.at))}${po.books.ref ? ' · bill ' + esc(po.books.ref) : ''}</p>` : ''}

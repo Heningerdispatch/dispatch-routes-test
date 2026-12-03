@@ -7,6 +7,7 @@ import {
 import { startClock, stopClock } from './timeclock.js';
 import { startPO, crewPOs, poBadge } from './purchasing.js';
 import { startAssets } from './assets.js';
+import { startWO, equipMenu, openWO, wosFor, newWOForm, reportForm, preuseForm, printSheet } from './workorders.js';
 
 const app = $('#app');
 const S = { user: null, ident: null, event: null, active: [], routes: [], people: [], sites: {}, visits: [], visitsMeta: {}, route: null, crew: null, unsubs: [] };
@@ -23,7 +24,7 @@ function clearWatches() { S.unsubs.forEach(u => { try { u(); } catch (e) {} }); 
 
 backend.onAuth(async user => {
   clearWatches(); S.user = user; S.ident = null;
-  $('#menuBtn').hidden = $('#poBtn').hidden = !user; $('#net').hidden = !user;
+  $('#menuBtn').hidden = $('#poBtn').hidden = $('#eqBtn').hidden = !user; $('#net').hidden = !user;
   if (!user) return showLogin();
   try { S.ident = await backend.get('uids/' + user.uid); } catch (e) { S.ident = null; }
   if (!S.ident || S.ident.active === false) {
@@ -100,7 +101,8 @@ function startWatches() {
   S.unsubs.push(backend.watchList('sites', [], ss => { S.sites = Object.fromEntries(ss.map(s => [s.id, s])); got.sites = true; if (ready()) render(); }, fail));
   S.flha = flhaCfg(null);
   S.unsubs.push(backend.watch('meta/flha', d => { S.flha = flhaCfg(d); }, () => {}));
-  S.unsubs.push(startAssets({ backend, me: myId, people: () => S.people, pname: personName }));
+  S.unsubs.push(startAssets({ backend, me: myId, people: () => S.people, pname: personName, wos: wosFor, openWO, newWO: newWOForm, report: reportForm, preuse: preuseForm, printBlank: () => {} }));
+  S.unsubs.push(startWO({ backend, app: 'crew', me: myId, people: () => S.people, pname: personName }));
   S.unsubs.push(startPO({ backend, app: 'crew', me: myId, people: () => S.people, sites: () => S.sites, pname: personName,
     changed: () => { const n = poBadge(); $('#poBtn').textContent = n ? `🧾 POs (${n})` : '🧾 POs'; } }));
   // Time clock: dispatched snow routes give a start time (the route's crew start time, or any time once the event is running with none set).
@@ -776,6 +778,7 @@ $('#menuBtn').onclick = () => {
 };
 $('#menuClose').onclick = () => $('#menu').close();
 $('#poBtn').onclick = () => crewPOs();
+$('#eqBtn').onclick = () => equipMenu();
 // Same as the menu items, as buttons on the route screen so crews can find them.
 document.addEventListener('click', e => {
   const t = e.target.closest && e.target.closest('#swRoute, #swCrew'); if (!t) return;

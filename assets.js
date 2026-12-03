@@ -163,11 +163,16 @@ export function openAsset(id) {
       <label class="f" for="aqN">Note (what’s wrong, what was done)</label><input id="aqN"><button class="btn sm primary" id="aqGo" type="button" style="margin-top:6px">Save update</button></div>` : ''}
     <table class="t" style="margin-top:8px"><tbody>${FIELDS.filter(([k]) => val(k) !== '').map(([k, l]) => `<tr><td class="muted small">${esc(l)}</td><td>${esc(val(k))}</td></tr>`).join('')}</tbody></table>
     ${a.notes ? `<p><b>Notes:</b> ${esc(a.notes)}</p>` : ''}
+    ${CX.wos ? (() => { const ws = CX.wos(a.id); return `<h3>Work orders (${ws.length})</h3>${ws.length ? `<table class="t">${ws.slice(0, 20).map(w => `<tr><td><button class="link" data-awo="${w.id}" type="button">${esc(w.no)}</button></td><td>${esc(day(w.at))}</td><td>${esc(w.title || '')}</td><td>${esc(w.status)}</td></tr>`).join('')}</table>` : '<p class="small muted">None yet.</p>'}
+      <div class="row" style="gap:6px;flex-wrap:wrap;margin:6px 0"><button class="btn sm" data-anew="report" type="button">Report a problem</button>${ed ? '<button class="btn sm" data-anew="wo" type="button">+ Work order</button><button class="btn sm" data-anew="sched" type="button">+ Scheduled service</button>' : ''}<button class="btn sm" data-anew="pre" type="button">Pre-use inspection</button><button class="btn sm" data-anew="print" type="button">Print blank checklist</button></div>`; })() : ''}
     <h3>Purchase orders (${pos.length})</h3>${pos.length ? `<table class="t">${pos.slice(0, 20).map(p => `<tr><td>${esc(p.no)}</td><td>${esc(day(p.at))}</td><td>${esc(p.vendor)}</td><td style="text-align:right">$${(+(p.recv ? p.recv.amount : p.total) || 0).toFixed(2)}</td></tr>`).join('')}</table>
       <p class="small muted">Spent on approved and received POs: <b>$${pos.filter(p => ['approved', 'received', 'closed'].includes(p.status)).reduce((s, p) => s + (+(p.recv ? p.recv.amount : p.total) || 0), 0).toFixed(2)}</b></p>` : '<p class="small muted">None yet. Pick this unit on a PO and it shows here.</p>'}
     <details><summary class="small">History</summary>${(a.log || []).slice().reverse().map(l => `<div class="small">${esc(day(l.at))} · ${esc(CX.pname(l.by))}: ${esc(l.what)}</div>`).join('') || '<div class="small muted">None.</div>'}</details>`,
     [...(ed ? [{ label: 'Edit details', run: () => editAsset(a) }] : []), { label: 'Close' }]);
   A.view = () => openAsset(id);
+  $$('[data-awo]', d).forEach(b => b.onclick = () => CX.openWO(b.dataset.awo));
+  $$('[data-anew]', d).forEach(b => b.onclick = () => { const k = b.dataset.anew; d.close();
+    if (k === 'report') CX.report(a.unit); else if (k === 'pre') CX.preuse(a.unit); else if (k === 'print') CX.printBlank(a); else CX.newWO({ unit: a.unit, kind: k === 'sched' ? 'scheduled' : 'repair', title: k === 'sched' ? 'Scheduled service' : '' }); });
   const go = $('#aqGo', d); if (go) go.onclick = async () => {
     const st = $('#aqS').value, hv = $('#aqH').value, note = $('#aqN').value.trim(), key = a.cat === 'Trucks' ? 'odo' : 'hours', ch = {}, what = [];
     if (st !== (a.status || '')) { ch.status = st; what.push(`Status: ${st || '–'}`); }
