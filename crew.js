@@ -176,7 +176,7 @@ function flhaRowsFor(tasks) {
   return rows;
 }
 function flhaStart(tasks) {
-  const cfg = S.flha, g = cfg.general || {}, last = (lsGet(FLHA_LAST, {}) || {})[tasks.join(' + ')] || (lsGet(FLHA_LAST, {}) || {})[tasks[0]] || {};
+  const cfg = S.flha, g = cfg.general || {}, all = lsGet(FLHA_LAST, {}) || {}, last = (tasks.length && (all[tasks.join(' + ')] || all[tasks[0]])) || Object.values(all)[0] || {};
   const rows = flhaRowsFor(tasks);
   while (rows.length < FLHA_MIN) rows.push({ h: '', c: '', s: '', l: '' });
   return { tasks, alone: last.alone || g.alone || '', ppeOk: false, muster: last.muster ?? g.muster ?? '', erp: last.erp || g.erp || '', rows, signed: [], sigFrom: null };
@@ -212,7 +212,7 @@ function signPad(name) {
 }
 function flhaForm(v) {
   const cfg = S.flha, r = S.routes.find(x => x.id === v.routeId), site = S.sites[v.siteId] || {};
-  let F = v.flha ? JSON.parse(JSON.stringify(v.flha)) : flhaStart([flhaTask(cfg, r)].filter(Boolean));
+  let F = v.flha ? JSON.parse(JSON.stringify(v.flha)) : flhaStart([]);   // crews must tick their task(s) themselves
   F.tasks = flhaTasks(F); delete F.same; delete F.sameAs; if (F.ppeOk == null) F.ppeOk = !!v.flha;
   while (F.rows.length < FLHA_MIN) F.rows.push({ h: '', c: '', s: '', l: '' });
   const sigImgs = {}; let edited = !!v.flha;
@@ -226,16 +226,16 @@ function flhaForm(v) {
       : `<select data-ri="${i}" data-rk="${k}">${opts(list, row[k])}</select>`}`; };
   const isSigned = id => !!sigImgs[id] || (F.signed || []).includes(id);
   const ready = () => flhaOk({ ...F, task: F.tasks.join(' + ') }) && flhaCrew().every(isSigned);
-  const why = () => !F.tasks.length ? 'Pick the task' : !F.ppeOk ? 'Confirm PPE' : !flhaOk({ ...F, task: F.tasks.join(' + ') }) ? 'Fill in everything above' : !flhaCrew().every(isSigned) ? 'Everyone signs' : '';
+  const why = () => !F.tasks.length ? 'Tap your task(s)' : !F.ppeOk ? 'Confirm PPE' : !flhaOk({ ...F, task: F.tasks.join(' + ') }) ? 'Fill in everything above' : !flhaCrew().every(isSigned) ? 'Everyone signs' : '';
   const body = () => {
     const okN = F.rows.filter(flhaRowOk).length, allTasks = [...new Set([...(cfg.tasks || []), ...F.tasks])];
     return `<div class="small muted" style="margin:6px 0 10px"><b>${esc(site.name || '')}</b>${site.jobCode ? ' · Job ' + esc(site.jobCode) : ''} · ${esc(r ? r.label : '')} · ${esc(new Date().toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))}</div>
-      <label class="f">What are you doing here? <span class="muted small">(tap all that apply)</span></label>
+      <label class="f">What are you doing here? <span class="muted small">(required: tap all that apply)</span></label>
       <div class="chips">${allTasks.map(t => `<button type="button" class="chip ${F.tasks.includes(t) ? 'on' : ''}" data-task="${esc(t)}">${F.tasks.includes(t) ? '✓ ' : ''}${esc(t)}</button>`).join('')}</div>
       <h3 style="margin:14px 0 4px">General</h3>
       <label class="f">Is anyone working alone?</label>${seg('alone', ['No', 'Yes'])}
       <label class="f">PPE</label><div class="small" style="margin-bottom:6px">${(cfg.ppe || []).map(esc).join(' · ')}</div>
-      <button type="button" class="btn full ${F.ppeOk ? 'go' : ''}" id="fPpe">${F.ppeOk ? '✓ All PPE confirmed' : 'Tap to confirm everyone has all PPE'}</button>
+      <button type="button" class="btn full ${F.ppeOk ? 'go' : ''}" id="fPpe">${F.ppeOk ? '✓ PPE confirmed' : 'Tap to confirm PPE'}</button>
       <label class="f">Muster point</label><input id="fMuster" value="${esc(F.muster || '')}" placeholder="e.g. Truck, front entrance">
       <label class="f">Emergency response plan discussed?</label>${seg('erp', ['Yes', 'No'])}
       <h3 style="margin:14px 0 4px">Hazards <span class="small muted">(at least ${FLHA_MIN})</span></h3>
