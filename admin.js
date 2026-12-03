@@ -167,7 +167,7 @@ function drawNow() {
 
 /* ---------- FLHA tab: the lists crews pick from, and the usual hazards for each task ---------- */
 const FL_LISTS = [['tasks', 'Tasks', 'Which task each kind of route starts with is set further down.'], ['hazards', 'Hazards', ''], ['controls', 'Controls', ''],
-  ['sev', 'Severity', 'Start each with its number, e.g. “1 Minor”.'], ['like', 'Likelihood', 'Start each with its letter, e.g. “B Possible”. Rating shows as 1B Possible.'], ['ppe', 'PPE options', '']];
+  ['sev', 'Severity', 'Start each with its number, e.g. “1 Minor”.'], ['like', 'Likelihood', 'Start each with its letter, e.g. “B Possible”. Rating shows as 1B Possible.'], ['ppe', 'PPE', 'Crews see this list and confirm all of it with one tap.']];
 function flhaTab(p) {
   const c = S.flha;
   const plans = [['sidewalk', 'Sidewalk routes'], ['plow', 'Plow routes'], ['drivelanes', 'Drive lane routes'], ['sanding', 'Sanding routes'], ['day', 'Day crew routes'], ['checks', 'Site checks']];
@@ -175,7 +175,7 @@ function flhaTab(p) {
   const tsel = (id, val) => `<select id="${id}">${c.tasks.map(t => `<option ${t === val ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>`;
   const g = c.general || {};
   p.innerHTML = `<div class="card"><h2>FLHA (field level hazard assessment)</h2>
-      <p class="small muted">Crews fill one out at every site before they can complete it: the task, 4 general questions and at least ${FLHA_MIN} hazards with a control and a rating.
+      <p class="small muted">Crews fill one out at every site before they can complete it: what they’re doing there, the general questions (one tap confirms all PPE), at least ${FLHA_MIN} hazards with a control and a rating, and everyone on the crew signs with a finger.
       It starts with the usual hazards for the task (below), or the last ones that phone used for that task. From the second site on, they can tap “No change: same FLHA”.
       Crews can also type their own hazard or control. Each visit’s FLHA prints on its field ticket.</p></div>
     <div class="card"><h2>Lists</h2><p class="small muted">One item per line. Changes reach crews’ phones right away.</p>
@@ -185,7 +185,6 @@ function flhaTab(p) {
       <div><label class="f">Working alone</label><select id="flAlone">${['No', 'Yes'].map(x => `<option ${g.alone === x ? 'selected' : ''}>${x}</option>`).join('')}</select></div>
       <div><label class="f">Muster point</label><input id="flMuster" value="${esc(g.muster || '')}"></div>
       <div><label class="f">Emergency response plan discussed</label><select id="flErp">${['Yes', 'No'].map(x => `<option ${g.erp === x ? 'selected' : ''}>${x}</option>`).join('')}</select></div>
-      <div><label class="f">PPE ticked</label><div class="row" style="gap:4px 12px">${c.ppe.map(x => `<label class="small" style="display:inline-flex;gap:4px;align-items:center"><input type="checkbox" data-flppe="${esc(x)}" style="width:auto" ${(g.ppe || []).includes(x) ? 'checked' : ''}>${esc(x)}</label>`).join('')}</div></div>
     </div><p class="row"><button class="btn primary" id="flSaveGen" type="button">Save</button></p></div>
     <div class="card"><h2>Which task each route starts with</h2><div class="two">
       ${plans.map(([k, l]) => `<div><label class="f">${l}</label>${tsel('flp_' + k, c.taskByPlan[k])}</div>`).join('')}
@@ -213,7 +212,7 @@ function flhaTab(p) {
   $('#flSaveRows').onclick = () => { const ok = rows.filter(flhaRowOk); if (ok.length < FLHA_MIN) return toast(`Fill in at least ${FLHA_MIN} full hazards`, 'bad'); save({ defaults: { ...(c.defaults || {}), [S.flT]: ok } }); };
   $('#flSaveLists').onclick = () => { const d = {}; for (const [k, l] of FL_LISTS) { d[k] = $('#fl_' + k).value.split('\n').map(x => x.trim()).filter(Boolean); if (!d[k].length) return toast(l + ' can’t be empty', 'bad'); } save(d); };
   $('#flReset').onclick = () => { if (confirm('Put back the standard lists, general answers and usual hazards? Your changes here will be replaced.')) save(JSON.parse(JSON.stringify(FLHA_DEFAULT))); };
-  $('#flSaveGen').onclick = () => save({ general: { alone: $('#flAlone').value, erp: $('#flErp').value, muster: $('#flMuster').value.trim(), ppe: $$('[data-flppe]').filter(x => x.checked).map(x => x.dataset.flppe) } });
+  $('#flSaveGen').onclick = () => save({ general: { alone: $('#flAlone').value, erp: $('#flErp').value, muster: $('#flMuster').value.trim() } });
   $('#flSaveMap').onclick = () => save({ taskByPlan: Object.fromEntries(plans.map(([k]) => [k, $('#flp_' + k).value])), taskBySvc: Object.fromEntries(svcs.map(([k]) => [k, $('#fls_' + k).value])) });
 }
 // FLHA as text for reports, and as a block for field tickets.
@@ -221,8 +220,9 @@ const flhaText = f => !f ? '' : `${f.task}: ` + (f.rows || []).filter(flhaRowOk)
 function flhaTicketHTML(v) {
   const f = v.flha; if (!f || !flhaOk(f)) return '';
   return `<div class="fl"><b>FLHA</b> · ${esc(f.task)} · ${esc(t12(f.at || v.startMs))}${f.same ? ' · no change from the previous site' : ''}
-    <div class="m">Working alone: ${esc(f.alone)} · PPE: ${esc((f.ppe || []).join(', ') || 'none listed')} · Muster point: ${esc(f.muster || '')} · Emergency plan discussed: ${esc(f.erp)}</div>
-    <table class="flt"><thead><tr><th>Hazard</th><th>Control</th><th>Rating</th></tr></thead><tbody>${(f.rows || []).filter(flhaRowOk).map(r => `<tr><td>${esc(r.h)}</td><td>${esc(r.c)}</td><td>${esc(flhaRating(r))}</td></tr>`).join('')}</tbody></table></div>`;
+    <div class="m">Working alone: ${esc(f.alone)} · PPE: ${f.ppeOk ? 'all confirmed' : esc((f.ppe || []).join(', ') || 'not confirmed')} · Muster point: ${esc(f.muster || '')} · Emergency plan discussed: ${esc(f.erp)}</div>
+    <table class="flt"><thead><tr><th>Hazard</th><th>Control</th><th>Rating</th></tr></thead><tbody>${(f.rows || []).filter(flhaRowOk).map(r => `<tr><td>${esc(r.h)}</td><td>${esc(r.c)}</td><td>${esc(flhaRating(r))}</td></tr>`).join('')}</tbody></table>
+    ${(f.signed || []).length ? `<div class="sgs" data-sigfrom="${esc(f.sigFrom || '')}" data-signed="${esc((f.signed || []).join(','))}"><span class="m">Signed by: ${(f.signed || []).map(id => esc(pname(id))).join(', ')}</span></div>` : ''}</div>`;
 }
 /* ---------- Dialog ---------- */
 function dialog(title, body, buttons) {
@@ -1494,7 +1494,7 @@ async function openTickets(src, title) {
       .svc th { text-align: left; font-size: 10px; text-transform: uppercase; letter-spacing: .04em; color: #4a5866; border-bottom: 1.5px solid #2f5a1f; padding: 4px 6px 4px 0 }
       .svc td { vertical-align: top; padding: 6px 6px 6px 0; border-bottom: 1px solid #dde3e8 } .svc tr { break-inside: avoid; page-break-inside: avoid }
       .m { color: #5b6773; font-size: 10px; margin-top: 2px }
-      .fl { margin: 4px 0 8px; break-inside: avoid } .flt th { text-align: left; font-size: 9.5px; text-transform: uppercase; color: #4a5866; border-bottom: 1px solid #2f5a1f; padding: 3px 6px 3px 0 } .flt td { padding: 3px 6px 3px 0; border-bottom: 1px solid #e5e9ed; font-size: 10.5px }
+      .fl { margin: 4px 0 8px; break-inside: avoid } .sgg { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-top: 4px } .sgg figure { margin: 0 } .sgg img { height: .42in; max-width: 1.8in; object-fit: contain; display: block; border-bottom: 1px solid #8a96a3 } .sgg figcaption { font-size: 9.5px; color: #4a5866 } .flt th { text-align: left; font-size: 9.5px; text-transform: uppercase; color: #4a5866; border-bottom: 1px solid #2f5a1f; padding: 3px 6px 3px 0 } .flt td { padding: 3px 6px 3px 0; border-bottom: 1px solid #e5e9ed; font-size: 10.5px }
       .phg { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px } .phg figure { margin: 0; break-inside: avoid } .phg img { width: 100%; height: 2.6in; object-fit: contain; background: #f2f4f6; border: 1px solid #c9d1d9; display: block }
       .phg figcaption { font-size: 10px; color: #4a5866; margin-top: 2px } body.two .phg { grid-template-columns: repeat(4, 1fr) } body.two .phg img { height: 1.1in } #phNote { font-size: 13px; opacity: .85 }
       footer { margin-top: 12px; border-top: 1px solid #c9d1d9; padding-top: 6px }
@@ -1519,6 +1519,15 @@ async function openTickets(src, title) {
           items.push(`<figure><img src="${ph.img}" alt="${t}"><figcaption>${t}${vids.length > 1 && byId[vid] ? ' · ' + esc(t12(byId[vid].startMs)) : ''}</figcaption></figure>`); }
         if (items.length) el.innerHTML = `<h2>Photos</h2><div class="phg">${items.join('')}</div>`;
       });
+      // FLHA signatures
+      const sigCache = {};
+      for (const el of doc.querySelectorAll('.sgs[data-sigfrom]')) {
+        const from = el.dataset.sigfrom; if (!from) continue;
+        if (!(from in sigCache)) { sigCache[from] = []; let id = from;
+          for (let hop = 0; id && hop < 20; hop++) { const sd = await backend.get('sigs/' + id).catch(() => null); if (!sd) break; for (const x of sd.list || []) if (!sigCache[from].some(y => y.id === x.id)) sigCache[from].push(x); id = sd.keep; } }
+        const want = el.dataset.signed.split(','), got = sigCache[from].filter(x => want.includes(x.id));
+        if (got.length) el.innerHTML = `<div class="sgg">${got.map(x => `<figure><img src="${x.img}" alt=""><figcaption>${esc(x.name || pname(x.id))} · ${esc(t12(x.at))}</figcaption></figure>`).join('')}</div>`;
+      }
       if (note) note.textContent = n ? `✓ ${n} photo${n > 1 ? 's' : ''} loaded` : 'No photos on these visits';
     } catch (e) { if (note) note.textContent = 'Photos couldn’t load: ' + errText(e); }
   } catch (e) { w.document.body.innerHTML = '<p style="padding:20px">Couldn’t make the tickets: ' + esc(errText(e)) + '</p>'; }
