@@ -4,6 +4,7 @@ import {
   $, $$, esc, t12, dur, hrs, addrList, mapLink, legs, getGeo, twoTap, toast, errText, lsGet, lsSet,
   crewEmail, pinPassword, visitIndex, registerSW, PLANS, YARD, baseOf, driveLink, PHOTO_SLOTS, shrinkPhoto, flhaCfg, flhaOk, flhaRowOk, flhaTask, flhaTasks, flhaRating, FLHA_MIN, dayTime, drawRouteMap, getWeather, wxText, evStops, machineOf, mapViewer, loadSiteMaps, siteInEffect
 } from './common.js';
+import { startClock, stopClock } from './timeclock.js';
 
 const app = $('#app');
 const S = { user: null, ident: null, event: null, active: [], routes: [], people: [], sites: {}, visits: [], visitsMeta: {}, route: null, crew: null, unsubs: [] };
@@ -16,7 +17,7 @@ registerSW();
 window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; });
 window.addEventListener('online', netBadge); window.addEventListener('offline', netBadge);
 
-function clearWatches() { S.unsubs.forEach(u => { try { u(); } catch (e) {} }); S.unsubs = []; }
+function clearWatches() { S.unsubs.forEach(u => { try { u(); } catch (e) {} }); S.unsubs = []; stopClock(); }
 
 backend.onAuth(async user => {
   clearWatches(); S.user = user; S.ident = null;
@@ -97,6 +98,9 @@ function startWatches() {
   S.unsubs.push(backend.watchList('sites', [], ss => { S.sites = Object.fromEntries(ss.map(s => [s.id, s])); got.sites = true; if (ready()) render(); }, fail));
   S.flha = flhaCfg(null);
   S.unsubs.push(backend.watch('meta/flha', d => { S.flha = flhaCfg(d); }, () => {}));
+  // Time clock: dispatched snow routes give a start time (the route's crew start time, or any time once the event is running with none set).
+  startClock({ backend, me: myId, person: () => S.people.find(p => p.id === myId()), sites: () => S.sites,
+    starts: () => S.active.flatMap(ev => evRoutes(ev).filter(r => crewOf(ev, r).includes(myId())).map(r => { const c = callOf(ev, r.id); return c ? { ms: c, label: r.label } : { any: true, label: (ev.name || 'Snow event') + ' · ' + r.label }; })) });
 }
 let visitUnsub = null, visitFor = null;
 function watchVisits() {

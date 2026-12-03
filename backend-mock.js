@@ -15,7 +15,9 @@ const nowSrv = () => ({ seconds: Math.floor(Date.now() / 1000) });
 const fix = d => { const o = {}; for (const [k, v] of Object.entries(d)) o[k] = v && v.__srv ? nowSrv() : v; return o; };
 const collOf = p => p.split('/').slice(0, -1).join('/');
 const idOf = p => p.split('/').pop();
-const match = (d, wheres) => (wheres || []).every(([f, op, v]) => op === '==' ? d[f] === v : op === 'in' ? v.includes(d[f]) : op === 'array-contains' ? (d[f] || []).includes(v) : true);
+const OPS = { '==': (a, b) => a === b, '!=': (a, b) => a !== b, 'in': (a, b) => b.includes(a), 'array-contains': (a, b) => (a || []).includes(b),
+  '>=': (a, b) => a != null && a >= b, '>': (a, b) => a != null && a > b, '<=': (a, b) => a != null && a <= b, '<': (a, b) => a != null && a < b };
+const match = (d, wheres) => (wheres || []).every(([f, op, v]) => OPS[op] ? OPS[op](d[f], v) : true);
 const rows = (coll, wheres) => Object.entries(S.docs).filter(([p, d]) => collOf(p) === coll && match(d, wheres)).map(([p, d]) => ({ id: idOf(p), ...JSON.parse(JSON.stringify(d)) }));
 function fire() {
   save();

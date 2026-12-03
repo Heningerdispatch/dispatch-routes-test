@@ -240,3 +240,20 @@ ol.stops li.drivenext { list-style: none; margin: -4px 0 12px; padding: 0; borde
 #sigDlg canvas { width: 100%; height: 200px; border: 2px dashed #9aa7b4; border-radius: 10px; background: #fff; touch-action: none; display: block }
 /* Logo in the top bar (on a white chip so it shows on the dark bar) */
 header.top .hdlogo { height: 30px; width: auto; background: #fff; border-radius: 6px; padding: 2px 4px; flex: none; margin-right: 8px }
+
+/* Time clock */
+#clock:empty { display: none }
+.tc { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 8px 12px; border-bottom: 1px solid var(--line); background: var(--panel) }
+.tc.on { background: color-mix(in srgb, #1e7b45 14%, var(--panel)); border-bottom-color: #1e7b45 }
+.tc.off { background: color-mix(in srgb, #c96a12 12%, var(--panel)); border-bottom-color: #c96a12 }
+.tc .tcl { flex: 1 1 180px; min-width: 0 }
+.tc .row { gap: 6px; flex-wrap: nowrap }
+.tag.amber { background: #c96a12 } .tag.green { background: #1e7b45 } .tag.blue { background: #1d5fa8 } .tag.red { background: #b8323a } .tag.grey { background: #6b7785 }
+.chk { display: inline-flex; align-items: center; gap: 5px; margin: 4px 12px 4px 0; font-weight: 400 }
+.chk input { width: auto; margin: 0 }
+.strike { text-decoration: line-through; opacity: .6 }
+dialog.wide { width: min(860px, 96vw) }
+.tclist { margin: 0; padding-left: 18px } .tclist li { margin: 6px 0 10px }
+.tct td, .tct th { white-space: nowrap }
+tr.wk td { background: color-mix(in srgb, var(--line) 45%, transparent); font-weight: 700; font-size: .85rem }
+tr.hol td:first-child { color: #b8323a }
