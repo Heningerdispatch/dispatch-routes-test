@@ -25,6 +25,11 @@ function fire() {
 const authErr = code => Object.assign(new Error(code), { code });
 const perm = () => { if (window.__MOCK_DENY) throw Object.assign(new Error('permission-denied'), { code: 'permission-denied' }); };
 
+// Like the real database: an empty (undefined) field is refused, so the test copy catches the same mistakes.
+function noUndef(x, at = '') {
+  if (x === undefined) throw new Error('Unsupported field value: undefined (' + (at || 'document') + ')');
+  if (x && typeof x === 'object') for (const k of Object.keys(x)) noUndef(x[k], at ? at + '.' + k : k);
+}
 export const backend = {
   kind: 'mock',
   onAuth(cb) { authCbs.add(cb); setTimeout(() => cb(S.session), 0); return () => authCbs.delete(cb); },
@@ -47,11 +52,12 @@ export const backend = {
   async list(coll, wheres) { return rows(coll, wheres); },
   watch(path, cb) { const w = { path, cb }; docWatch.add(w); setTimeout(() => { const d = S.docs[path]; cb(d ? { id: idOf(path), ...JSON.parse(JSON.stringify(d)) } : null, { pending: false, fromCache: false }); }, 0); return () => docWatch.delete(w); },
   watchList(coll, wheres, cb) { const w = { coll, wheres, cb }; listWatch.add(w); setTimeout(() => cb(rows(coll, wheres), { pending: false, fromCache: false }), 0); return () => listWatch.delete(w); },
-  async set(path, data, opts) { perm(); S.docs[path] = opts && opts.merge ? { ...(S.docs[path] || {}), ...fix(data) } : fix(data); fire(); },
-  async update(path, data) { perm(); if (!S.docs[path]) throw Object.assign(new Error('not-found'), { code: 'not-found' }); S.docs[path] = { ...S.docs[path], ...fix(data) }; fire(); },
+  async set(path, data, opts) { perm(); noUndef(data); S.docs[path] = opts && opts.merge ? { ...(S.docs[path] || {}), ...fix(data) } : fix(data); fire(); },
+  async update(path, data) { perm(); noUndef(data); if (!S.docs[path]) throw Object.assign(new Error('not-found'), { code: 'not-found' }); S.docs[path] = { ...S.docs[path], ...fix(data) }; fire(); },
   async del(path) { perm(); delete S.docs[path]; fire(); },
   async batch(ops) {
     perm();
+    for (const o of ops) if (o.op !== 'delete') noUndef(o.data);
     for (const o of ops) {
       if (o.op === 'delete') delete S.docs[o.path];
       else if (o.op === 'update') S.docs[o.path] = { ...(S.docs[o.path] || {}), ...fix(o.data) };
