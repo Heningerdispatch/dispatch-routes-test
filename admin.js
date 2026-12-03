@@ -215,13 +215,35 @@ function flhaTab(p) {
   $('#flSaveGen').onclick = () => save({ general: { alone: $('#flAlone').value, erp: $('#flErp').value, muster: $('#flMuster').value.trim() } });
   $('#flSaveMap').onclick = () => save({ taskByPlan: Object.fromEntries(plans.map(([k]) => [k, $('#flp_' + k).value])), taskBySvc: Object.fromEntries(svcs.map(([k]) => [k, $('#fls_' + k).value])) });
 }
+// One FLHA on its own page (safety copy), printed from the field ticket window.
+function flhaPageHTML(v, tno) {
+  const f = v.flha, site = S.sites[v.siteId] || { name: v.siteId }, r = routeById(v.routeId), cfg = S.flha;
+  const sigs = (f.signed || []).length ? `<div class="sgs" data-sigfrom="${esc(f.sigFrom || '')}" data-signed="${esc((f.signed || []).join(','))}"><span class="m">Signed by: ${(f.signed || []).map(id => esc(pname(id))).join(', ')}</span></div>` : '<p class="m">No signatures recorded.</p>';
+  return `<section class="tk flpage">
+    ${coHeaderHTML()}
+    <div class="ttl"><h1>Field level hazard assessment</h1><div><b>${esc(tno.replace(/^FT-/, 'FLHA-'))}</b><br>${esc(new Date(v.startMs).toLocaleDateString(undefined, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' }))}</div></div>
+    <table class="site"><tr><th>Site</th><td><b>${esc(site.name)}</b></td><th>Job code</th><td>${esc(site.jobCode || '')}</td></tr>
+      <tr><th>Address</th><td>${addrList(site.addresses).map(esc).join('<br>')}</td><th>Route</th><td>${esc(r ? r.label : '')}</td></tr>
+      <tr><th>Completed</th><td>${esc(t12(f.at || v.startMs))} <span class="m">(site started ${esc(t12(v.startMs))})</span></td><th>Weather</th><td>${v.weather ? esc(wxText(v.weather)) : ''}</td></tr></table>
+    <div class="tasks"><span class="lb">Tasks</span>${(f.tasks && f.tasks.length ? f.tasks : [f.task]).map(t => `<span class="pill">${esc(t)}</span>`).join('')}</div>
+    <h2>General</h2>
+    <div class="gen"><div><span>Working alone?</span><b>${esc(f.alone)}</b></div><div><span>PPE</span><b>${f.ppeOk !== false ? '✓ Confirmed' : 'Not confirmed'}</b></div><div><span>Muster point</span><b>${esc(f.muster || '')}</b></div><div><span>Emergency plan discussed?</span><b>${esc(f.erp)}</b></div></div>
+    <p class="m">PPE: ${esc((cfg.ppe || []).join(' · '))}</p>
+    <h2>Hazards and controls</h2>
+    <table class="svc"><thead><tr><th style="width:5%">#</th><th>Hazard</th><th>Control</th><th style="width:14%">Severity</th><th style="width:15%">Likelihood</th></tr></thead><tbody>
+      ${(f.rows || []).filter(flhaRowOk).map((x, i) => `<tr><td>${i + 1}</td><td>${esc(x.h)}${(cfg.hazards || []).includes(x.h) ? '' : ' <span class="m">(added by crew)</span>'}</td><td>${esc(x.c)}${(cfg.controls || []).includes(x.c) ? '' : ' <span class="m">(added by crew)</span>'}</td><td>${esc(x.s)}</td><td>${esc(x.l)}</td></tr>`).join('')}
+    </tbody></table>
+    <h2>Crew signatures</h2>${sigs}
+    <footer><div class="m">Filled out and signed on the crew’s phones at the site. Times recorded automatically. Linked to field ticket ${esc(tno)}.</div></footer>
+  </section>`;
+}
 // FLHA as text for reports, and as a block for field tickets.
-const flhaText = f => !f ? '' : `${f.task}: ` + (f.rows || []).filter(flhaRowOk).map(r => `${r.h} (${r.c}, ${flhaRating(r)})`).join('; ') + (f.same ? ' [no change from last site]' : '');
+const flhaText = f => !f ? '' : `${f.task}: ` + (f.rows || []).filter(flhaRowOk).map(r => `${r.h} (${r.c}, ${r.s}, ${r.l})`).join('; ');
 function flhaTicketHTML(v) {
   const f = v.flha; if (!f || !flhaOk(f)) return '';
-  return `<div class="fl"><b>FLHA</b> · ${esc(f.task)} · ${esc(t12(f.at || v.startMs))}${f.same ? ' · no change from the previous site' : ''}
+  return `<div class="fl"><b>FLHA</b> · ${esc(f.task)} · ${esc(t12(f.at || v.startMs))}
     <div class="m">Working alone: ${esc(f.alone)} · PPE: ${f.ppeOk ? 'all confirmed' : esc((f.ppe || []).join(', ') || 'not confirmed')} · Muster point: ${esc(f.muster || '')} · Emergency plan discussed: ${esc(f.erp)}</div>
-    <table class="flt"><thead><tr><th>Hazard</th><th>Control</th><th>Rating</th></tr></thead><tbody>${(f.rows || []).filter(flhaRowOk).map(r => `<tr><td>${esc(r.h)}</td><td>${esc(r.c)}</td><td>${esc(flhaRating(r))}</td></tr>`).join('')}</tbody></table>
+    <table class="flt"><thead><tr><th>Hazard</th><th>Control</th><th>Severity</th><th>Likelihood</th></tr></thead><tbody>${(f.rows || []).filter(flhaRowOk).map(r => `<tr><td>${esc(r.h)}</td><td>${esc(r.c)}</td><td>${esc(r.s)}</td><td>${esc(r.l)}</td></tr>`).join('')}</tbody></table>
     ${(f.signed || []).length ? `<div class="sgs" data-sigfrom="${esc(f.sigFrom || '')}" data-signed="${esc((f.signed || []).join(','))}"><span class="m">Signed by: ${(f.signed || []).map(id => esc(pname(id))).join(', ')}</span></div>` : ''}</div>`;
 }
 /* ---------- Dialog ---------- */
@@ -1451,9 +1473,10 @@ function ticketHTML(vs) {
           <td>${(v.crew || [v.startBy]).map(id => esc(pname(id))).join('<br>')}</td><td>${v.weather ? esc(wxText(v.weather)) : ''}</td></tr>`; }).join('')}
     </tbody></table>
     ${edited ? '<p class="m">* Time adjusted by the office.</p>' : ''}
-    ${vs.some(v => flhaOk(v.flha)) ? `<h2>Hazard assessment (FLHA)</h2>${vs.map(flhaTicketHTML).join('')}` : ''}
+    ${vs.some(v => flhaOk(v.flha)) ? `<div class="flnote">✓ A field level hazard assessment (FLHA) was completed and signed by the crew at ${vs.length > 1 ? 'each visit' : 'this visit'}.</div>
+      <div class="flhasec"><h2>Hazard assessment (FLHA)</h2>${vs.map(flhaTicketHTML).join('')}</div>` : ''}
     <div class="pho" data-vids="${vs.map(v => esc(v.id)).join(',')}"></div>
-    <footer>${c.footer ? `<div>${esc(c.footer)}</div>` : ''}<div class="m">Start and complete times and weather were recorded automatically on the crew’s phone at the site (weather: Environment Canada). Photos are stamped with the site and time they were taken. Printed ${esc(dayTime(Date.now()))}.</div></footer></section>`;
+    <footer>${c.footer ? `<div>${esc(c.footer)}</div>` : ''}<div class="m">Start and complete times and weather were recorded automatically on the crew’s phone at the site (weather: Environment Canada). Photos are stamped with the site and time they were taken. Printed ${esc(dayTime(Date.now()))}.</div></footer></section>` + vs.filter(v => flhaOk(v.flha)).map(v => flhaPageHTML(v, ticketNo(v0))).join('');
 }
 // Opens tickets in a new tab, ready to print or save as PDF. src: visits (or a promise of them); every site-and-day they touch gets
 // one ticket listing ALL completed services at that site that day (site checks left out).
@@ -1471,7 +1494,8 @@ async function openTickets(src, title) {
     for (const v of L.inRange) if (v.status === 'done' && keys.includes(key(v)) && (routeById(v.routeId) || {}).plan !== 'checks') (groups[key(v)] = groups[key(v)] || []).push(v);
     for (const v of want) if (!groups[key(v)]) groups[key(v)] = [v];   // just made, not loaded yet
     const list = keys.map(k => groups[k].sort((x, y) => x.startMs - y.startMs));
-    const two = lsGet('dr-tk-two', false);
+    const two = lsGet('dr-tk-two', false), photos = lsGet('dr-tk-photos', true) !== false;
+    let mode = lsGet('dr-tk-mode', 'tickets'); if (!['tickets', 'flha', 'combined', 'separate'].includes(mode)) mode = 'tickets';
     w.document.open();
     w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(title || 'Field tickets')}</title><style>
       @page { size: letter portrait; margin: 0.5in }
@@ -1498,8 +1522,18 @@ async function openTickets(src, title) {
       .phg { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px } .phg figure { margin: 0; break-inside: avoid } .phg img { width: 100%; height: 2.6in; object-fit: contain; background: #f2f4f6; border: 1px solid #c9d1d9; display: block }
       .phg figcaption { font-size: 10px; color: #4a5866; margin-top: 2px } body.two .phg { grid-template-columns: repeat(4, 1fr) } body.two .phg img { height: 1.1in } #phNote { font-size: 13px; opacity: .85 }
       footer { margin-top: 12px; border-top: 1px solid #c9d1d9; padding-top: 6px }
+      .flnote { margin: 6px 0 0; font-size: 11px; color: #2f5a1f; font-weight: 600 }
+      .tasks { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin: 10px 0 2px } .tasks .lb { font-size: 10px; text-transform: uppercase; letter-spacing: .06em; color: #4a5866; font-weight: 700; margin-right: 4px } .pill { border: 1.5px solid #2f5a1f; border-radius: 999px; padding: 2px 10px; font-weight: 600 }
+      .gen { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px } .gen div { border: 1px solid #c9d1d9; padding: 6px 8px } .gen span { display: block; font-size: 10px; color: #4a5866 } .gen b { font-size: 13px }
+      .bar select { font: inherit; font-size: 14px; padding: 6px 8px; border-radius: 8px }
+      body.m-tickets .flpage, body.m-tickets .flhasec, body.m-separate .flhasec, body.m-combined .flpage, body.m-combined .flnote { display: none }
+      body.m-flha .tk:not(.flpage) { display: none } body.nophotos .pho { display: none }
       @media print { body { background: #fff } .bar { display: none } .tk { margin: 0; border: 0; width: auto; min-height: 10in; padding: 0 } body.two .tk { min-height: 4.75in; padding: 0 } body.two .tk:nth-of-type(odd) { margin-bottom: 0.5in } }
-    </style></head><body class="${two ? 'two' : ''}"><div class="bar"><b>${list.length} field ticket${list.length > 1 ? 's' : ''}</b><button class="p" onclick="print()">Print / Save as PDF</button><span id="phNote">Loading photos…</span>
+    </style></head><body class="${two ? 'two' : ''} m-${mode}${photos ? '' : ' nophotos'}"><div class="bar"><b>${list.length} site visit${list.length > 1 ? 's' : ''}</b>
+      <select id="mode" aria-label="What to print" onchange="document.body.className = document.body.className.replace(/\\bm-\\w+/, 'm-' + this.value); try { localStorage.setItem('${window.__TEST_COPY ? 'test:' : ''}dr-tk-mode', JSON.stringify(this.value)) } catch (e) {}">
+        ${[['tickets', 'Field tickets'], ['flha', 'FLHAs'], ['combined', 'Field ticket + FLHA on one page'], ['separate', 'Field ticket, then its FLHA page']].map(([k, l]) => `<option value="${k}" ${mode === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
+      <label><input type="checkbox" id="pho" ${photos ? 'checked' : ''} onchange="document.body.classList.toggle('nophotos', !this.checked); try { localStorage.setItem('${window.__TEST_COPY ? 'test:' : ''}dr-tk-photos', this.checked) } catch (e) {}"> Photos</label>
+      <button class="p" onclick="print()">Print / Save as PDF</button><span id="phNote">Loading photos…</span>
       <label><input type="checkbox" id="two" ${two ? 'checked' : ''} onchange="document.body.classList.toggle('two', this.checked); try { localStorage.setItem('${window.__TEST_COPY ? 'test:' : ''}dr-tk-two', this.checked) } catch (e) {}"> Two per page</label></div>
       ${list.map(g => ticketHTML(g)).join('')}</body></html>`);
     w.document.close();
