@@ -53,6 +53,7 @@ export const backend = {
   watch(path, cb) { const w = { path, cb }; docWatch.add(w); setTimeout(() => { const d = S.docs[path]; cb(d ? { id: idOf(path), ...JSON.parse(JSON.stringify(d)) } : null, { pending: false, fromCache: false }); }, 0); return () => docWatch.delete(w); },
   watchList(coll, wheres, cb) { const w = { coll, wheres, cb }; listWatch.add(w); setTimeout(() => cb(rows(coll, wheres), { pending: false, fromCache: false }), 0); return () => listWatch.delete(w); },
   async set(path, data, opts) { perm(); noUndef(data); S.docs[path] = opts && opts.merge ? { ...(S.docs[path] || {}), ...fix(data) } : fix(data); fire(); },
+  async getCached(path) { return this.get(path); },
   async update(path, data) { perm(); noUndef(data); if (!S.docs[path]) throw Object.assign(new Error('not-found'), { code: 'not-found' }); S.docs[path] = { ...S.docs[path], ...fix(data) }; fire(); },
   async del(path) { perm(); delete S.docs[path]; fire(); },
   async batch(ops) {
