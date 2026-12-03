@@ -5,8 +5,8 @@ import {
   crewEmail, pinPassword, randPin, visitIndex, geoLink, metres, PLANS, lsGet, lsSet, drawRouteMap, PHOTO_SLOTS, FLHA_DEFAULT, flhaCfg, flhaOk, flhaRowOk, flhaRating, FLHA_MIN, YARD, SAND_YARD, baseOf, perLoadOf, siteQ, wxText, evStops, machineOf, mapViewer, legendHTML, loadSiteMaps, mapDocIds, siteInEffect, contractTag
 } from './common.js';
 import { initTime, timeTab } from './timeclock.js';
-import { startPO, poTab, poBadge, allPOs } from './purchasing.js';
-import { startAssets, assetsTab } from './assets.js';
+import { startPO, poTab, poBadge, allPOs, PO_ST } from './purchasing.js';
+import { startAssets, assetsTab, assetList, assetLabel, alertsOf, CATS } from './assets.js';
 import { startWO, woTab, openWO, wosFor, newWOForm, reportForm, preuseForm, printSheet, allWOs } from './workorders.js';
 import { maintFor } from './checklists.js';
 import { startNektar, fuelFor, historyCard, wireHistory } from './nektar.js';
@@ -1688,7 +1688,14 @@ const RTYPES = [
   ['hours', 'Crew hours', 'Shifts by person (everyone or one person) over a date or range: sign-on, first and last site, time on site, totals. To check against time cards.'],
   ['problems', 'Problems', 'Complaints and customer call-backs, missed sites, still-open visits, under 5 min, no GPS, started far from site, edited times.'],
   ['timing', 'Route timing', 'Planned hours against actual for each route in each event, to rebalance routes.'],
-  ['flha', 'FLHAs', 'Every completed site visit over a date range with its hazard assessment: tasks, hazards and controls, who signed, and any visit missing one. Print the FLHAs from here.']];
+  ['flha', 'FLHAs', 'Every completed site visit over a date range with its hazard assessment: tasks, hazards and controls, who signed, and any visit missing one. Print the FLHAs from here.'],
+  ['fleet', 'Fleet status', 'Every unit now: status, hours or km, last pre-use, open work orders, next service and registration, grouped by category.', 'Fleet & shop'],
+  ['maint', 'Maintenance cost', 'Per unit over a date range: work orders, mechanic hours, parts spend (POs linked to the unit) and fuel, with category totals.', 'Fleet & shop'],
+  ['wolog', 'Work orders', 'Every work order opened in a date range: unit, problem, where it came from, status, days to finish, tech hours, parts and mechanic.', 'Fleet & shop'],
+  ['preuse', 'Pre-use inspections', 'Pre-use inspections by unit or by person, or every inspection that found a defect.', 'Fleet & shop'],
+  ['fuel', 'Fuel', 'Fuel by unit: fills, litres, km driven and L/100 km.', 'Fleet & shop'],
+  ['po', 'Purchasing', 'Spend by vendor, category, unit, person, job or month, or the full PO list, with what’s waiting for approval or QuickBooks.', 'Purchasing'],
+  ['safety', 'Safety by person', 'Per person: site visits and how many had an FLHA, Nektar FLHAs, pre-use inspections, toolbox meetings and daily logs.', 'Safety']];
 const d0 = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; };
 const RP = { type: lsGet('dr-rp-type', 'event'), eventId: null, routeId: '', siteId: '', siteQ: '', from: dateVal(new Date(d0().setDate(1))), to: dateVal(d0()), day: dateVal(d0()), dFrom: dateVal(d0()), dTo: dateVal(d0()), person: '', month: dateVal(d0()).slice(0, 7), client: '', out: null, busy: false };
 const dayMs = v => new Date(v + 'T00:00').getTime();
@@ -1925,7 +1932,133 @@ async function rpTiming() {
     notes: ['Actual = first site start to last site complete (no drive out from or back to the yard). Planned = the planned hours on the route’s stops (middle of any range). + means it took longer than planned.'],
     cols: ['Date', 'Event', 'Route', 'Trigger', 'Sites done', 'Planned hrs', 'Actual hrs', 'Hrs on site', 'Over / under', 'First start', 'Last done', 'Crew', 'Machine'], rows };
 }
-const RUN = { event: rpEvent, site: rpSite, day: rpDay, billing: rpBilling, hours: rpHours, problems: rpProblems, calls: rpCalls, timing: rpTiming, flha: rpFlha };
+/* ---------- Fleet, shop, purchasing and safety reports ---------- */
+const money$ = n => '$' + (Math.round((n || 0) * 100) / 100).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const n1 = n => n == null ? '' : (Math.round(n * 10) / 10).toLocaleString();
+const ymdOf = ms => dateVal(new Date(ms));
+const inR = ms => ms >= dayMs(RP.from) && ms < nextDay(RP.to);
+const rangeTxt = () => `${day(dayMs(RP.from))}${RP.to !== RP.from ? ' to ' + day(dayMs(RP.to)) : ''}`;
+const poAmt = p => +(p.recv ? p.recv.amount : p.total) || 0;
+const spent = p => ['approved', 'received', 'closed'].includes(p.status);
+const aById = () => Object.fromEntries(assetList().map(a => [a.id, a]));
+const nm = id => pname(id) || id || '';
+const bars = (title, items, fmt = n1) => ({ title, items: items.filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]).slice(0, 12), fmt });
+
+async function rpFleet() {
+  const list = assetList().filter(a => a.active !== false && (!RP.cat || a.cat === RP.cat)), wos = allWOs();
+  const pre = await backend.list('preuse', [['day', '>=', ymdOf(Date.now() - 60 * 864e5)]]), lastPre = {};
+  pre.forEach(p => { if (!lastPre[p.assetId] || p.at > lastPre[p.assetId].at) lastPre[p.assetId] = p; });
+  const rows = [], st = {};
+  for (const c of CATS) {
+    const g = list.filter(a => a.cat === c); if (!g.length) continue;
+    rows.push({ sub: true, c: [{ t: `${c} (${g.length})`, b: true }, '', '', '', '', '', '', '', ''] });
+    for (const a of g) {
+      st[a.status || 'No status'] = (st[a.status || 'No status'] || 0) + 1;
+      const open = wos.filter(w => w.assetId === a.id && !['closed', 'cancelled'].includes(w.status)), al = alertsOf(a).filter(x => /^(Registration|Service)/.test(x[1])), lp = lastPre[a.id];
+      if (RP.flagOnly && !al.length && !open.length && (a.status || 'Operational') === 'Operational') continue;
+      rows.push({ bad: a.status === 'Non Operational', c: [{ t: a.unit, b: true }, assetLabel(a), a.status || '', [a.hours != null ? a.hours + ' h' : '', a.odo != null ? Number(a.odo).toLocaleString() + ' km' : ''].filter(Boolean).join(' · '),
+        lp ? day(lp.at) + (lp.status !== 'Operational' ? ' ⚠' : '') : '', open.map(w => w.no).join(', '), a.svcNext ? day(dayMs(a.svcNext)) : a.svcNextHrs ? a.svcNextHrs + ' h' : '', a.regExp ? day(dayMs(a.regExp)) : '', al.map(x => x[1]).join('; ')] });
+    }
+  }
+  return { title: `Fleet status${RP.cat ? ' · ' + RP.cat : ''} · ${day(Date.now())}`, file: 'Fleet status ' + ymdOf(Date.now()),
+    notes: [`${list.length} units: ` + Object.entries(st).map(([k, v]) => `${v} ${k}`).join(', '), 'Last pre-use: the most recent pre-use inspection in the last 60 days (⚠ = with defects).'],
+    cols: ['Unit', 'Asset', 'Status', 'Hours / km', 'Last pre-use', 'Open work orders', 'Next service', 'Registration', 'Due'], rows, bars: bars('Units by status', Object.entries(st)) };
+}
+async function rpMaint() {
+  const A = aById(), wos = allWOs().filter(w => inR(w.work ? w.work.at : w.at) && w.status !== 'cancelled'), pos = allPOs().filter(p => spent(p) && inR(p.at) && (p.assetId || p.unit));
+  const fuel = (await backend.list('fuel')).filter(f => inR(f.at)), by = {};
+  const row = id => by[id] = by[id] || { wos: 0, tech: 0, parts: 0, fuel: 0, fills: 0 };
+  const idOfUnit = u => (assetList().find(a => a.unit === String(u || '').toUpperCase()) || {}).id;
+  wos.forEach(w => { const r = row(w.assetId); r.wos++; r.tech += +(w.work && w.work.tech) || 0; });
+  pos.forEach(p => { const id = p.assetId || idOfUnit(p.unit); if (id) row(id).parts += poAmt(p); });
+  fuel.forEach(f => { const r = row(f.assetId); r.fuel += +f.litres || 0; r.fills++; });
+  const rows = [], tot = { wos: 0, tech: 0, parts: 0, fuel: 0 };
+  for (const c of CATS) {
+    const ids = Object.keys(by).filter(id => A[id] && A[id].cat === c && (!RP.cat || c === RP.cat)); if (!ids.length) continue;
+    const s = ids.reduce((t, id) => ({ wos: t.wos + by[id].wos, tech: t.tech + by[id].tech, parts: t.parts + by[id].parts, fuel: t.fuel + by[id].fuel }), { wos: 0, tech: 0, parts: 0, fuel: 0 });
+    rows.push({ sub: true, c: [{ t: c, b: true }, '', { t: String(s.wos), b: true }, { t: n1(s.tech), b: true }, { t: money$(s.parts), b: true, csv: s.parts.toFixed(2) }, { t: n1(s.fuel), b: true }] });
+    ids.sort((a, b) => by[b].parts - by[a].parts || by[b].tech - by[a].tech).forEach(id => { const r = by[id]; rows.push({ c: [{ t: A[id].unit, b: true }, assetLabel(A[id]), String(r.wos), n1(r.tech), { t: money$(r.parts), csv: r.parts.toFixed(2) }, r.fills ? `${n1(r.fuel)} (${r.fills} fills)` : ''] }); });
+    Object.keys(tot).forEach(k => tot[k] += s[k]);
+  }
+  return { title: `Maintenance cost by unit · ${rangeTxt()}`, file: `Maintenance cost ${RP.from} to ${RP.to}`,
+    notes: [`${tot.wos} work orders · ${n1(tot.tech)} tech hours · parts ${money$(tot.parts)} (approved and received POs linked to a unit) · ${n1(tot.fuel)} L fuel`, 'Parts come from purchase orders that name the unit; tech hours from each work order’s record of work.'],
+    cols: ['Unit', 'Asset', 'Work orders', 'Tech hours', 'Parts', 'Fuel (L)'], rows,
+    bars: bars('Parts spend by unit', Object.entries(by).map(([id, r]) => [A[id] ? A[id].unit : id, r.parts]), money$) };
+}
+async function rpWolog() {
+  const A = aById(), pos = allPOs();
+  let wos = allWOs().filter(w => inR(w.at));
+  if (RP.wst === 'open') wos = wos.filter(w => !['closed', 'cancelled'].includes(w.status)); if (RP.wst === 'closed') wos = wos.filter(w => w.status === 'closed' || w.status === 'done');
+  if (RP.wsrc) wos = wos.filter(w => w.src === RP.wsrc);
+  wos.sort((a, b) => a.at - b.at);
+  const SRCN = { report: 'Crew report', preuse: 'Pre-use', schedule: 'Service due', shop: 'Shop / office' }, STN = { new: 'New', progress: 'In progress', parts: 'Waiting for parts', done: 'Done (to check)', closed: 'Closed', cancelled: 'Cancelled' };
+  const days = w => w.work ? Math.max(0, Math.round((w.work.at - w.at) / 864e5)) : Math.round((Date.now() - w.at) / 864e5);
+  const rows = wos.map(w => { const p = pos.filter(x => x.woId === w.id && spent(x)).reduce((s, x) => s + poAmt(x), 0), a = A[w.assetId];
+    return { bad: w.pri === 'urgent' && !w.work, c: [{ t: w.no, b: true }, day(w.at), { t: w.unit, b: true }, a ? a.cat : '', w.title || '', SRCN[w.src] || w.src || '', STN[w.status] || w.status, w.work ? day(w.work.at) : '', String(days(w)) + (w.work ? '' : ' (open)'),
+      n1(w.work && w.work.tech), p ? { t: money$(p), csv: p.toFixed(2) } : '', w.work ? nm(w.work.by) : nm(w.tech)] }; });
+  const closed = wos.filter(w => w.work), avg = closed.length ? closed.reduce((s, w) => s + days(w), 0) / closed.length : 0, bySrc = {};
+  wos.forEach(w => bySrc[SRCN[w.src] || 'Other'] = (bySrc[SRCN[w.src] || 'Other'] || 0) + 1);
+  return { title: `Work order log · ${rangeTxt()}`, file: `Work orders ${RP.from} to ${RP.to}`,
+    notes: [`${wos.length} opened · ${closed.length} with work recorded · average ${n1(avg)} days from opened to done · ${wos.filter(w => !w.work && !['closed', 'cancelled'].includes(w.status)).length} still open`, Object.entries(bySrc).map(([k, v]) => `${k}: ${v}`).join(' · ')],
+    cols: ['WO #', 'Opened', 'Unit', 'Category', 'Problem / work', 'From', 'Status', 'Done', 'Days', 'Tech hrs', 'Parts', 'Mechanic'], rows, bars: bars('Work orders by where they came from', Object.entries(bySrc), x => String(x)) };
+}
+async function rpPreuse() {
+  const A = aById(), pre = (await backend.list('preuse', [['day', '>=', RP.from], ['day', '<=', RP.to]])).sort((a, b) => a.at - b.at);
+  const bad = p => p.status !== 'Operational' || (p.fails && p.fails.length) || (p.defects && p.defects.trim());
+  const g = RP.pgroup || 'unit';
+  if (g === 'defects') {
+    const list = pre.filter(bad);
+    return { title: `Pre-use defects · ${rangeTxt()}`, file: `Pre-use defects ${RP.from} to ${RP.to}`, notes: [`${list.length} of ${pre.length} inspections found a defect or the unit not fully operational.`],
+      cols: ['Date', 'Unit', 'Asset', 'By', 'Status', 'Items', 'Defects', 'Work order'], rows: list.map(p => ({ bad: p.status === 'Non Operational', c: [day(p.at), { t: p.unit, b: true }, A[p.assetId] ? assetLabel(A[p.assetId]) : '', nm(p.by), p.status, (p.fails || []).join(', '), p.defects || '', p.woNo || ''] })) };
+  }
+  const key = p => g === 'person' ? nm(p.by) : p.unit, m = {};
+  pre.forEach(p => { const k = key(p), r = m[k] = m[k] || { n: 0, days: new Set(), bad: 0, units: new Set(), people: new Set(), last: 0 }; r.n++; r.days.add(p.day); if (bad(p)) r.bad++; r.units.add(p.unit); r.people.add(nm(p.by)); r.last = Math.max(r.last, p.at); });
+  const nDays = Math.round((nextDay(RP.to) - dayMs(RP.from)) / 864e5);
+  const rows = Object.entries(m).sort((a, b) => b[1].n - a[1].n).map(([k, r]) => ({ c: [{ t: k, b: true }, g === 'unit' ? (A[pre.find(p => p.unit === k).assetId] ? assetLabel(A[pre.find(p => p.unit === k).assetId]) : '') : String(r.units.size),
+    String(r.n), String(r.days.size), r.bad ? { t: String(r.bad), b: true } : '0', day(r.last), g === 'unit' ? [...r.people].slice(0, 4).join(', ') : [...r.units].slice(0, 6).join(', ')] }));
+  return { title: `Pre-use inspections by ${g} · ${rangeTxt()}`, file: `Pre-use by ${g} ${RP.from} to ${RP.to}`,
+    notes: [`${pre.length} inspections over ${nDays} days · ${new Set(pre.map(p => p.unit)).size} units · ${new Set(pre.map(p => nm(p.by))).size} people · ${pre.filter(bad).length} with defects`],
+    cols: g === 'unit' ? ['Unit', 'Asset', 'Inspections', 'Days inspected', 'With defects', 'Last', 'By'] : ['Person', 'Units', 'Inspections', 'Days', 'With defects', 'Last', 'Units inspected'], rows,
+    bars: bars(`Inspections by ${g}`, Object.entries(m).map(([k, r]) => [k, r.n]), x => String(x)) };
+}
+async function rpFuel() {
+  const A = aById(), fuel = (await backend.list('fuel')).filter(f => inR(f.at)).sort((a, b) => a.at - b.at), m = {};
+  fuel.forEach(f => { const r = m[f.assetId] = m[f.assetId] || { L: 0, n: 0, odo: [], hrs: [], people: new Set() }; r.L += +f.litres || 0; r.n++; if (f.odo != null) r.odo.push(+f.odo); if (f.hours != null) r.hrs.push(+f.hours); r.people.add(nm(f.by)); });
+  const rows = Object.entries(m).sort((a, b) => b[1].L - a[1].L).map(([id, r]) => { const km = r.odo.length > 1 ? Math.max(...r.odo) - Math.min(...r.odo) : null, h = r.hrs.length > 1 ? Math.max(...r.hrs) - Math.min(...r.hrs) : null;
+    return { c: [{ t: A[id] ? A[id].unit : id, b: true }, A[id] ? assetLabel(A[id]) : '', String(r.n), n1(r.L), km ? km.toLocaleString() : '', km ? n1(r.L / km * 100) : '', h ? n1(h) : '', [...r.people].join(', ')] }; });
+  const L = fuel.reduce((s, f) => s + (+f.litres || 0), 0);
+  return { title: `Fuel · ${rangeTxt()}`, file: `Fuel ${RP.from} to ${RP.to}`, notes: [`${fuel.length} fills · ${n1(L)} litres · ${Object.keys(m).length} units`, 'L/100 km uses the lowest and highest odometer in the range (needs 2 or more fills with km). Odometer readings that go backwards make this unreliable.'],
+    cols: ['Unit', 'Asset', 'Fills', 'Litres', 'Km in range', 'L/100 km', 'Hours in range', 'Filled by'], rows, bars: bars('Litres by unit', Object.entries(m).map(([id, r]) => [A[id] ? A[id].unit : id, r.L])) };
+}
+async function rpPO() {
+  const pos = allPOs().filter(p => inR(p.at) && !['rejected', 'cancelled'].includes(p.status)), g = RP.pogroup || 'vendor';
+  if (g === 'list') return { title: `Purchase orders · ${rangeTxt()}`, file: `POs ${RP.from} to ${RP.to}`, notes: [`${pos.length} POs · ${money$(pos.reduce((s, p) => s + poAmt(p), 0))}`],
+    cols: ['PO #', 'Date', 'Vendor', 'Requested by', 'Category', 'Unit', 'Work order', 'Job', 'Amount', 'Status'], rows: pos.sort((a, b) => a.at - b.at).map(p => ({ c: [{ t: p.no, b: true }, day(p.at), p.vendor, nm(p.by), p.cat || '', p.unit || '', p.woNo || '', p.job || '', { t: money$(poAmt(p)), csv: poAmt(p).toFixed(2) }, (PO_ST[p.status] || [p.status])[0]] })) };
+  const key = p => g === 'vendor' ? p.vendor : g === 'category' ? p.cat || 'Other' : g === 'unit' ? p.unit || '(no unit)' : g === 'person' ? nm(p.by) : g === 'job' ? p.job || '(no job)' : mName(mKey(p.at)), m = {};
+  pos.forEach(p => { const r = m[key(p)] = m[key(p)] || { n: 0, spent: 0, open: 0, books: 0 }; r.n++; if (p.status === 'pending') r.open += poAmt(p); else r.spent += poAmt(p); if (p.status === 'received') r.books++; });
+  const rows = Object.entries(m).sort((a, b) => b[1].spent - a[1].spent).map(([k, r]) => ({ c: [{ t: k, b: true }, String(r.n), { t: money$(r.spent), csv: r.spent.toFixed(2) }, r.open ? { t: money$(r.open), csv: r.open.toFixed(2) } : '', r.books ? String(r.books) : ''] }));
+  const sp = pos.filter(p => p.status !== 'pending').reduce((s, p) => s + poAmt(p), 0);
+  return { title: `Purchasing by ${g} · ${rangeTxt()}`, file: `Purchasing by ${g} ${RP.from} to ${RP.to}`,
+    notes: [`${pos.length} POs · ${money$(sp)} approved or received · ${money$(pos.filter(p => p.status === 'pending').reduce((s, p) => s + poAmt(p), 0))} waiting for approval · ${pos.filter(p => p.status === 'received').length} received, not yet entered in QuickBooks`],
+    cols: [{ vendor: 'Vendor', category: 'Category', unit: 'Unit', person: 'Requested by', job: 'Job / site', month: 'Month' }[g], 'POs', 'Spent', 'Waiting for approval', 'To enter in QB'], rows,
+    bars: bars(`Spend by ${g}`, Object.entries(m).map(([k, r]) => [k, r.spent]), money$) };
+}
+async function rpSafety() {
+  const from = dayMs(RP.from), to = nextDay(RP.to), L = await loadVisits(from, to), vs = L.inRange.filter(v => v.status === 'done');
+  const nl = await backend.list('nlog', [['day', '>=', RP.from], ['day', '<=', RP.to]]), pre = await backend.list('preuse', [['day', '>=', RP.from], ['day', '<=', RP.to]]);
+  const m = {}, row = n => m[n] = m[n] || { visits: 0, flha: 0, nflha: 0, tb: 0, daily: 0, pre: 0 };
+  vs.forEach(v => (v.crew || [v.startBy]).forEach(id => { const r = row(nm(id)); r.visits++; if (flhaOk(v.flha)) r.flha++; }));
+  nl.forEach(x => { if (x.kind === 'flha') (x.d.crew && x.d.crew.length ? x.d.crew : [x.by]).forEach(n => row(n).nflha++); if (x.kind === 'toolbox') row(x.by).tb++; if (x.kind === 'daily') row(x.by).daily++; });
+  pre.forEach(p => row(nm(p.by)).pre++);
+  const rows = Object.entries(m).sort((a, b) => a[0].localeCompare(b[0])).map(([k, r]) => ({ bad: r.visits && r.flha < r.visits, c: [{ t: k, b: true }, String(r.visits), r.visits ? `${r.flha} (${Math.round(r.flha / r.visits * 100)}%)` : '', String(r.nflha || ''), String(r.pre || ''), String(r.tb || ''), String(r.daily || '')] }));
+  const tb = nl.filter(x => x.kind === 'toolbox');
+  return { title: `Safety & compliance by person · ${rangeTxt()}`, file: `Safety ${RP.from} to ${RP.to}`,
+    notes: [`HL: ${vs.length} site visits, ${vs.filter(v => flhaOk(v.flha)).length} with an FLHA · Nektar: ${nl.filter(x => x.kind === 'flha').length} FLHAs, ${nl.filter(x => x.kind === 'daily').length} daily logs, ${tb.length} toolbox meetings · ${pre.length} pre-use inspections`,
+      tb.length ? 'Toolbox topics: ' + [...new Set(tb.flatMap(x => x.d.topics))].slice(0, 8).join('; ') : '', 'Rows in red: site visits in HL without a completed FLHA. Nektar FLHAs count each crew member listed on them.'],
+    cols: ['Person', 'HL site visits', 'HL visits with FLHA', 'Nektar FLHAs', 'Pre-use inspections', 'Toolbox meetings led', 'Nektar daily logs'], rows };
+}
+const RUN = { event: rpEvent, site: rpSite, day: rpDay, billing: rpBilling, hours: rpHours, problems: rpProblems, calls: rpCalls, timing: rpTiming, flha: rpFlha,
+  fleet: rpFleet, maint: rpMaint, wolog: rpWolog, preuse: rpPreuse, fuel: rpFuel, po: rpPO, safety: rpSafety };
 
 function rpFilters() {
   // From / To with quick picks. Pick the same date in both for one day.
@@ -1952,12 +2085,21 @@ function rpFilters() {
     return `<div class="row"><label class="grow">Month<select id="rpMon">${ms.map(m => `<option value="${m}" ${RP.month === m ? 'selected' : ''}>${mName(m)}</option>`).join('')}</select></label>
       <label class="grow">Client (bill to)<select id="rpCl"><option value="">All clients</option>${clients.map(c => `<option ${RP.client === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></label></div>`;
   }
+  const catSel = `<label class="grow">Category<select id="rpCat"><option value="">All categories</option>${CATS.map(c => `<option ${RP.cat === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></label>`;
+  if (t === 'fleet') return `<div class="row">${catSel}<label style="display:flex;gap:6px;align-items:center;padding-top:18px"><input type="checkbox" id="rpFlag" ${RP.flagOnly ? 'checked' : ''} style="width:auto"> Only units needing attention</label></div>`;
+  if (t === 'maint') return range + `<div class="row" style="margin-top:6px">${catSel}</div>`;
+  if (t === 'wolog') return range + `<div class="row" style="margin-top:6px"><label class="grow">Status<select id="rpWst">${[['', 'All'], ['open', 'Still open'], ['closed', 'Done or closed']].map(([k, l]) => `<option value="${k}" ${(RP.wst || '') === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+    <label class="grow">From<select id="rpWsrc">${[['', 'Anywhere'], ['report', 'Crew reports'], ['preuse', 'Pre-use defects'], ['schedule', 'Service due'], ['shop', 'Shop / office']].map(([k, l]) => `<option value="${k}" ${(RP.wsrc || '') === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>`;
+  if (t === 'preuse') return range + `<div class="row" style="margin-top:6px"><label class="grow">Show<select id="rpPg">${[['unit', 'By unit'], ['person', 'By person'], ['defects', 'Defects only']].map(([k, l]) => `<option value="${k}" ${(RP.pgroup || 'unit') === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>`;
+  if (t === 'po') return range + `<div class="row" style="margin-top:6px"><label class="grow">Group by<select id="rpPog">${[['vendor', 'Vendor'], ['category', 'Category'], ['unit', 'Unit'], ['person', 'Requested by'], ['job', 'Job / site'], ['month', 'Month'], ['list', 'No grouping: every PO']].map(([k, l]) => `<option value="${k}" ${(RP.pogroup || 'vendor') === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>`;
   return range;
 }
 const cellHTML = x => x == null ? '' : typeof x === 'object' ? (x.vid ? `<button class="link" type="button" data-tk="${esc(x.vid)}">${esc(x.t)}</button>` : x.href ? `<a href="${esc(x.href)}" target="_blank" rel="noopener">${esc(x.t)}</a>` : x.b ? `<b>${esc(x.t)}</b>` : esc(x.t)) : esc(String(x));
 function rpOutHTML(o) {
   if (!o) return '<p class="muted">Set the filters and tap <b>Run report</b>.</p>';
-  return `<h2>${esc(o.title)}</h2>${(o.notes || []).filter(Boolean).map(n => `<p class="muted" style="margin:2px 0">${esc(n)}</p>`).join('')}
+  const mx = o.bars && o.bars.items.length ? Math.max(...o.bars.items.map(x => x[1])) : 0;
+  const barHTML = mx ? `<div class="rpbars"><div class="small muted">${esc(o.bars.title)}</div>${o.bars.items.map(([l, v]) => `<div class="rpbar"><span>${esc(l)}</span><i style="width:${Math.max(2, v / mx * 100)}%"></i><b>${esc(o.bars.fmt(v))}</b></div>`).join('')}</div>` : '';
+  return `<h2>${esc(o.title)}</h2>${(o.notes || []).filter(Boolean).map(n => `<p class="muted" style="margin:2px 0">${esc(n)}</p>`).join('')}${barHTML}
     ${o.cols.length ? `<div class="tscroll" style="margin-top:8px"><table class="t"><thead><tr>${o.cols.map(c => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>
     ${o.rows.map(r => `<tr style="${r.bad ? 'background:var(--warn-bg)' : ''}${r.sub ? 'background:color-mix(in srgb, var(--line) 45%, transparent)' : ''}">${r.c.map(x => `<td>${cellHTML(x)}</td>`).join('')}</tr>`).join('') || `<tr><td colspan="${o.cols.length}" class="muted">Nothing found for these filters.</td></tr>`}</tbody></table></div>` : ''}${o.extra || ''}`;
 }
@@ -1976,7 +2118,8 @@ function reports(p) {
   if (!RTYPES.some(x => x[0] === RP.type)) RP.type = 'event';
   if (S.repEventId) { RP.type = 'event'; RP.eventId = S.repEventId; RP.routeId = ''; S.repEventId = null; RP.out = null; setTimeout(rpRun, 0); }
   const meta = RTYPES.find(x => x[0] === RP.type) || RTYPES[0];
-  p.innerHTML = `<div class="card noprint"><div class="row" style="gap:6px">${RTYPES.map(([k, l]) => `<button class="btn sm ${RP.type === k ? 'primary' : ''}" type="button" data-rpt="${k}">${l}</button>`).join('')}</div>
+  const groups = [...new Set(RTYPES.map(x => x[3] || 'Snow & sites'))];
+  p.innerHTML = `<div class="card noprint">${groups.map(g => `<div class="rpgroup"><span class="small muted">${esc(g)}</span><div class="row" style="gap:6px">${RTYPES.filter(x => (x[3] || 'Snow & sites') === g).map(([k, l]) => `<button class="btn sm ${RP.type === k ? 'primary' : ''}" type="button" data-rpt="${k}">${l}</button>`).join('')}</div></div>`).join('')}
       <p class="small muted" style="margin:8px 0">${esc(meta[2])}</p>${rpFilters()}
       <p class="row" style="margin-top:10px"><button class="btn go" id="rpGo" type="button">Run report</button>${RP.out && RP.out.cols.length ? '<button class="btn" id="rcsv" type="button">Save for Excel (.csv)</button><button class="btn" id="rprint" type="button">Print</button>' : ''}${RP.out && RP.out.visits && RP.out.visits.length ? `<button class="btn" id="rtk" type="button">🧾 ${RP.out.flhaPrint ? 'Print FLHAs' : 'Field tickets / FLHAs'} (${RP.out.visits.length})</button>` : ''}${RP.out && RP.out.sheets && RP.out.sheets.length ? `<button class="btn" id="rts" type="button">🕒 Timesheets (${RP.out.sheets.length})</button>` : ''}</p></div>
     <div id="rbody">${RP.busy ? '<p class="muted">Loading…</p>' : rpOutHTML(RP.out)}</div>`;
@@ -1992,6 +2135,8 @@ function reports(p) {
   if ($('#rpEv')) $('#rpEv').addEventListener('change', () => { RP.routeId = ''; });
   on('rpEv', 'eventId', 'change', true); on('rpRt', 'routeId'); on('rpMon', 'month'); on('rpCl', 'client'); on('rpSite', 'siteId'); on('rpPerson', 'person');
   if ($('#rpMiss')) $('#rpMiss').onchange = e => { RP.missOnly = e.target.checked; };
+  on('rpCat', 'cat'); on('rpWst', 'wst'); on('rpWsrc', 'wsrc'); on('rpPg', 'pgroup'); on('rpPog', 'pogroup');
+  if ($('#rpFlag')) $('#rpFlag').onchange = e => { RP.flagOnly = e.target.checked; };
   $$('[data-rk]', p).forEach(el => el.addEventListener('change', () => { RP[el.dataset.rk] = el.value; }));
   $$('[data-rq]', p).forEach(b => b.onclick = () => {
     const t = d0(); let f = new Date(t), e = new Date(t), k = b.dataset.rq;

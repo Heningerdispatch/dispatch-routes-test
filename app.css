@@ -292,3 +292,10 @@ dialog.podlg { width: min(760px, 100vw) }
 .ckr button.on { color: #fff } .ckr button.on.red { background: #b8323a; border-color: #b8323a } .ckr button.on.amber { background: #c96a12; border-color: #c96a12 } .ckr button.on.green { background: #1f8a4c; border-color: #1f8a4c } .ckr button.on.blue { background: #1d5fa8; border-color: #1d5fa8 }
 .wophotos { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0 } .wophotos img { height: 110px; border-radius: 8px }
 @media (max-width: 420px) { .ckitem { flex-wrap: wrap } .ckr { width: 100%; justify-content: flex-end } }
+
+/* Report groups and bar charts */
+.rpgroup { margin-bottom: 8px } .rpgroup > span { display: block; margin-bottom: 3px; text-transform: uppercase; letter-spacing: .05em; font-weight: 700 }
+.rpbars { margin: 10px 0; display: grid; gap: 4px; max-width: 720px }
+.rpbar { display: grid; grid-template-columns: 150px 1fr 90px; gap: 8px; align-items: center; font-size: .88rem }
+.rpbar span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap } .rpbar i { display: block; height: 14px; border-radius: 4px; background: #1d5fa8 } .rpbar b { text-align: right; font-weight: 600 }
+@media print { .rpbar i { -webkit-print-color-adjust: exact; print-color-adjust: exact } }
