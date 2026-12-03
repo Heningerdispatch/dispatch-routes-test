@@ -257,3 +257,14 @@ dialog.wide { width: min(860px, 96vw) }
 .tct td, .tct th { white-space: nowrap }
 tr.wk td { background: color-mix(in srgb, var(--line) 45%, transparent); font-weight: 700; font-size: .85rem }
 tr.hol td:first-child { color: #b8323a }
+
+/* Purchase orders */
+dialog.podlg { width: min(760px, 100vw) }
+@media (max-width: 560px) { dialog.podlg { max-width: 100vw; width: 100vw; max-height: 100dvh; height: 100dvh; border-radius: 0; margin: 0 } dialog.podlg .db { max-height: calc(100dvh - 140px) } }
+.polist { display: grid; gap: 6px }
+.poitem { display: block; width: 100%; text-align: left; background: var(--panel); color: var(--fg); border: 1px solid var(--line); border-radius: 10px; padding: 9px 11px; cursor: pointer; font: inherit }
+.poitem .tag { margin-left: 0; margin-top: 4px }
+.polines { display: grid; gap: 6px }
+.poline { display: grid; grid-template-columns: 1fr 64px 92px auto; gap: 6px; align-items: center }
+@media (max-width: 420px) { .poline { grid-template-columns: 1fr 56px 80px auto } }
+.pototal { margin-top: 8px; padding: 8px 10px; border-radius: 8px; background: color-mix(in srgb, var(--line) 40%, transparent) }

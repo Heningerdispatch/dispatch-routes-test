@@ -28,7 +28,7 @@ window.__TEST_COPY = true;
     };
     const docs = {}, users = {};
     Object.entries(people).forEach(([id, [name, role, pin]]) => {
-      docs['people/' + id] = { name, role, active: true, ...(pin ? { pinUid: 'P-' + id, pinV: 2, pinLen: 4, gen: 1 } : {}) };
+      docs['people/' + id] = { name, role, active: true, ...({ jody: { group: 'owner' }, art: { group: 'ops' }, dianna: { group: 'office' }, ryan: { group: 'shop' } }[id] || {}), ...(pin ? { pinUid: 'P-' + id, pinV: 2, pinLen: 4, gen: 1 } : {}) };
       if (pin) { users[crewEmail(id, 1)] = { pw: pinPw(pin), uid: 'P-' + id }; docs['uids/P-' + id] = { personId: id, role, active: true }; }
     });
     OFFICE.forEach(([id, email]) => { users[email] = { pw: 'test1234', uid: 'O-' + id }; docs['uids/O-' + id] = { personId: id, role: 'admin', active: true }; });

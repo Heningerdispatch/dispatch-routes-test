@@ -5,6 +5,8 @@ import {
   crewEmail, pinPassword, randPin, visitIndex, geoLink, metres, PLANS, lsGet, lsSet, drawRouteMap, PHOTO_SLOTS, FLHA_DEFAULT, flhaCfg, flhaOk, flhaRowOk, flhaRating, FLHA_MIN, YARD, SAND_YARD, baseOf, perLoadOf, siteQ, wxText, evStops, machineOf, mapViewer, legendHTML, loadSiteMaps, mapDocIds, siteInEffect, contractTag
 } from './common.js';
 import { initTime, timeTab } from './timeclock.js';
+import { startPO, poTab, poBadge } from './purchasing.js';
+import { GROUPS, GROUP_FLAGS, groupsCfg, groupId, groupOf, limitTxt } from './groups.js';
 
 const app = $('#app');
 const S = { user: null, ident: null, me: null, events: [], viewEventId: null, repEventId: null, routes: [], sites: {}, people: [], visitsBy: {}, crewsBy: {}, calls: [], monthVis: [], shift: {}, watchers: {}, tab: lsGet('dr-admin-tab', 'dash'), unsubs: [] };
@@ -77,6 +79,8 @@ function start() {
   S.unsubs.push(backend.watch('meta/flha', d => { S.flhaRaw = d; S.flha = flhaCfg(d); if (S.tab === 'flha') draw(); }, () => {}));
   const m0 = new Date(); m0.setDate(1); m0.setHours(0, 0, 0, 0);
   S.unsubs.push(backend.watchList('visits', [['startMs', '>=', m0.getTime()]], vs => { S.monthVis = vs; if (S.tab === 'dash' || S.tab === 'reports') draw(); }, fail));
+  S.gcfg = groupsCfg(null); S.unsubs.push(backend.watch('meta/groups', d => { S.gcfg = groupsCfg(d); if (S.tab === 'people') draw(); }, () => {}));
+  S.unsubs.push(startPO({ backend, app: 'office', me: () => S.me, people: () => S.people, sites: () => S.sites, pname, company: () => S.company || {}, draw, changed: draw }));
   initTime({ backend, unsubs: S.unsubs, me: () => S.me, people: () => S.people, pname, dialog, draw, tab: () => S.tab, company: () => S.company || {} });
   setInterval(() => { if (S.tab === 'dash' || S.tab === 'time') draw(); }, 60000);
 }
@@ -151,7 +155,7 @@ function routeTimes(root, baseId) {
 }
 function wireRouteTimes(root) { $$('[data-rcall-all]', root).forEach(b => b.onclick = () => { $$('select[data-rcall]', root).forEach(x => { x.value = ''; }); toast('Every route uses the main start time'); }); }
 /* ---------- Shell ---------- */
-const TABS = [['dash', 'Live dashboard'], ['events', 'Dispatch'], ['sites', 'Addresses'], ['reports', 'Reports'], ['routes', 'Routes'], ['time', 'Time'], ['people', 'People & PINs'], ['flha', 'Safety'], ['data', 'Import & backup']];
+const TABS = [['dash', 'Live dashboard'], ['events', 'Dispatch'], ['sites', 'Addresses'], ['reports', 'Reports'], ['po', 'Purchasing'], ['routes', 'Routes'], ['time', 'Time'], ['people', 'People & PINs'], ['flha', 'Safety'], ['data', 'Import & backup']];
 let drawQueued = false;
 function draw() { if (drawQueued) return; drawQueued = true; requestAnimationFrame(() => { drawQueued = false; drawNow(); }); }
 function drawNowForce() { const ae = document.activeElement; if (ae && ae.blur) ae.blur(); drawNow(); }
@@ -159,10 +163,10 @@ function drawNow() {
   if (!S.ident || S.busy) return;
   if (document.activeElement && /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName) && app.contains(document.activeElement) && S.tab !== 'dash') return; // don't wipe a form being typed in
   const y = window.scrollY, ae = document.activeElement, keepId = ae && ae.id && app.contains(ae) ? ae.id : null, caret = keepId && ae.selectionStart != null ? ae.selectionStart : null;
-  app.innerHTML = `<nav class="otabs noprint" role="tablist">${TABS.map(([k, l]) => `<button role="tab" type="button" data-tab="${k}" aria-selected="${S.tab === k}">${l}</button>`).join('')}</nav><div id="pane"></div>`;
+  app.innerHTML = `<nav class="otabs noprint" role="tablist">${TABS.map(([k, l]) => `<button role="tab" type="button" data-tab="${k}" aria-selected="${S.tab === k}">${l}${k === 'po' && poBadge() ? ` <span class="tag amber">${poBadge()}</span>` : ''}</button>`).join('')}</nav><div id="pane"></div>`;
   $$('[data-tab]').forEach(b => b.onclick = () => { S.tab = b.dataset.tab; lsSet('dr-admin-tab', S.tab); tabHome(S.tab); window.scrollTo(0, 0); drawNow(); });
   const selTab = $('[data-tab][aria-selected="true"]'); if (selTab && selTab.scrollIntoView && innerWidth < 600) selTab.scrollIntoView({ block: 'nearest', inline: 'nearest' });   // keep the open tab in view on a phone
-  ({ dash, events, sites: sitesTab, reports, routes: routesTab, people, time: timeTab, flha: flhaTab, data }[S.tab] || dash)($('#pane'));
+  ({ dash, events, sites: sitesTab, reports, routes: routesTab, people, po: poTab, time: timeTab, flha: flhaTab, data }[S.tab] || dash)($('#pane'));
   window.scrollTo(0, y);
   if (keepId) { const el = document.getElementById(keepId); if (el) { el.focus({ preventScroll: true }); if (caret != null && el.setSelectionRange) el.setSelectionRange(caret, caret); } }
 }
@@ -2527,14 +2531,16 @@ async function rebuildRoster() {
 function people(p) {
   p.innerHTML = `<div class="row" style="justify-content:space-between"><h2>People</h2><div class="row"><button class="btn" id="linkL" type="button">Link login</button><button class="btn primary" id="addP" type="button">+ Add person</button></div></div>
     <p class="muted small">Crew sign in on the crew app with their name and PIN (the last 4 digits of their phone). Office admins sign in on the office page with an email and password, and can also have a PIN to log sites in the crew app, for example when they go out on equipment.</p>
-    <div class="tscroll"><table class="t"><thead><tr><th>Name</th><th>Role</th><th>Crew PIN</th><th>Office login</th><th>Status</th><th></th></tr></thead><tbody>
-    ${S.people.map(x => `<tr style="${x.active === false ? 'opacity:.55' : ''}"><td><b>${esc(x.name)}</b></td><td>${x.role === 'admin' ? 'Office admin' + (x.pinUid ? ' + crew' : '') : 'Crew'}</td>
+    <div class="tscroll"><table class="t"><thead><tr><th>Name</th><th>Group</th><th>Crew PIN</th><th>Office login</th><th>Status</th><th></th></tr></thead><tbody>
+    ${S.people.map(x => `<tr style="${x.active === false ? 'opacity:.55' : ''}"><td><b>${esc(x.name)}</b></td><td>${esc(groupOf(S.gcfg, x).name)}<div class="small muted">${x.role === 'admin' ? 'Office app' + (x.pinUid ? ' + crew app' : '') : 'Crew app'}</div></td>
       <td>${x.pinUid ? (x.pinLen ? x.pinLen + ' digits · ' : '') + 'set ' + esc(day(x.pinSetMs)) : '<span class="muted">No PIN yet</span>'}</td><td>${x.emailUid ? esc(x.email || 'Yes') : ''}</td><td>${x.active === false ? 'Turned off' : 'Active'}</td>
       <td class="row"><button class="btn sm" data-pin="${x.id}" type="button" ${x.active === false ? 'disabled' : ''}>${x.pinUid ? 'Change PIN' : 'Set PIN'}</button>
         ${x.role === 'admin' && !x.emailUid ? `<button class="btn sm" data-office="${x.id}" type="button">Office login</button>` : ''}
         ${x.emailUid && x.email ? `<button class="btn sm" data-pw="${x.id}" type="button">Office password</button>` : ''}
         <button class="btn sm" data-pe="${x.id}" type="button">Edit</button>
         ${x.id === S.me ? '' : `<button class="btn sm ${x.active === false ? '' : 'danger'}" data-act="${x.id}" type="button">${x.active === false ? 'Turn on' : 'Turn off'}</button>`}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">No people yet. Add them here or import the starting data.</td></tr>'}</tbody></table></div>`;
+  p.insertAdjacentHTML('beforeend', groupsCard());
+  wireGroups(p);
   $('#addP').onclick = () => personForm(null);
   $$('[data-pe]').forEach(b => b.onclick = () => personForm(S.people.find(x => x.id === b.dataset.pe)));
   $$('[data-pin]').forEach(b => b.onclick = () => pinForm(S.people.find(x => x.id === b.dataset.pin)));
@@ -2546,13 +2552,15 @@ function people(p) {
 function personForm(x) {
   const isNew = !x; x = x || { name: '', role: 'crew' };
   dialog(isNew ? 'Add person' : 'Edit person', `<label class="f">Full name (shown on the sign-in list)</label><input id="pN" value="${esc(x.name)}">
-    <label class="f">Role</label><select id="pR"><option value="crew" ${x.role !== 'admin' ? 'selected' : ''}>Crew</option><option value="admin" ${x.role === 'admin' ? 'selected' : ''}>Office admin (dashboard, fixes, routes, people)</option></select>`,
+    <label class="f">Group</label><select id="pR">${S.gcfg.map(g => `<option value="${g.id}" ${groupId(x) === g.id ? 'selected' : ''}>${esc(g.name)}${g.office ? ' (office app)' : ''}</option>`).join('')}</select>
+    <p class="small muted">Groups with the office app can sign in to HL Office with an email login. Everyone can use the crew app with a PIN.</p>`,
     [{ label: 'Cancel' }, { label: 'Save', cls: 'primary', run: async d => {
-      const name = $('#pN').value.trim(), role = $('#pR').value; if (!name) return toast('Name is needed', 'bad');
+      const name = $('#pN').value.trim(), group = $('#pR').value, role = (S.gcfg.find(g => g.id === group) || {}).office ? 'admin' : 'crew'; if (!name) return toast('Name is needed', 'bad');
+      if (x.id === S.me && role !== 'admin') return toast('That group has no office app: you’d lock yourself out', 'bad');
       try {
-        if (isNew) { let id = slug(name.split(' ')[0]); if (S.people.some(p => p.id === id)) id = slug(name); while (S.people.some(p => p.id === id)) id += '-2'; await backend.set('people/' + id, { name, role, active: true }); }
+        if (isNew) { let id = slug(name.split(' ')[0]); if (S.people.some(p => p.id === id)) id = slug(name); while (S.people.some(p => p.id === id)) id += '-2'; await backend.set('people/' + id, { name, role, group, active: true }); }
         else {
-          const ops = [{ op: 'update', path: 'people/' + x.id, data: { name, role } }];
+          const ops = [{ op: 'update', path: 'people/' + x.id, data: { name, role, group } }];
           for (const u of [x.pinUid, x.emailUid].filter(Boolean)) ops.push({ op: 'set', path: 'uids/' + u, data: { personId: x.id, role: u === x.pinUid && role === 'admin' ? 'crew' : role, active: x.active !== false } });
           await backend.batch(ops); if (x.pinUid) await rebuildRoster();
         }
@@ -2668,6 +2676,30 @@ async function setActive(x) {
   const on = x.active === false, ops = [{ op: 'update', path: 'people/' + x.id, data: { active: on } }];
   for (const u of [x.pinUid, x.emailUid].filter(Boolean)) ops.push({ op: 'update', path: 'uids/' + u, data: { active: on } });
   try { await backend.batch(ops); await rebuildRoster(); toast(on ? 'Turned on' : 'Turned off: they can’t sign in'); } catch (e) { toast(errText(e), 'bad'); }
+}
+
+/* ---------- User groups: what each group can do (Owner edits) ---------- */
+function groupsCard() {
+  const meP = S.people.find(p => p.id === S.me), can = groupOf(S.gcfg, meP).manage || !S.people.some(p => p.group === 'owner');
+  return `<div class="card"><h2>Groups</h2><p class="small muted">What each group can do. Purchase orders at or under the requester’s own limit are approved straight away; bigger ones go to someone whose limit covers them. ${can ? '' : 'Only the Owner can change these.'}</p>
+    <div class="tscroll"><table class="t"><thead><tr><th>Group</th><th>PO approval limit ($)</th>${GROUP_FLAGS.map(([, l]) => `<th>${esc(l)}</th>`).join('')}<th>People</th></tr></thead><tbody>
+    ${S.gcfg.map(g => `<tr><td><b>${esc(g.name)}</b></td><td>${can ? `<input data-glim="${g.id}" type="number" min="0" step="50" value="${g.limit == null ? '' : g.limit}" placeholder="No limit" style="width:110px">` : esc(limitTxt(g.limit))}</td>
+      ${GROUP_FLAGS.map(([k]) => `<td style="text-align:center"><input type="checkbox" data-gf="${g.id}|${k}" ${g[k] ? 'checked' : ''} ${can && !(g.id === 'owner' && (k === 'manage' || k === 'office')) ? '' : 'disabled'} style="width:auto"></td>`).join('')}
+      <td class="small">${esc(S.people.filter(p => p.active !== false && groupId(p) === g.id).map(p => p.name.split(' ')[0]).join(', '))}</td></tr>`).join('')}</tbody></table></div>
+    <p class="small muted">Limit: blank = no limit, 0 = can’t approve. Changing “Office app” for a group takes effect when you next save each person in it.</p>
+    ${can ? '<button class="btn primary" id="gSave" type="button">Save groups</button>' : ''}</div>`;
+}
+function wireGroups(p) {
+  const b = $('#gSave', p); if (!b) return;
+  b.onclick = async () => {
+    const groups = {};
+    for (const g of GROUPS) {
+      const v = $(`[data-glim="${g.id}"]`, p).value.trim(), o = { limit: v === '' ? null : Math.max(0, +v) };
+      for (const [k] of GROUP_FLAGS) o[k] = $(`[data-gf="${g.id}|${k}"]`, p).checked;
+      groups[g.id] = o;
+    }
+    try { await backend.set('meta/groups', { groups }); toast('Groups saved'); } catch (e) { toast(errText(e), 'bad'); }
+  };
 }
 
 /* ---------- Import & backup ---------- */

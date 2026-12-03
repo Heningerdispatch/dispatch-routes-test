@@ -8,7 +8,7 @@ if (!S) { S = window.__MOCK_SEED ? JSON.parse(JSON.stringify(window.__MOCK_SEED)
 S.session = JSON.parse(sessionStorage.getItem(KEY + '-session') || 'null');
 const save = () => { const { session, ...rest } = S; localStorage.setItem(KEY, JSON.stringify(rest)); sessionStorage.setItem(KEY + '-session', JSON.stringify(session || null)); };
 save();
-window.addEventListener('storage', e => { if (e.key === KEY && e.newValue) { const n = JSON.parse(e.newValue); S.docs = n.docs; S.users = n.users; fire(); } });
+window.addEventListener('storage', e => { if (e.key === KEY && e.newValue) { const n = JSON.parse(e.newValue); S.docs = n.docs; S.users = n.users; fire(true); } });
 const authCbs = new Set(), docWatch = new Set(), listWatch = new Set();
 let n = 0;
 const nowSrv = () => ({ seconds: Math.floor(Date.now() / 1000) });
@@ -19,8 +19,8 @@ const OPS = { '==': (a, b) => a === b, '!=': (a, b) => a !== b, 'in': (a, b) => 
   '>=': (a, b) => a != null && a >= b, '>': (a, b) => a != null && a > b, '<=': (a, b) => a != null && a <= b, '<': (a, b) => a != null && a < b };
 const match = (d, wheres) => (wheres || []).every(([f, op, v]) => OPS[op] ? OPS[op](d[f], v) : true);
 const rows = (coll, wheres) => Object.entries(S.docs).filter(([p, d]) => collOf(p) === coll && match(d, wheres)).map(([p, d]) => ({ id: idOf(p), ...JSON.parse(JSON.stringify(d)) }));
-function fire() {
-  save();
+function fire(fromOtherTab) {
+  if (!fromOtherTab) save();   // another tab's change: just tell our listeners (writing it back could undo that tab's newer writes)
   for (const w of docWatch) { const d = S.docs[w.path]; w.cb(d ? { id: idOf(w.path), ...JSON.parse(JSON.stringify(d)) } : null, { pending: false, fromCache: false }); }
   for (const w of listWatch) w.cb(rows(w.coll, w.wheres), { pending: false, fromCache: false });
 }
