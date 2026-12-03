@@ -275,3 +275,9 @@ dialog.podlg { width: min(760px, 100vw) }
 .poline { display: grid; grid-template-columns: 1fr 64px 92px auto; gap: 6px; align-items: center }
 @media (max-width: 420px) { .poline { grid-template-columns: 1fr 56px 80px auto } }
 .pototal { margin-top: 8px; padding: 8px 10px; border-radius: 8px; background: color-mix(in srgb, var(--line) 40%, transparent) }
+
+/* Assets */
+.astiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; margin: 10px 0 }
+.astile { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 10px 12px; border: 1.5px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--fg); cursor: pointer; text-align: left }
+.astile b { font-size: 1.4rem } .astile span { font-size: .8rem; color: var(--muted) }
+.astile.on { border-color: #1d5fa8; box-shadow: 0 0 0 2px color-mix(in srgb, #1d5fa8 30%, transparent) }

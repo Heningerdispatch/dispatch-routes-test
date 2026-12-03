@@ -6,6 +6,7 @@ import {
 } from './common.js';
 import { startClock, stopClock } from './timeclock.js';
 import { startPO, crewPOs, poBadge } from './purchasing.js';
+import { startAssets } from './assets.js';
 
 const app = $('#app');
 const S = { user: null, ident: null, event: null, active: [], routes: [], people: [], sites: {}, visits: [], visitsMeta: {}, route: null, crew: null, unsubs: [] };
@@ -99,6 +100,7 @@ function startWatches() {
   S.unsubs.push(backend.watchList('sites', [], ss => { S.sites = Object.fromEntries(ss.map(s => [s.id, s])); got.sites = true; if (ready()) render(); }, fail));
   S.flha = flhaCfg(null);
   S.unsubs.push(backend.watch('meta/flha', d => { S.flha = flhaCfg(d); }, () => {}));
+  S.unsubs.push(startAssets({ backend, me: myId, people: () => S.people, pname: personName }));
   S.unsubs.push(startPO({ backend, app: 'crew', me: myId, people: () => S.people, sites: () => S.sites, pname: personName,
     changed: () => { const n = poBadge(); $('#poBtn').textContent = n ? `🧾 POs (${n})` : '🧾 POs'; } }));
   // Time clock: dispatched snow routes give a start time (the route's crew start time, or any time once the event is running with none set).

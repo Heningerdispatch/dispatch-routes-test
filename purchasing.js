@@ -3,6 +3,7 @@
 // Flow: Waiting for approval → Approved (buy it, quote the PO number) → Received (receipt photo, final amount) → Entered in QuickBooks (closed).
 import { $, $$, esc, t12, day, toast, errText, twoTap, shrinkPhoto } from './common.js';
 import { groupsCfg, groupOf, canApprove, limitTxt } from './groups.js';
+import { assetList, assetLabel, assetByUnit } from './assets.js';
 
 export const PO_CATS = ['Parts & repairs', 'Fuel', 'Salt, sand & ice melt', 'Shop supplies', 'Small tools', 'Equipment rental', 'Subcontractor', 'Safety & PPE', 'Office', 'Other'];
 export const PO_ST = { pending: ['Waiting for approval', 'amber'], approved: ['Approved', 'blue'], received: ['Received', 'green'], closed: ['Entered in QuickBooks', 'grey'], rejected: ['Not approved', 'red'], cancelled: ['Cancelled', 'grey'] };
@@ -22,6 +23,7 @@ const pn = id => CX.pname(id);
 const posFor = () => { resub(); return myGroup().poAll ? X.pos : X.pos.filter(p => p.by === me()); };
 // Waiting for me: over the requester's own limit, within mine, and not my own request.
 const waitingForMe = () => X.pos.filter(p => p.status === 'pending' && p.by !== me() && canApprove(X.gcfg, mePerson(), poTotals(p).total));
+export const allPOs = () => X.pos;
 export const poBadge = () => { resub(); return waitingForMe().length; };
 
 export function startPO(ctx) {
@@ -103,7 +105,8 @@ function poForm(po) {
   const d = dlg(isNew ? 'New purchase order' : `Change ${po.no}`, `<datalist id="poVend">${X.vendors.map(v => `<option value="${esc(v.name)}">`).join('')}</datalist>
     <label class="f" for="pfV">Vendor</label><input id="pfV" list="poVend" value="${esc(po.vendor || '')}" placeholder="e.g. Brandt, Princess Auto, Fountain Tire" autocomplete="off">
     <div class="two"><div><label class="f" for="pfC">Category</label><select id="pfC">${PO_CATS.map(c => `<option ${c === po.cat ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></div>
-      <div><label class="f" for="pfU">Unit / equipment (optional)</label><input id="pfU" value="${esc(po.unit || '')}" placeholder="e.g. Truck 12, Loader 3"></div></div>
+      <div><label class="f" for="pfU">Unit / equipment (optional)</label><input id="pfU" list="poUnits" value="${esc(po.unit || '')}" placeholder="Unit #, e.g. HV-021" autocomplete="off"><div class="small muted" id="pfUl"></div></div></div>
+    <datalist id="poUnits">${assetList().filter(a => a.active !== false).map(a => `<option value="${esc(a.unit)}">${esc(assetLabel(a) + (a.desc ? ' · ' + a.desc : ''))}</option>`).join('')}</datalist>
     <label class="f" for="pfJ">Job or site (optional)</label><input id="pfJ" list="poSites" value="${esc(po.job || '')}" placeholder="Shop / overhead, or pick a site"><datalist id="poSites"><option value="Shop / overhead">${sites.map(s => `<option value="${esc(s.name)}">`).join('')}</datalist>
     <label class="f">Items</label><div class="polines" id="pfL">${po.lines.map(lineRow).join('')}</div><button class="btn sm" id="pfAdd" type="button">+ Add item</button>
     <label class="chk" style="margin-top:10px"><input type="checkbox" id="pfG" ${po.gst === false ? '' : 'checked'}> Add GST (5%)</label>
@@ -122,11 +125,12 @@ function poForm(po) {
   const wireLines = () => { $$('#pfL input', d).forEach(i => i.oninput = calc); $$('[data-ldel]', d).forEach(b => b.onclick = () => { if ($$('.poline', d).length > 1) { b.closest('.poline').remove(); calc(); } }); };
   $('#pfAdd').onclick = () => { $('#pfL').insertAdjacentHTML('beforeend', lineRow({ qty: 1 }, $$('.poline', d).length)); wireLines(); $$('.poline [data-lf=desc]', d).pop().focus(); };
   $('#pfG').onchange = $('#pfX').onchange = calc; wireLines(); calc();
+  const showU = () => { const as = assetByUnit($('#pfU').value); $('#pfUl').textContent = as ? assetLabel(as) + (as.status && as.status !== 'Operational' ? ' · ' + as.status : '') : ''; }; $('#pfU').oninput = showU; showU();
   async function save() {
     const lines = read(), vendor = $('#pfV').value.trim();
     if (!vendor) return toast('Enter the vendor', 'bad');
     if (!lines.length || lines.some(l => !l.desc)) return toast('Each item needs a description', 'bad');
-    const data = { vendor, cat: $('#pfC').value, unit: $('#pfU').value.trim(), job: $('#pfJ').value.trim(), lines, gst: $('#pfG').checked, notes: $('#pfN').value.trim(), urgent: $('#pfX').checked };
+    const asset = assetByUnit($('#pfU').value), data = { vendor, cat: $('#pfC').value, unit: asset ? asset.unit : $('#pfU').value.trim(), assetId: asset ? asset.id : null, job: $('#pfJ').value.trim(), lines, gst: $('#pfG').checked, notes: $('#pfN').value.trim(), urgent: $('#pfX').checked };
     const t = poTotals(data); data.total = Math.round(t.total * 100) / 100;
     try {
       if (!X.vendors.some(v => v.name.toLowerCase() === vendor.toLowerCase())) CX.backend.set('vendors/' + CX.backend.newId(), { name: vendor, by: me(), at: Date.now() }).catch(() => {});
