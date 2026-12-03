@@ -9,6 +9,7 @@ import { startPO, poTab, poBadge, allPOs } from './purchasing.js';
 import { startAssets, assetsTab } from './assets.js';
 import { startWO, woTab, openWO, wosFor, newWOForm, reportForm, preuseForm, printSheet, allWOs } from './workorders.js';
 import { maintFor } from './checklists.js';
+import { startNektar, fuelFor, historyCard, wireHistory } from './nektar.js';
 import { GROUPS, GROUP_FLAGS, groupsCfg, groupId, groupOf, limitTxt } from './groups.js';
 
 const app = $('#app');
@@ -85,7 +86,8 @@ function start() {
   S.gcfg = groupsCfg(null); S.unsubs.push(backend.watch('meta/groups', d => { S.gcfg = groupsCfg(d); if (S.tab === 'people') draw(); }, () => {}));
   S.unsubs.push(startPO({ backend, app: 'office', me: () => S.me, people: () => S.people, sites: () => S.sites, pname, company: () => S.company || {}, draw, changed: draw }));
   S.unsubs.push(startAssets({ backend, me: () => S.me, people: () => S.people, pname, draw, pos: allPOs, changed: () => { if (S.tab === 'assets' || S.tab === 'wo') draw(); },
-    wos: wosFor, openWO, newWO: newWOForm, report: reportForm, preuse: preuseForm, printBlank: a => printSheet(null, maintFor(a)) }));
+    wos: wosFor, fuel: fuelFor, openWO, newWO: newWOForm, report: reportForm, preuse: preuseForm, printBlank: a => printSheet(null, maintFor(a)) }));
+  S.unsubs.push(startNektar({ backend, sites: () => S.sites, dialog }));
   S.unsubs.push(startWO({ backend, app: 'office', me: () => S.me, people: () => S.people, pname, draw, changed: draw }));
   initTime({ backend, unsubs: S.unsubs, me: () => S.me, people: () => S.people, pname, dialog, draw, tab: () => S.tab, company: () => S.company || {} });
   setInterval(() => { if (S.tab === 'dash' || S.tab === 'time') draw(); }, 60000);
@@ -2714,12 +2716,12 @@ function wireGroups(p) {
 
 /* ---------- Import & backup ---------- */
 function data(p) {
-  p.innerHTML = `${companyCard()}${jobCodesCard()}${siteMapsCard()}<div class="card"><h2>Import starting data</h2><p>Loads sites, routes and people from the file Claude prepared. Existing sites and routes with the same names are replaced; snow events and visits are not touched.</p>
+  p.innerHTML = `${historyCard()}${companyCard()}${jobCodesCard()}${siteMapsCard()}<div class="card"><h2>Import starting data</h2><p>Loads sites, routes and people from the file Claude prepared. Existing sites and routes with the same names are replaced; snow events and visits are not touched.</p>
       <input type="file" id="imp" accept=".json,application/json"><div class="err" id="ierr"></div></div>
     <div class="card"><h2>Import people &amp; PINs</h2><p>Loads the people file Claude prepared from your employee list: updates each person’s full name and sets their PIN (last 4 digits of their phone). New people are added as crew. It takes a few seconds per person; keep this page open until it says done.</p>
       <input type="file" id="impP" accept=".json,application/json"><div id="impPlog" class="small" style="white-space:pre-line;margin-top:8px">${esc(S.impLog || '')}</div></div>
     <div class="card"><h2>Backup</h2><p>Saves everything (sites, routes, people, snow events and visits) as one file you can keep.</p><button class="btn" id="bak" type="button">Save backup file</button></div>`;
-  wireCompany();
+  wireCompany(); wireHistory(p);
   $('#smNone').onclick = noMapList;
   $('#jcNone').onclick = noCodeList;
   $('#dupGo').onclick = dupList;

@@ -267,7 +267,7 @@ export function woTab(p) {
 function viewPreuse(id) {
   const x = W.pre.find(y => y.id === id); if (!x) return;
   dlg(`Pre-use: ${x.unit}`, `<p>${esc(day(x.at))} ${esc(t12(x.at))} · ${esc(pn(x.by))}${x.job ? ' · ' + esc(x.job) : ''}${x.meter != null ? ' · ' + esc(x.meter + ' ' + x.meterKind) : ''}</p>
-    <table class="t">${x.items.map(i => `<tr><td>${esc(i.t)}</td><td>${i.ok ? '✓' : '<b style="color:#b8323a">✗ defect</b>'}</td></tr>`).join('')}</table>
+    <table class="t">${x.items.map(i => `<tr><td>${esc(i.t)}</td><td>${i.ok ? '✓' : i.ok === false ? '<b style="color:#b8323a">✗ defect</b>' : '<span class="muted">not ticked</span>'}</td></tr>`).join('')}</table>${x.imported ? `<p class="small muted">From Nektar${x.nPhotos ? ` · ${x.nPhotos} defect photo${x.nPhotos > 1 ? 's' : ''} in Nektar` : ''}</p>` : ''}
     ${x.defects ? `<p><b>Defects:</b> ${esc(x.defects)}</p>` : ''}<p>Status: <b>${esc(x.status)}</b>${x.woNo ? ' · ' + esc(x.woNo) : ''}</p>`, [{ label: 'Close' }]);
 }
 
@@ -295,6 +295,7 @@ export function openWO(id) {
     ${shop && open ? '<button class="btn sm" id="woPo" type="button">+ Order parts (PO)</button>' : ''}
     ${w.work ? `<div class="card" style="padding:10px;margin-top:10px"><b>Record of work</b> · ${esc(pn(w.work.by))} ${esc(day(w.work.at))}<div class="small">Tech hours ${esc(w.work.tech ?? '')}${w.work.meter != null ? ` · ${esc(w.work.meter)} ${a && a.cat === 'Trucks' ? 'km' : 'hrs'}` : ''} · back in service as <b>${esc(w.work.astat || '')}</b></div>
       ${w.work.notes ? `<div style="white-space:pre-wrap">${esc(w.work.notes)}</div>` : ''}${w.work.nextDate || w.work.nextHrs || w.work.nextKm ? `<div class="small">Next service: ${esc([w.work.nextDate ? day(ymdMs(w.work.nextDate)) : '', w.work.nextHrs ? w.work.nextHrs + ' hrs' : '', w.work.nextKm ? Number(w.work.nextKm).toLocaleString() + ' km' : ''].filter(Boolean).join(' · '))}</div>` : ''}</div>` : ''}
+    ${w.nektar ? `<p class="small muted">From Nektar${[w.nektar.reportPhotos ? w.nektar.reportPhotos + ' report photo(s)' : '', w.nektar.repairPhotos ? w.nektar.repairPhotos + ' repair photo(s)' : '', w.nektar.invoicePhotos ? w.nektar.invoicePhotos + ' invoice photo(s)' : ''].filter(Boolean).map(x => ' · ' + x).join('')}${w.nektar.repairPhotos || w.nektar.invoicePhotos || w.nektar.reportPhotos ? ' stay in Nektar' : ''}</p>` : ''}
     ${w.checked ? `<p class="small">✓ Checked by ${esc(pn(w.checked.by))} ${esc(day(w.checked.at))}</p>` : ''}
     <details><summary class="small">History</summary>${(w.log || []).slice().reverse().map(l => `<div class="small">${esc(day(l.at))} ${esc(t12(l.at))} · ${esc(pn(l.by))}: ${esc(l.what)}</div>`).join('')}</details>`;
   const btns = [];
