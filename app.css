@@ -300,3 +300,14 @@ dialog.podlg { width: min(760px, 100vw) }
 .rpbar span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap } .rpbar i { display: block; height: 14px; border-radius: 4px; background: #1d5fa8 } .rpbar b { text-align: right; font-weight: 600 }
 @media print { .rpbar i { -webkit-print-color-adjust: exact; print-color-adjust: exact } }
 .pophs { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px } .pophs img { height: 120px; max-width: 100%; border-radius: 8px; object-fit: cover } .pophs > div { flex-basis: 100% }
+
+/* Hours this pay period */
+.hrsbars { display: grid; gap: 6px; margin-top: 10px }
+.hrsbar { display: grid; grid-template-columns: minmax(110px, 200px) 1fr 70px 80px; gap: 10px; align-items: center; font-size: .9rem }
+.hrsbar i { position: relative; display: block; height: 14px; border-radius: 7px; background: color-mix(in srgb, var(--line) 60%, transparent); overflow: hidden }
+.hrsbar i b { position: absolute; inset: 0 auto 0 0; background: #1f8a4c; border-radius: 7px }
+.hrsbar.amber i b { background: #c96a12 } .hrsbar.red i b { background: #b8323a }
+.hrsbar i em { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--fg); opacity: .35 }
+.hrsbar strong { text-align: right } .hrsbar small { color: var(--muted) } .hrsbar.red small { color: #b8323a; font-weight: 700 }
+@media (max-width: 560px) { .hrsbar { grid-template-columns: 1fr 64px; } .hrsbar i { grid-column: 1 / -1; order: 3 } .hrsbar small { display: none } }
+.banner.bad { background: #fde8e8; color: #8f1d24; border: 1.5px solid #b8323a }
