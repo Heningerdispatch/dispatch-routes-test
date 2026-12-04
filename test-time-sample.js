@@ -1,0 +1,69 @@
+// TEST COPY ONLY: fills the time clock with made-up hours over the last three pay periods (Nov 4 – today),
+// so the Time tab, approvals, overtime, banked hours and leave can be tried. Uses whoever is in the test data.
+import { calcSheet, periodOf } from './timeclock.js';
+
+const KEY = 'mock-backend-v1', H = 3600e3, DAY = 864e5;
+const at = (k, hh, mm = 0) => { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d, hh, mm).getTime(); };
+const ymd = ms => { const d = new Date(ms); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const YARD = { lat: 51.01185, lon: -114.06036, acc: 12 };
+
+export function addSample() {
+  const S = JSON.parse(localStorage.getItem(KEY) || '{"docs":{},"users":{}}'), D = S.docs;
+  for (const k of Object.keys(D)) if (/^(punches|leave|tsheets|shifts)\//.test(k)) delete D[k];
+  let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647, jit = (m) => Math.round((rnd() - 0.5) * 2 * m);
+  const people = Object.entries(D).filter(([k, p]) => k.startsWith('people/') && p.active !== false).map(([k, p]) => ({ id: k.slice(7), ...p }));
+  const crew = people.filter(p => p.role !== 'admin').slice(0, 10), office = people.filter(p => p.role === 'admin');
+  if (!crew.length) return alert('No crew in the test data to give hours to.');
+  const shop = crew.find(p => p.group === 'shop') || crew[0], day = crew.find(p => p !== shop && /sally/i.test(p.name)) || crew[1] || shop;
+  const night = crew.filter(p => p !== shop && p !== day), banker = night[1] || night[0];
+  // People: office staff are salaried (leave only); the shop foreman banks overtime; crews are paid overtime unless they bank it.
+  for (const p of office) D['people/' + p.id].time = { pay: 'salary', ot: 'none', sched: null, bankStart: 0, bankAsOf: '' };
+  for (const p of crew) D['people/' + p.id].time = { pay: 'hourly', ot: p === shop || p === banker ? 'bank' : 'pay', sched: p === shop || p === day ? { days: [1, 2, 3, 4, 5], start: '07:00' } : null, bankStart: p === shop ? 6 : 0, bankAsOf: p === shop ? '2026-11-03' : '' };
+  const ops = office.find(p => /art/i.test(p.name)) || office[0], fin = office.find(p => /dianna/i.test(p.name)) || office[0], owner = office.find(p => /jody/i.test(p.name));
+  D['meta/time'] = { radius: 250, early: 15, yards: [], opsBy: ops ? [ops.id] : [], finBy: [fin, owner].filter(Boolean).map(p => p.id), anchor: '2026-12-02' };
+
+  const now = Date.now(), snow = ['2026-11-07', '2026-11-08', '2026-11-12', '2026-11-19', '2026-11-20', '2026-11-21', '2026-11-26', '2026-11-29', '2026-12-02', '2026-12-03'];
+  let n = 0; const punch = (pid, inMs, outMs, extra = {}) => { if (inMs > now) return; const id = 'smp' + (++n);
+    D['punches/' + id] = { personId: pid, inMs, inSrv: inMs, inGeo: YARD, inAt: 'Heninger Yard 1', inM: 40, status: outMs && outMs <= now ? 'closed' : 'open', src: 'app', req: null, ...(outMs && outMs <= now ? { outMs, outSrv: outMs, outGeo: YARD, outAt: 'Heninger Yard 1', outM: 60 } : {}), ...extra }; return id; };
+  for (let t = at('2026-11-04', 0); t <= now; t += DAY) {
+    const k = ymd(t), wd = new Date(t).getDay(), isSnow = snow.includes(k), weekday = wd >= 1 && wd <= 5;
+    // Shop foreman: weekdays 7:00–15:30 (half an hour a day of overtime to bank); stays late on snow days.
+    if (weekday && k !== '2026-11-11' && k !== '2026-11-28') punch(shop.id, at(k, 6, 52) + jit(5) * 60e3, at(k, isSnow ? 18 : 15, 30) + jit(10) * 60e3);
+    if (k === '2026-11-28') punch(shop.id, at(k, 6, 55), at(k, 11, 0));
+    // Day crew (sidewalks + sanding): weekdays, and long days when it snows.
+    if (k !== '2026-11-11' && k !== '2026-11-27' && (weekday || isSnow)) punch(day.id, at(k, isSnow ? 5 : 7, 0) + jit(6) * 60e3, at(k, isSnow ? 17 : 15, 30) + jit(12) * 60e3);
+    // Night crews: overnight snow shifts (belong to the day they start), plus a couple of shop days a week.
+    night.forEach((p, i) => {
+      if (isSnow) {
+        const len = p === night[0] && k === '2026-11-21' ? 13.5 : 9.5 + rnd() * 3;
+        const s = at(k, 20, 0) + (i * 10 + jit(8)) * 60e3, e = s + len * H;
+        if (p === night[0] && k === '2026-11-26') punch(p.id, s, s + 16 * H, { outAt: '', status: 'closed', payIn: null, edits: [{ by: fin ? fin.id : 'jody', at: at('2026-11-27', 10), note: 'Forgot to clock out. Clock-out set to 6:00 AM, confirmed with Art' }], outMs: at('2026-11-27', 6) });
+        else if (k === '2026-12-02' && p === (night[1] || night[0])) punch(p.id, at(k, 19, 20), e, { reqStart: at(k, 20, 0), payIn: at(k, 20, 0), req: { why: ['early'], note: 'Art asked us to load salt early', ok: true, by: ops ? ops.id : 'art', at: at('2026-12-03', 9) } });
+        else punch(p.id, s, e);
+      } else if ((wd === 2 || wd === 4) && i < 2) punch(p.id, at(k, 7, 30) + jit(5) * 60e3, at(k, 15, 0) + jit(10) * 60e3);
+    });
+  }
+  // Waiting for the office: the shop foreman clocked in this morning away from the yard.
+  punch(shop.id, now - 25 * 60e3, null, { inAt: '', inM: 6400, inGeo: { lat: 51.137, lon: -113.99, acc: 15 }, req: { why: ['far'], note: 'Picking up hydraulic hoses at Brandt on the way in', ok: null } });
+  // Leave: stat holiday, sick days, vacation (salaried staff too), banked time off.
+  let l = 0; const leave = (pid, k, kind, hrs, note = '') => { D['leave/smp' + (++l)] = { personId: pid, day: k, kind, hrs, note, by: fin ? fin.id : 'jody', at: at(k, 9) }; };
+  leave(shop.id, '2026-11-11', 'holiday', 8, 'Remembrance Day'); leave(day.id, '2026-11-11', 'holiday', 8, 'Remembrance Day');
+  leave(day.id, '2026-11-27', 'sick', 8, 'Flu'); leave(shop.id, '2026-11-28', 'banked', 4, 'Afternoon off');
+  if (owner) { leave(owner.id, '2026-11-24', 'vacation', 8); leave(owner.id, '2026-11-25', 'vacation', 8); }
+  if (ops) leave(ops.id, '2026-12-01', 'sick', 8, 'Doctor');
+  // Scheduled Saturday shift.
+  D['shifts/smp1'] = { startMs: at('2026-12-05', 7), people: [shop.id, night[0] && night[0].id].filter(Boolean), note: 'Saturday yard cleanup', by: ops ? ops.id : 'art' };
+  // Approvals: Nov 4–17 approved by Ops and final; Nov 18 – Dec 1 Ops has looked at some, one question waiting for Ops.
+  const punches = Object.entries(D).filter(([k]) => k.startsWith('punches/')).map(([k, v]) => ({ id: k.slice(8), ...v }));
+  const lv = Object.entries(D).filter(([k]) => k.startsWith('leave/')).map(([k, v]) => ({ id: k.slice(6), ...v }));
+  const P1 = periodOf(at('2026-11-10', 12)), P2 = periodOf(at('2026-11-25', 12));
+  for (const p of [...crew, ...office]) {
+    const person = { id: p.id, ...D['people/' + p.id] }, s1 = calcSheet(person, P1, punches, lv, null).s;
+    if (s1.worked || s1.paid) D[`tsheets/${P1.key}_${p.id}`] = { personId: p.id, period: P1.key, notes: [], ops: ops ? { by: ops.id, at: at('2026-11-18', 9) } : null, fin: { by: fin ? fin.id : 'jody', at: at('2026-11-18', 14) }, snap: JSON.parse(JSON.stringify({ ...s1, weeks: undefined })) };
+    if (p === shop || p === day) D[`tsheets/${P2.key}_${p.id}`] = { personId: p.id, period: P2.key, notes: [], ops: ops ? { by: ops.id, at: at('2026-12-02', 8) } : null };
+    if (p === night[0]) D[`tsheets/${P2.key}_${p.id}`] = { personId: p.id, period: P2.key, notes: [{ by: fin ? fin.id : 'jody', at: at('2026-12-02', 10), text: 'Nov 21 is 13.5 hrs. Was he on the loader all night, or should it be cut back?', to: 'ops' }] };
+  }
+  localStorage.setItem(KEY, JSON.stringify(S));
+  alert('Sample hours added: Nov 4 to today, for ' + crew.map(p => p.name.split(' ')[0]).join(', ') + ' (and leave for office staff). Open the Time tab.');
+  location.reload();
+}
