@@ -107,7 +107,7 @@ function startWatches() {
     changed: () => { const n = poBadge(); $('#poBtn').textContent = n ? `🧾 POs (${n})` : '🧾 POs'; } }));
   // Time clock: dispatched snow routes give a start time (the route's crew start time, or any time once the event is running with none set).
   startClock({ backend, me: myId, person: () => S.people.find(p => p.id === myId()), sites: () => S.sites,
-    starts: () => S.active.flatMap(ev => evRoutes(ev).filter(r => crewOf(ev, r).includes(myId())).map(r => { const c = callOf(ev, r.id); return c ? { ms: c, label: r.label } : { any: true, label: (ev.name || 'Snow event') + ' · ' + r.label }; })) });
+    starts: () => S.active.flatMap(ev => evRoutes(ev).filter(r => crewOf(ev, r).includes(myId())).map(r => { const c = callOf(ev, r.id), sites = (r.stops || []).map(x => x.siteId); return c ? { ms: c, label: r.label, sites, route: true } : { any: true, label: (ev.name || 'Snow event') + ' · ' + r.label, sites, route: true }; })) });
 }
 let visitUnsub = null, visitFor = null;
 function watchVisits() {
