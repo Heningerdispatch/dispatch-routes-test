@@ -60,6 +60,10 @@ export function addSample() {
   // One ticket done before clocking in (shows in the report as outside a clocked shift).
   const mikeR = routes.find(r => night[1] && (r.members || []).includes(night[1].id));
   if (mikeR && D['events/smp-2026-11-29']) D['visits/smp' + (++vn)] = { eventId: 'smp-2026-11-29', routeId: mikeR.id, siteId: mikeR.stops[0].siteId, n: 1, status: 'done', crew: [night[1].id], startMs: at('2026-11-29', 19, 25), endMs: at('2026-11-29', 19, 50), startBy: night[1].id, endBy: night[1].id, addrTicks: [], nfMs: at('2026-11-29', 19, 49) };
+  // Sample wages (kept apart from people records) and job codes on sample sites that have none.
+  for (const k of Object.keys(D)) if (k.startsWith('payrates/')) delete D[k];
+  crew.forEach((p, i) => { D['payrates/' + p.id] = { rate: [32, 28, 24, 23.5, 25, 26][i % 6], by: 'sample', at: now }; });
+  Object.keys(D).filter(k => k.startsWith('sites/') && !D[k].jobCode).forEach((k, i) => { D[k].jobCode = 'TST-' + String(i + 1).padStart(4, '0'); });
   // Waiting for the office: the shop foreman clocked in this morning away from the yard.
   punch(shop.id, now - 25 * 60e3, null, { inAt: '', inM: 6400, inGeo: { lat: 51.137, lon: -113.99, acc: 15 }, req: { why: ['far'], note: 'Picking up hydraulic hoses at Brandt on the way in', ok: null } });
   // Leave: stat holiday, sick days, vacation (salaried staff too), banked time off.

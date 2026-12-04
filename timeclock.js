@@ -228,13 +228,15 @@ function myHours(back = 0) {
 /* =====================================================================================
    OFFICE APP: Time tab
    ===================================================================================== */
-const T = { det: {}, punches: [], open: [], leave: [], tsheets: [], shifts: [], cfg: timeCfg(null), raw: null, P: null, w: [], sheet: null };
+const T = { rates: {}, det: {}, punches: [], open: [], leave: [], tsheets: [], shifts: [], cfg: timeCfg(null), raw: null, P: null, w: [], sheet: null };
 let OX = null;
 export function initTime(ctx) {
   OX = ctx; const be = ctx.backend, fail = e => toast(errText(e), 'bad');
   ctx.unsubs.push(be.watch('meta/time', d => { T.raw = d; T.cfg = timeCfg(d); if (!T.P) setPeriod(periodOf(Date.now(), T.cfg.anchor)); redraw(); }, () => { if (!T.P) setPeriod(periodOf(Date.now(), T.cfg.anchor)); }));
   ctx.unsubs.push(be.watchList('punches', [['status', '==', 'open']], ps => { T.open = ps; redraw(); }, fail));
   ctx.unsubs.push(be.watchList('tsheets', [], ts => { T.tsheets = ts; redraw(); }, fail));
+  // Wage rates live apart from people records (crews can read people; only the office reads pay rates).
+  ctx.unsubs.push(be.watchList('payrates', [], rs => { T.rates = Object.fromEntries(rs.map(r => [r.id, r])); }, () => {}));
   ctx.unsubs.push(be.watchList('shifts', [['startMs', '>=', Date.now() - 14 * DAY]], ss => { T.shifts = ss.sort((a, b) => a.startMs - b.startMs); redraw(); }, fail));
   ctx.unsubs.push(() => T.w.forEach(u => u()));
 }
@@ -377,11 +379,13 @@ function personTime(x) {
     <label class="f">Usual work days</label><div>${[1, 2, 3, 4, 5, 6, 0].map(d => `<label class="chk"><input type="checkbox" data-wd="${d}" ${sc.days.includes(d) ? 'checked' : ''}> ${WD[d]}</label>`).join(' ')}</div>
     <label class="f" for="ptSt">Usual start time</label><input id="ptSt" type="time" value="${esc(sc.start || '')}">
     <div class="two"><div><label class="f" for="ptB">Banked hours brought forward</label><input id="ptB" type="number" step="0.25" min="0" value="${+t.bankStart || ''}"></div>
-      <div><label class="f" for="ptBd">As of (end of the pay period they were earned)</label><input id="ptBd" type="date" value="${esc(t.bankAsOf || '')}"></div></div>`,
+      <div><label class="f" for="ptBd">As of (end of the pay period they were earned)</label><input id="ptBd" type="date" value="${esc(t.bankAsOf || '')}"></div></div>
+    <label class="f" for="ptR">Hourly wage ($) <span class="muted small">office only, for labour cost by job code</span></label><input id="ptR" type="number" step="0.01" min="0" inputmode="decimal" value="${esc((T.rates[x.id] || {}).rate ?? '')}">`,
     [{ label: 'Cancel' }, { label: 'Save', cls: 'primary', run: async d => {
       const days = $$('[data-wd]').filter(c => c.checked).map(c => +c.dataset.wd), start = $('#ptSt').value;
       const time = { pay: $('#ptPay').value, ot: $('#ptOt').value, sched: days.length && start ? { days, start } : null, bankStart: Math.max(0, +$('#ptB').value || 0), bankAsOf: $('#ptBd').value || '' };
-      try { await OX.backend.update('people/' + x.id, { time }); d.close(); toast('Saved'); } catch (e) { toast(errText(e), 'bad'); }
+      const rate = $('#ptR').value;
+      try { await OX.backend.update('people/' + x.id, { time }); if (rate !== String((T.rates[x.id] || {}).rate ?? '')) await OX.backend.set('payrates/' + x.id, { rate: rate === '' ? null : +rate, by: OX.me(), at: Date.now() }); d.close(); toast('Saved'); } catch (e) { toast(errText(e), 'bad'); }
     } }]);
 }
 async function request(kind, id) {

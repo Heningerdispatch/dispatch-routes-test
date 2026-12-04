@@ -2063,38 +2063,52 @@ async function rpSafety() {
     cols: ['Person', 'HL site visits', 'HL visits with FLHA', 'Nektar FLHAs', 'Pre-use inspections', 'Toolbox meetings led', 'Nektar daily logs'], rows };
 }
 // Shifts & sites: each clock-in to clock-out, with the field tickets the person was on inside that shift (no time coding by the crew).
+// Paid time is allocated to job codes: time on site goes to that site's job code, and travel / other time in the shift is shared out
+// in proportion to the time on site. A shift with no field tickets goes to "Shop / no site".
+const NOJOB = 'Shop / no site';
 async function rpShifts() {
-  const from = dayMs(RP.from), to = nextDay(RP.to), hm = ms => { const m = Math.max(0, Math.round(ms / 60000)); return `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`; };
+  const from = dayMs(RP.from), to = nextDay(RP.to), hm = ms => { const m = Math.max(0, Math.round(ms / 60000)); return `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`; }, hrs = ms => Math.round(ms / 36e3) / 100;
   const punches = (await backend.list('punches', [['inMs', '>=', from - 864e5], ['inMs', '<', to]])).filter(p => p.status !== 'deleted' && p.inMs >= from && p.inMs < to && (!RP.person || p.personId === RP.person) && !(p.req && p.req.ok === false));
   const L = await loadVisits(from - 864e5, to + 864e5), done = L.all.filter(v => v.status === 'done' && v.endMs);
-  const pin = p => p.payIn || p.inMs, pout = p => p.outMs || Date.now();
+  const rates = Object.fromEntries((await backend.list('payrates').catch(() => [])).map(r => [r.id, +r.rate || 0]));
+  const pin = p => p.payIn || p.inMs, pout = p => p.outMs || Date.now(), jobOf = v => (S.sites[v.siteId] || {}).jobCode || '(site has no job code)';
   const mine = id => done.filter(v => (v.crew && v.crew.length ? v.crew : [v.startBy]).includes(id));
-  const rows = [], used = new Set(); let tShift = 0, tSite = 0, nShift = 0;
+  const rows = [], used = new Set(), J = {}; let tShift = 0, tSite = 0, nShift = 0;
+  const addJ = (job, pid, direct, share) => { const j = J[job] = J[job] || { direct: 0, share: 0, cost: 0, people: new Set(), sites: new Set() }; j.direct += direct; j.share += share; j.cost += (direct + share) / 36e5 * (rates[pid] || 0); j.people.add(pid); };
   punches.sort((a, b) => pname(a.personId).localeCompare(pname(b.personId)) || a.inMs - b.inMs);
   for (const p of punches) {
     const a = pin(p), b = pout(p), vs = mine(p.personId).filter(v => v.startMs < b + 10 * 60e3 && v.endMs > a - 10 * 60e3).sort((x, y) => x.startMs - y.startMs);
     vs.forEach(v => used.add(p.personId + '|' + v.id));
-    const site = vs.reduce((s, v) => s + (v.endMs - v.startMs), 0), shift = b - a; tShift += shift; tSite += site; nShift++;
+    const site = vs.reduce((s, v) => s + (v.endMs - v.startMs), 0), shift = b - a, other = Math.max(0, shift - site); tShift += shift; tSite += site; nShift++;
+    const byJob = {}; vs.forEach(v => { byJob[jobOf(v)] = (byJob[jobOf(v)] || 0) + (v.endMs - v.startMs); (J[jobOf(v)] = J[jobOf(v)] || { direct: 0, share: 0, cost: 0, people: new Set(), sites: new Set() }).sites.add((S.sites[v.siteId] || {}).name || v.siteId); });
+    if (site) Object.entries(byJob).forEach(([job, ms]) => addJ(job, p.personId, ms, other * ms / site)); else addJ(NOJOB, p.personId, 0, shift);
     rows.push({ sub: true, c: [{ t: pname(p.personId), b: true }, day(a), { t: t12(a) + (p.payIn ? ' (paid from)' : ''), b: true }, { t: p.outMs ? t12(b) + (dateVal(new Date(b)) !== dateVal(new Date(a)) ? ' next day' : '') : 'on the clock', b: true },
-      { t: hm(shift), b: true }, `${vs.length} site${vs.length === 1 ? '' : 's'}`, hm(site), hm(shift - site), shift ? Math.round(site / shift * 100) + '%' : '', [p.inAt ? 'In: ' + p.inAt : p.src === 'office' ? 'Added by office' : '', p.outAt ? 'Out: ' + p.outAt : '', (p.edits || []).length ? 'Edited' : ''].filter(Boolean).join(' · ')] });
+      { t: hm(shift), b: true }, `${vs.length} site${vs.length === 1 ? '' : 's'}`, Object.keys(byJob).length ? Object.entries(byJob).map(([j, ms]) => `${j} ${hm(ms + (site ? other * ms / site : 0))}`).join(', ') : NOJOB, hm(site), hm(other), shift ? Math.round(site / shift * 100) + '%' : '',
+      [p.inAt ? 'In: ' + p.inAt : p.src === 'office' ? 'Added by office' : '', p.outAt ? 'Out: ' + p.outAt : '', (p.edits || []).length ? 'Edited' : ''].filter(Boolean).join(' · ')] });
     let prev = a;
     for (const v of vs) {
-      const s = S.sites[v.siteId] || {}, r = routeById(v.routeId) || {};
-      const out = v.startMs < a ? 'Started before clock-in' : v.endMs > b ? 'Ended after clock-out' : '';
-      rows.push({ v, bad: !!out, c: ['', '', t12(v.startMs), t12(v.endMs), '', { t: s.name || v.siteId, b: true }, hm(v.endMs - v.startMs), v.startMs > prev ? hm(v.startMs - prev) + ' before' : '', '', [out, r.label || '', s.jobCode || ''].filter(Boolean).join(' · ')] });
+      const s = S.sites[v.siteId] || {}, r = routeById(v.routeId) || {}, out = v.startMs < a ? 'Started before clock-in' : v.endMs > b ? 'Ended after clock-out' : '';
+      rows.push({ v, bad: !!out, c: ['', '', t12(v.startMs), t12(v.endMs), '', { t: s.name || v.siteId, b: true }, s.jobCode || '', hm(v.endMs - v.startMs), v.startMs > prev ? hm(v.startMs - prev) + ' before' : '', '', [out, r.label || ''].filter(Boolean).join(' · ')] });
       prev = Math.max(prev, v.endMs);
     }
-    if (vs.length && b > prev) rows.push({ c: ['', '', '', '', '', { t: 'After last site', i: true }, '', hm(b - prev), '', 'Back to the shop, unloading, end of shift'] });
+    if (vs.length && b > prev) rows.push({ c: ['', '', '', '', '', { t: 'After last site', i: true }, '', '', hm(b - prev), '', 'Back to the shop, unloading, end of shift'] });
   }
-  const loose = punches.length || RP.person ? done.filter(v => v.startMs >= from && v.startMs < to).flatMap(v => (v.crew && v.crew.length ? v.crew : [v.startBy]).filter(id => (!RP.person || id === RP.person) && !used.has(id + '|' + v.id)).map(id => ({ id, v }))) : [];
+  const loose = done.filter(v => v.startMs >= from && v.startMs < to).flatMap(v => (v.crew && v.crew.length ? v.crew : [v.startBy]).filter(id => (!RP.person || id === RP.person) && !used.has(id + '|' + v.id)).map(id => ({ id, v })));
   if (loose.length) {
-    rows.push({ sub: true, c: [{ t: 'Field tickets outside any clocked shift', b: true }, '', '', '', '', String(loose.length), '', '', '', 'Forgot to clock in? Check the timesheet.'] });
-    loose.sort((x, y) => x.v.startMs - y.v.startMs).forEach(({ id, v }) => rows.push({ bad: true, v, c: [pname(id), day(v.startMs), t12(v.startMs), t12(v.endMs), '', (S.sites[v.siteId] || {}).name || v.siteId, hm(v.endMs - v.startMs), '', '', (routeById(v.routeId) || {}).label || ''] }));
+    rows.push({ sub: true, c: [{ t: 'Field tickets outside any clocked shift', b: true }, '', '', '', '', String(loose.length), '', '', '', '', 'Forgot to clock in? Check the timesheet. Not allocated to job codes.'] });
+    loose.sort((x, y) => x.v.startMs - y.v.startMs).forEach(({ id, v }) => rows.push({ bad: true, v, c: [pname(id), day(v.startMs), t12(v.startMs), t12(v.endMs), '', (S.sites[v.siteId] || {}).name || v.siteId, jobOf(v), hm(v.endMs - v.startMs), '', '', (routeById(v.routeId) || {}).label || ''] }));
   }
+  // Labour by job code.
+  const jobs = Object.entries(J).sort((a, b) => (b[1].direct + b[1].share) - (a[1].direct + a[1].share)), anyRate = Object.values(rates).some(r => r > 0);
+  rows.push({ sub: true, c: [{ t: 'Labour by job code', b: true }, '', '', '', { t: 'Paid hrs', b: true }, { t: 'Sites', b: true }, { t: 'Job code', b: true }, { t: 'On site', b: true }, { t: 'Travel / other', b: true }, '', { t: anyRate ? 'Labour $ (base wage)' : 'People', b: true }] });
+  for (const [job, j] of jobs) rows.push({ c: ['', '', '', '', { t: String(hrs(j.direct + j.share)), b: true, csv: hrs(j.direct + j.share).toFixed(2) }, [...j.sites].join(', '), { t: job, b: true }, hm(j.direct), hm(j.share), '', anyRate ? { t: '$' + j.cost.toFixed(2), csv: j.cost.toFixed(2) } : [...j.people].map(pname).join(', ')] });
+  const noRate = [...new Set(punches.map(p => p.personId))].filter(id => !rates[id]);
   return { title: `Shifts & sites · ${RP.person ? pname(RP.person) + ' · ' : ''}${day(from)}${RP.to !== RP.from ? ' to ' + day(to - 1) : ''}`, file: `Shifts and sites ${RP.from} to ${RP.to}`,
     notes: [`${nShift} shifts · ${hm(tShift)} paid (clock in to clock out) · ${hm(tSite)} on site (field tickets) · ${hm(tShift - tSite)} travel, loading and other · ${tShift ? Math.round(tSite / tShift * 100) : 0}% of paid time on site`,
-      'Each shift is the time-clock punch; the sites under it are the field tickets that person was on during it. Crews don’t code time to jobs: this is worked out for them.'],
-    cols: ['Person', 'Date', 'In / site start', 'Out / site end', 'Paid', 'Site', 'On site', 'Travel / gap', 'On site %', 'Route · job code / notes'], rows };
+      'Job codes: time on site goes to that site’s job code; travel and other time in the shift is shared out in proportion to time on site. A shift with no field tickets goes to “' + NOJOB + '”.',
+      anyRate ? `Labour $ = allocated hours × each person’s base wage (Time tab → People). Overtime premium isn’t included.${noRate.length ? ' No wage set for: ' + noRate.map(pname).join(', ') + '.' : ''}` : 'Set wages in Time tab → People (office only) to see labour dollars by job code.'],
+    cols: ['Person', 'Date', 'In / site start', 'Out / site end', 'Paid', 'Site', 'Job code', 'On site', 'Travel / gap', 'On site %', 'Route / notes'], rows,
+    bars: { title: 'Paid hours by job code', items: jobs.slice(0, 12).map(([job, j]) => [job, hrs(j.direct + j.share)]), fmt: n => n.toFixed(2) + ' h' } };
 }
 const RUN = { event: rpEvent, site: rpSite, day: rpDay, billing: rpBilling, hours: rpHours, problems: rpProblems, calls: rpCalls, timing: rpTiming, flha: rpFlha,
   fleet: rpFleet, maint: rpMaint, wolog: rpWolog, preuse: rpPreuse, fuel: rpFuel, po: rpPO, safety: rpSafety, shifts: rpShifts };
