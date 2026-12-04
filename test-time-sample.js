@@ -9,7 +9,7 @@ const YARD = { lat: 51.01185, lon: -114.06036, acc: 12 };
 
 export function addSample() {
   const S = JSON.parse(localStorage.getItem(KEY) || '{"docs":{},"users":{}}'), D = S.docs;
-  for (const k of Object.keys(D)) if (/^(punches|leave|tsheets|shifts)\//.test(k)) delete D[k];
+  for (const k of Object.keys(D)) if (/^(punches|leave|tsheets|shifts)\//.test(k) || /^(visits|events)\/smp/.test(k)) delete D[k];
   let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647, jit = (m) => Math.round((rnd() - 0.5) * 2 * m);
   const people = Object.entries(D).filter(([k, p]) => k.startsWith('people/') && p.active !== false).map(([k, p]) => ({ id: k.slice(7), ...p }));
   const crew = people.filter(p => p.role !== 'admin').slice(0, 10), office = people.filter(p => p.role === 'admin');
@@ -43,6 +43,23 @@ export function addSample() {
       } else if ((wd === 2 || wd === 4) && i < 2) punch(p.id, at(k, 7, 30) + jit(5) * 60e3, at(k, 15, 0) + jit(10) * 60e3);
     });
   }
+  // Field tickets inside each snow-night and day-crew shift: the person's route stops, with travel between them.
+  const routes = Object.entries(D).filter(([k, r]) => k.startsWith('routes/') && !r.archived).map(([k, r]) => ({ id: k.slice(7), ...r }));
+  snow.forEach(k => { const s0 = at(k, 19, 30); if (s0 < now) D['events/smp-' + k] = { name: 'Snow ' + k.slice(5), routes: routes.map(r => r.id), startMs: s0, endMs: Math.min(now - 60e3, s0 + 15 * H), active: false, startedBy: ops ? ops.id : 'jody', snowCm: 3 + Math.round(rnd() * 9) }; });
+  let vn = 0;
+  for (const [pk, pu] of Object.entries(D).filter(([k]) => k.startsWith('punches/'))) {
+    const k = ymd(pu.inMs), ev = D['events/smp-' + k]; if (!ev || !pu.outMs) continue;
+    const mine = routes.filter(r => (r.members || []).includes(pu.personId)); if (!mine.length) continue;
+    let t = (pu.payIn || pu.inMs) + (20 + jit(8)) * 60e3, guard = 0;
+    for (let lap = 0; lap < 2 && guard < 40; lap++) for (const r of mine) for (const st of r.stops || []) {
+      guard++; const on = (15 + rnd() * 30) * 60e3; if (t + on > pu.outMs - 35 * 60e3) continue;
+      D['visits/smp' + (++vn)] = { eventId: 'smp-' + k, routeId: r.id, siteId: st.siteId, n: lap + 1, status: 'done', crew: [pu.personId], startMs: t, endMs: t + on, startBy: pu.personId, endBy: pu.personId, addrTicks: [], nfMs: t + on - 60e3 };
+      t += on + (10 + rnd() * 15) * 60e3;
+    }
+  }
+  // One ticket done before clocking in (shows in the report as outside a clocked shift).
+  const mikeR = routes.find(r => night[1] && (r.members || []).includes(night[1].id));
+  if (mikeR && D['events/smp-2026-11-29']) D['visits/smp' + (++vn)] = { eventId: 'smp-2026-11-29', routeId: mikeR.id, siteId: mikeR.stops[0].siteId, n: 1, status: 'done', crew: [night[1].id], startMs: at('2026-11-29', 19, 25), endMs: at('2026-11-29', 19, 50), startBy: night[1].id, endBy: night[1].id, addrTicks: [], nfMs: at('2026-11-29', 19, 49) };
   // Waiting for the office: the shop foreman clocked in this morning away from the yard.
   punch(shop.id, now - 25 * 60e3, null, { inAt: '', inM: 6400, inGeo: { lat: 51.137, lon: -113.99, acc: 15 }, req: { why: ['far'], note: 'Picking up hydraulic hoses at Brandt on the way in', ok: null } });
   // Leave: stat holiday, sick days, vacation (salaried staff too), banked time off.

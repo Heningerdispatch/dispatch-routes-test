@@ -1693,6 +1693,7 @@ const RTYPES = [
   ['problems', 'Problems', 'Complaints and customer call-backs, missed sites, still-open visits, under 5 min, no GPS, started far from site, edited times.'],
   ['timing', 'Route timing', 'Planned hours against actual for each route in each event, to rebalance routes.'],
   ['flha', 'FLHAs', 'Every completed site visit over a date range with its hazard assessment: tasks, hazards and controls, who signed, and any visit missing one. Print the FLHAs from here.'],
+  ['shifts', 'Shifts & sites', 'Each person’s clock-in to clock-out, with the field tickets they were on inside that shift: time on site vs travel and other, and any tickets outside a clocked shift.', 'Time'],
   ['fleet', 'Fleet status', 'Every unit now: status, hours or km, last pre-use, open work orders, next service and registration, grouped by category.', 'Fleet & shop'],
   ['maint', 'Maintenance cost', 'Per unit over a date range: work orders, mechanic hours, parts spend (POs linked to the unit) and fuel, with category totals.', 'Fleet & shop'],
   ['wolog', 'Work orders', 'Every work order opened in a date range: unit, problem, where it came from, status, days to finish, tech hours, parts and mechanic.', 'Fleet & shop'],
@@ -2061,8 +2062,42 @@ async function rpSafety() {
       tb.length ? 'Toolbox topics: ' + [...new Set(tb.flatMap(x => x.d.topics))].slice(0, 8).join('; ') : '', 'Rows in red: site visits in HL without a completed FLHA. Nektar FLHAs count each crew member listed on them.'],
     cols: ['Person', 'HL site visits', 'HL visits with FLHA', 'Nektar FLHAs', 'Pre-use inspections', 'Toolbox meetings led', 'Nektar daily logs'], rows };
 }
+// Shifts & sites: each clock-in to clock-out, with the field tickets the person was on inside that shift (no time coding by the crew).
+async function rpShifts() {
+  const from = dayMs(RP.from), to = nextDay(RP.to), hm = ms => { const m = Math.max(0, Math.round(ms / 60000)); return `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`; };
+  const punches = (await backend.list('punches', [['inMs', '>=', from - 864e5], ['inMs', '<', to]])).filter(p => p.status !== 'deleted' && p.inMs >= from && p.inMs < to && (!RP.person || p.personId === RP.person) && !(p.req && p.req.ok === false));
+  const L = await loadVisits(from - 864e5, to + 864e5), done = L.all.filter(v => v.status === 'done' && v.endMs);
+  const pin = p => p.payIn || p.inMs, pout = p => p.outMs || Date.now();
+  const mine = id => done.filter(v => (v.crew && v.crew.length ? v.crew : [v.startBy]).includes(id));
+  const rows = [], used = new Set(); let tShift = 0, tSite = 0, nShift = 0;
+  punches.sort((a, b) => pname(a.personId).localeCompare(pname(b.personId)) || a.inMs - b.inMs);
+  for (const p of punches) {
+    const a = pin(p), b = pout(p), vs = mine(p.personId).filter(v => v.startMs < b + 10 * 60e3 && v.endMs > a - 10 * 60e3).sort((x, y) => x.startMs - y.startMs);
+    vs.forEach(v => used.add(p.personId + '|' + v.id));
+    const site = vs.reduce((s, v) => s + (v.endMs - v.startMs), 0), shift = b - a; tShift += shift; tSite += site; nShift++;
+    rows.push({ sub: true, c: [{ t: pname(p.personId), b: true }, day(a), { t: t12(a) + (p.payIn ? ' (paid from)' : ''), b: true }, { t: p.outMs ? t12(b) + (dateVal(new Date(b)) !== dateVal(new Date(a)) ? ' next day' : '') : 'on the clock', b: true },
+      { t: hm(shift), b: true }, `${vs.length} site${vs.length === 1 ? '' : 's'}`, hm(site), hm(shift - site), shift ? Math.round(site / shift * 100) + '%' : '', [p.inAt ? 'In: ' + p.inAt : p.src === 'office' ? 'Added by office' : '', p.outAt ? 'Out: ' + p.outAt : '', (p.edits || []).length ? 'Edited' : ''].filter(Boolean).join(' · ')] });
+    let prev = a;
+    for (const v of vs) {
+      const s = S.sites[v.siteId] || {}, r = routeById(v.routeId) || {};
+      const out = v.startMs < a ? 'Started before clock-in' : v.endMs > b ? 'Ended after clock-out' : '';
+      rows.push({ v, bad: !!out, c: ['', '', t12(v.startMs), t12(v.endMs), '', { t: s.name || v.siteId, b: true }, hm(v.endMs - v.startMs), v.startMs > prev ? hm(v.startMs - prev) + ' before' : '', '', [out, r.label || '', s.jobCode || ''].filter(Boolean).join(' · ')] });
+      prev = Math.max(prev, v.endMs);
+    }
+    if (vs.length && b > prev) rows.push({ c: ['', '', '', '', '', { t: 'After last site', i: true }, '', hm(b - prev), '', 'Back to the shop, unloading, end of shift'] });
+  }
+  const loose = punches.length || RP.person ? done.filter(v => v.startMs >= from && v.startMs < to).flatMap(v => (v.crew && v.crew.length ? v.crew : [v.startBy]).filter(id => (!RP.person || id === RP.person) && !used.has(id + '|' + v.id)).map(id => ({ id, v }))) : [];
+  if (loose.length) {
+    rows.push({ sub: true, c: [{ t: 'Field tickets outside any clocked shift', b: true }, '', '', '', '', String(loose.length), '', '', '', 'Forgot to clock in? Check the timesheet.'] });
+    loose.sort((x, y) => x.v.startMs - y.v.startMs).forEach(({ id, v }) => rows.push({ bad: true, v, c: [pname(id), day(v.startMs), t12(v.startMs), t12(v.endMs), '', (S.sites[v.siteId] || {}).name || v.siteId, hm(v.endMs - v.startMs), '', '', (routeById(v.routeId) || {}).label || ''] }));
+  }
+  return { title: `Shifts & sites · ${RP.person ? pname(RP.person) + ' · ' : ''}${day(from)}${RP.to !== RP.from ? ' to ' + day(to - 1) : ''}`, file: `Shifts and sites ${RP.from} to ${RP.to}`,
+    notes: [`${nShift} shifts · ${hm(tShift)} paid (clock in to clock out) · ${hm(tSite)} on site (field tickets) · ${hm(tShift - tSite)} travel, loading and other · ${tShift ? Math.round(tSite / tShift * 100) : 0}% of paid time on site`,
+      'Each shift is the time-clock punch; the sites under it are the field tickets that person was on during it. Crews don’t code time to jobs: this is worked out for them.'],
+    cols: ['Person', 'Date', 'In / site start', 'Out / site end', 'Paid', 'Site', 'On site', 'Travel / gap', 'On site %', 'Route · job code / notes'], rows };
+}
 const RUN = { event: rpEvent, site: rpSite, day: rpDay, billing: rpBilling, hours: rpHours, problems: rpProblems, calls: rpCalls, timing: rpTiming, flha: rpFlha,
-  fleet: rpFleet, maint: rpMaint, wolog: rpWolog, preuse: rpPreuse, fuel: rpFuel, po: rpPO, safety: rpSafety };
+  fleet: rpFleet, maint: rpMaint, wolog: rpWolog, preuse: rpPreuse, fuel: rpFuel, po: rpPO, safety: rpSafety, shifts: rpShifts };
 
 function rpFilters() {
   // From / To with quick picks. Pick the same date in both for one day.
@@ -2082,6 +2117,7 @@ function rpFilters() {
   if (t === 'day') return rangeOf('dFrom', 'dTo') + '<p class="small muted" style="margin:4px 0 0">For one day, pick the same date in both (or tap Today / Yesterday).</p>';
   if (t === 'flha') return rangeOf('dFrom', 'dTo') + `<div class="row" style="margin-top:6px"><label class="grow">Crew member<select id="rpPerson"><option value="">Everyone</option>${S.people.slice().sort((a, b) => a.name.localeCompare(b.name)).map(x => `<option value="${esc(x.id)}" ${RP.person === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>
     <label style="display:flex;gap:6px;align-items:center;padding-top:18px"><input type="checkbox" id="rpMiss" ${RP.missOnly ? 'checked' : ''} style="width:auto"> Only visits missing an FLHA</label></div>`;
+  if (t === 'shifts') return range + `<div class="row" style="margin-top:6px"><label class="grow">Person<select id="rpPerson"><option value="">Everyone</option>${S.people.slice().sort((a, b) => a.name.localeCompare(b.name)).map(x => `<option value="${esc(x.id)}" ${RP.person === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label></div>`;
   if (t === 'hours') return `<label class="f" style="margin-top:0">Person</label><select id="rpPerson"><option value="">Everyone</option>${S.people.slice().sort((a, b) => a.name.localeCompare(b.name)).map(x => `<option value="${esc(x.id)}" ${RP.person === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>${range}`;
   if (t === 'billing') {
     const ms = Array.from({ length: 13 }, (_, i) => { const d = d0(); d.setDate(1); d.setMonth(d.getMonth() - i); return mKey(d.getTime()); });
