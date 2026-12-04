@@ -12,6 +12,7 @@ import { maintFor } from './checklists.js';
 import { startNektar, fuelFor, historyCard, wireHistory } from './nektar.js';
 import { startContracts, contractsTab } from './contracts.js';
 import { GROUPS, GROUP_FLAGS, groupsCfg, groupId, groupOf, limitTxt } from './groups.js';
+import { startTickets, canEditTickets, editTicket, meltBags } from './ticketedit.js';
 
 const app = $('#app');
 const S = { user: null, ident: null, me: null, events: [], viewEventId: null, repEventId: null, routes: [], sites: {}, people: [], visitsBy: {}, crewsBy: {}, calls: [], monthVis: [], shift: {}, watchers: {}, tab: lsGet('dr-admin-tab', 'dash'), unsubs: [] };
@@ -93,6 +94,7 @@ function start() {
     loadVisits: async (a, b) => (await loadVisits(a, b)).inRange, count: (id, kind, vis) => svcInfo(id, null, kind, vis).count,
     isCheck: v => { const r = routeById(v.routeId); return !!r && (r.plan === 'checks' || (r.plan === 'quick' && r.svc === 'checks')); } }));
   S.unsubs.push(startWO({ backend, app: 'office', me: () => S.me, people: () => S.people, pname, draw, changed: draw }));
+  S.unsubs.push(startTickets({ backend, me: () => S.me, people: () => S.people, pname, sites: () => S.sites || {} }));
   initTime({ backend, unsubs: S.unsubs, sites: () => S.sites || {}, me: () => S.me, people: () => S.people, pname, dialog, draw, tab: () => S.tab, company: () => S.company || {} });
   setInterval(() => { if (S.tab === 'dash' || S.tab === 'time') draw(); }, 60000);
 }
@@ -620,7 +622,7 @@ function routeDetail(rid, eid) {
       ${s.skip ? ` <span class="flag amber">${esc(s.skip.why || 'Skipped')}</span>` : ''}
       ${svs.map(sv => ` <span class="flag ${sv.extra ? 'red' : 'green'}">${esc(svcText(sv))}${sv.extra ? ': extra billing' : ''}</span>`).join('')}
       ${vs.length ? vs.map(v => `<div class="small">${v.status === 'done' ? '✓' : '●'} ${visitLine(v, s.site)}
-        <span class="noprint">${v.status === 'done' ? `<button class="link" data-tk="${v.id}" type="button">🧾 Field ticket</button> · ` : ''}${v.status === 'open' ? `<button class="link" data-close="${v.id}" type="button">Close now</button> · ` : ''}<button class="link" data-edit="${v.id}" type="button">Edit times</button> · <button class="link" data-del="${v.id}" type="button">Delete</button></span></div>`).join('')
+        <span class="noprint">${v.status === 'done' ? `<button class="link" data-tk="${v.id}" type="button">🧾 Field ticket</button> · ` : ''}${v.status === 'open' ? `<button class="link" data-close="${v.id}" type="button">Close now</button> · ` : ''}${v.status === 'done' ? (canEditTickets() ? `<button class="link" data-tke="${v.id}" type="button">✏️ Edit ticket</button>` : '') : `<button class="link" data-edit="${v.id}" type="button">Edit times</button>`} · <button class="link" data-del="${v.id}" type="button">Delete</button></span></div>`).join('')
         : `<div class="small muted">${s.skip ? 'Not needed tonight' : 'Not visited'}</div>`}
       ${acts ? `<div class="small noprint" style="margin-top:3px">${acts}</div>` : ''}</div><span></span></div>`;
   }).join('');
@@ -629,6 +631,7 @@ function routeDetail(rid, eid) {
   $$('[data-close]', d).forEach(b => twoTap(b, 'Tap again to close it now', () => upd(b.dataset.close, { status: 'done', endMs: Date.now(), endBy: S.me, editedBy: S.me, editedMs: Date.now() }, rid, eid)));
   $$('[data-del]', d).forEach(b => twoTap(b, 'Tap again to delete this visit', () => backend.del('visits/' + b.dataset.del).then(() => { toast('Visit deleted'); again(); }).catch(e => toast(errText(e), 'bad'))));
   $$('[data-edit]', d).forEach(b => b.onclick = () => editVisit(b.dataset.edit, rid, eid));
+  $$('[data-tke]', d).forEach(b => b.onclick = () => { d.close(); editTicket(visitsOf(eid).find(v => v.id === b.dataset.tke), () => routeDetail(rid, eid)); });
   $$('[data-tk]', d).forEach(b => b.onclick = () => openTickets(visitsOf(eid).filter(v => v.id === b.dataset.tk)));
   $$('[data-smv]', d).forEach(b => b.onclick = () => openSiteMap(b.dataset.smv));
   $$('[data-skip]', d).forEach(b => b.onclick = () => skipForm(rid, eid, b.dataset.skip));
@@ -1485,6 +1488,8 @@ function coHeaderHTML() {
   const c = S.company || {}, logo = c.logo || LOGO_URL(), contact = [c.address || CO_DEFAULT.address, c.phone || CO_DEFAULT.phone, c.email || CO_DEFAULT.email, c.web].filter(Boolean);
   return `<header><div class="logo"><img src="${esc(logo)}" alt=""></div><div class="co"><b>${esc(c.name || CO_DEFAULT.name)}</b>${contact.map(x => `<div>${esc(x)}</div>`).join('')}</div></header>`;
 }
+// Was this field changed by the office? Visits edited before `orig` was kept count as changed times.
+const tkCh = (v, k) => { if (!v.editedBy) return false; if (!v.orig) return k !== 'melt'; return k === 'melt' ? meltBags(v.orig.melt) !== meltBags(v.melt) : (v.orig[k] || null) !== (v[k] || null); };
 function ticketHTML(vs) {
   const v0 = vs[0], site = S.sites[v0.siteId] || { name: v0.siteId }, c = S.company || {}, logo = c.logo || LOGO_URL();
   const contact = [c.address || CO_DEFAULT.address, c.phone || CO_DEFAULT.phone, c.email || CO_DEFAULT.email, c.web].filter(Boolean);
@@ -1498,11 +1503,11 @@ function ticketHTML(vs) {
     <h2>Services</h2>
     <table class="svc"><thead><tr><th style="width:27%">Service</th><th style="width:12%">Start</th><th style="width:12%">Complete</th><th style="width:26%">Crew</th><th>Weather at start</th></tr></thead><tbody>
       ${vs.map(v => { const ev = evById(v.eventId), r = routeById(v.routeId), trig = ev && r ? trigOf(ev, r.id) : '';
-        return `<tr><td><b>${svcLines(r).map(esc).join('<br>')}</b>${r && BILL_NOTE[r.bill] ? `<div class="m">${esc(BILL_NOTE[r.bill])}</div>` : ''}${trig || (ev && ev.snowCm != null) ? `<div class="m">${[trig ? 'Trigger: ' + esc(trig) : '', ev && ev.snowCm != null ? esc(ev.snowCm + ' cm snowfall') : ''].filter(Boolean).join(' · ')}</div>` : ''}${meltText(v) ? `<div class="m">Ice melt applied: ${esc(meltText(v))}</div>` : ''}${flhaOk(v.flha) || v.nfMs ? '<div class="m">Hazard assessment (FLHA) done</div>' : ''}</td>
-          <td>${esc(t12(v.startMs))}${v.editedBy ? '*' : ''}</td><td>${v.endMs ? esc(day(v.endMs) === day(v.startMs) ? t12(v.endMs) : dayTime(v.endMs)) + (v.editedBy ? '*' : '') : ''}</td>
+        return `<tr><td><b>${svcLines(r).map(esc).join('<br>')}</b>${r && BILL_NOTE[r.bill] ? `<div class="m">${esc(BILL_NOTE[r.bill])}</div>` : ''}${trig || (ev && ev.snowCm != null) ? `<div class="m">${[trig ? 'Trigger: ' + esc(trig) : '', ev && ev.snowCm != null ? esc(ev.snowCm + ' cm snowfall') : ''].filter(Boolean).join(' · ')}</div>` : ''}${meltText(v) ? `<div class="m">Ice melt applied: ${esc(meltText(v))}${tkCh(v, 'melt') ? '*' : ''}</div>` : ''}${v.tkNote ? `<div class="m">Note: ${esc(v.tkNote)}</div>` : ''}${flhaOk(v.flha) || v.nfMs ? '<div class="m">Hazard assessment (FLHA) done</div>' : ''}</td>
+          <td>${esc(t12(v.startMs))}${tkCh(v, 'startMs') ? '*' : ''}</td><td>${v.endMs ? esc(day(v.endMs) === day(v.startMs) ? t12(v.endMs) : dayTime(v.endMs)) + (tkCh(v, 'endMs') ? '*' : '') : ''}</td>
           <td>${(v.crew || [v.startBy]).map(id => esc(pname(id))).join('<br>')}</td><td>${v.weather ? esc(wxText(v.weather)) : ''}</td></tr>`; }).join('')}
     </tbody></table>
-    ${edited ? '<p class="m">* Time adjusted by the office.</p>' : ''}
+    ${vs.some(v => tkCh(v, 'startMs') || tkCh(v, 'endMs') || tkCh(v, 'melt')) ? '<p class="m">* Adjusted by the office.</p>' : ''}
     ${vs.some(v => flhaOk(v.flha)) ? `<div class="flnote">✓ A field level hazard assessment (FLHA) was completed and signed by the crew at ${vs.length > 1 ? 'each visit' : 'this visit'}.</div>
       <div class="flhasec"><h2>Hazard assessment (FLHA)</h2>${vs.map(v => flhaTicketHTML(v, fnos[v.id])).join('')}</div>` : ''}
     <div class="pho" data-vids="${vs.map(v => esc(v.id)).join(',')}"></div>

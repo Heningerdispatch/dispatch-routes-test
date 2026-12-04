@@ -9,7 +9,7 @@ const YARD = { lat: 51.01185, lon: -114.06036, acc: 12 };
 
 export function addSample() {
   const S = JSON.parse(localStorage.getItem(KEY) || '{"docs":{},"users":{}}'), D = S.docs;
-  for (const k of Object.keys(D)) if (/^(punches|leave|leavereq|tsheets|shifts)\//.test(k) || /^(visits|events)\/smp/.test(k)) delete D[k];
+  for (const k of Object.keys(D)) if (/^(punches|leave|leavereq|tsheets|shifts|devices|selfies)\//.test(k) || /^(visits|events)\/smp/.test(k)) delete D[k];
   let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647, jit = (m) => Math.round((rnd() - 0.5) * 2 * m);
   const people = Object.entries(D).filter(([k, p]) => k.startsWith('people/') && p.active !== false).map(([k, p]) => ({ id: k.slice(7), ...p }));
   const crew = people.filter(p => p.role !== 'admin').slice(0, 10), office = people.filter(p => p.role === 'admin');
@@ -64,6 +64,19 @@ export function addSample() {
   for (const k of Object.keys(D)) if (k.startsWith('payrates/')) delete D[k];
   crew.forEach((p, i) => { D['payrates/' + p.id] = { rate: [32, 28, 24, 23.5, 25, 26][i % 6], by: 'sample', at: now }; });
   Object.keys(D).filter(k => k.startsWith('sites/') && !D[k].jobCode).forEach((k, i) => { D[k].jobCode = 'TST-' + String(i + 1).padStart(4, '0'); });
+  // Phones: everyone has their own. Sally signed in on a new phone this morning (needs the office's OK).
+  const face = (bg, t) => 'data:image/svg+xml;utf8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="300" height="300"><rect width="300" height="300" fill="${bg}"/><circle cx="150" cy="120" r="62" fill="#f1c9a5"/><rect x="70" y="200" width="160" height="110" rx="60" fill="#3a5f8a"/><rect y="262" width="300" height="38" fill="rgba(0,0,0,.6)"/><text x="10" y="288" font-family="sans-serif" font-size="20" fill="#fff">${t}</text></svg>`);
+  crew.forEach(p => { D['devices/' + p.id] = { dev: 'dev-' + p.id, label: p === day ? 'iPhone · Safari' : 'Android phone · Chrome', at: at('2026-11-04', 7) }; });
+  D['devices/' + day.id].ask = { id: 'dev-new-sally', label: 'Android phone · Chrome', at: now - 50 * 60e3 };
+  // Buddy punch: Bob clocked in on Mike's phone 2 minutes after Mike (both with selfies).
+  const pk = Object.keys(D).filter(k => k.startsWith('punches/'));
+  const mk = night[1] && pk.filter(k => D[k].personId === night[1].id).sort((x, y) => D[y].inMs - D[x].inMs)[0];
+  if (mk && night[0]) {
+    const m = D[mk], bk = pk.filter(k => D[k].personId === night[0].id).sort((x, y) => Math.abs(D[x].inMs - m.inMs) - Math.abs(D[y].inMs - m.inMs))[0];
+    Object.assign(m, { dev: 'dev-' + night[1].id, devLabel: 'Android phone · Chrome', selfie: true });
+    if (bk && Math.abs(D[bk].inMs - m.inMs) < 3 * 3600e3) Object.assign(D[bk], { inMs: m.inMs + 2 * 60e3, dev: 'dev-' + night[1].id, devLabel: 'Android phone · Chrome', selfie: true, sharedWith: [night[1].id], req: { why: ['phone', 'shared'], note: 'My phone was dead', ok: null } });
+    pk.filter(k => D[k].selfie).forEach(k => { const pp = D[k]; D['selfies/' + k.slice(8)] = { personId: pp.personId, data: face(pp.personId === night[0].id ? '#b9d4e8' : '#d8e8b9', (D['people/' + pp.personId].name || '') + ' · selfie'), at: pp.inMs }; });
+  }
   // Waiting for the office: the shop foreman clocked in this morning away from the yard.
   punch(shop.id, now - 25 * 60e3, null, { inAt: '', inM: 6400, inGeo: { lat: 51.137, lon: -113.99, acc: 15 }, req: { why: ['far'], note: 'Picking up hydraulic hoses at Brandt on the way in', ok: null } });
   // Leave: stat holiday, sick days, vacation (salaried staff too), banked time off.

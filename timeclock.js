@@ -3,7 +3,7 @@
 import { $, $$, esc, t12, day, toast, errText, getGeo, metres, YARD, parseLatLon, twoTap } from './common.js';
 
 /* ---------- Settings and dates ---------- */
-export const TIME_DEFAULT = { radius: 250, early: 15, warnHrs: 70, maxHrs: 80, callNum: '403-453-1466', notice: 14, routeSites: false, yards: [], opsBy: [], finBy: [], anchor: '2026-12-02' };
+export const TIME_DEFAULT = { radius: 250, early: 15, warnHrs: 70, maxHrs: 80, callNum: '403-453-1466', notice: 14, routeSites: false, phoneLock: true, selfie: true, shareMin: 10, yards: [], opsBy: [], finBy: [], anchor: '2026-12-02' };
 export const timeCfg = m => ({ ...TIME_DEFAULT, ...(m || {}) });
 const HR = 3600e3, DAY = 864e5;
 const pad = n => String(n).padStart(2, '0');
@@ -49,7 +49,7 @@ const outPending = p => !!(p.outReq && p.outReq.ok == null) && p.status !== 'del
 const counted = p => p.status === 'closed' && !(p.req && p.req.ok !== true) && !outPending(p) && p.outMs;
 const payIn = p => p.payIn || p.inMs;
 const hoursOf = p => Math.max(0, (p.outMs - payIn(p)) / HR);
-const WHY = { far: 'not at the shop or their start site', outfar: 'clocked out away from the shop or a job site', outnogps: 'clocked out with no GPS location', early: 'too early for their start time', nogps: 'no GPS location', nosched: 'no start time scheduled' };
+const WHY = { phone: 'not their registered phone', shared: 'someone else clocked in on this phone just before', noselfie: 'no selfie', far: 'not at the shop or their start site', outfar: 'clocked out away from the shop or a job site', outnogps: 'clocked out with no GPS location', early: 'too early for their start time', nogps: 'no GPS location', nosched: 'no start time scheduled' };
 
 // One person's timesheet for one pay period: Alberta overtime is the greater of hours over 8 a day or over 44 a week (weeks start with the pay period).
 /* ---------- Stat holidays (Alberta general holidays), paid at 1.5× when worked ----------
@@ -129,7 +129,7 @@ export function bankInfo(person, tsheets, anchor) {
 /* =====================================================================================
    CREW APP: clock bar
    ===================================================================================== */
-const C = { on: false, unsubs: [], punches: [], shifts: [], tsheets: [], leave: [], lreq: [], cfg: timeCfg(null), timer: null };
+const C = { dev: undefined, on: false, unsubs: [], punches: [], shifts: [], tsheets: [], leave: [], lreq: [], cfg: timeCfg(null), timer: null };
 let CX = null;
 export function startClock(ctx) {
   stopClock(); CX = ctx; C.on = true;
@@ -138,6 +138,13 @@ export function startClock(ctx) {
   C.unsubs.push(ctx.backend.watchList('shifts', [['people', 'array-contains', me]], ss => { C.shifts = ss; drawClock(); }, fail));
   C.unsubs.push(ctx.backend.watchList('tsheets', [['personId', '==', me]], ts => { C.tsheets = ts; }, fail));
   C.unsubs.push(ctx.backend.watchList('leave', [['personId', '==', me]], ls => { C.leave = ls; }, fail));
+  // Phone lock: the first phone someone signs in on becomes theirs. Their PIN on any other phone alerts the office.
+  C.unsubs.push(ctx.backend.watch('devices/' + me, d => {
+    C.dev = d || null; const id = devId();
+    if (!d || !d.dev) ctx.backend.set('devices/' + me, { dev: id, label: devLabel(), at: Date.now() }).catch(() => {});
+    else if (d.dev !== id && !(d.ask && d.ask.id === id)) ctx.backend.update('devices/' + me, { ask: { id, label: devLabel(), at: Date.now() } }).catch(() => {});
+    drawClock();
+  }, () => {}));
   C.unsubs.push(ctx.backend.watchList('leavereq', [['personId', '==', me]], rs => { C.lreq = rs; drawClock(); if ($('#toBody')) timeOff(); }, fail));
   C.unsubs.push(ctx.backend.watch('meta/time', d => { C.cfg = timeCfg(d); drawClock(); }, fail));
   C.timer = setInterval(drawClock, 30000);
@@ -175,6 +182,7 @@ function drawClock() {
     $('#tcOff').onclick = () => timeOff(); return;
   }
   const o = openPunch(), now = Date.now();
+  const phoneNote = wrongPhone() ? `<div class="banner warn small" style="margin:6px 0 0">📱 This isn’t the phone registered to you${C.dev && C.dev.label ? ` (${esc(C.dev.label)})` : ''}. The office has been told. Clock-ins here need their OK.</div>` : '';
   if (o) {
     el.innerHTML = `<div class="tc on"><div class="tcl">⏱ <b>On the clock</b> since ${esc(t12(o.inMs))}${new Date(o.inMs).toDateString() !== new Date().toDateString() ? ' ' + esc(day(o.inMs)) : ''} · ${esc(hm(now - o.inMs))}
       ${pending(o) ? '<div class="small">Waiting for the office to OK your clock-in</div>' : ''}</div>
@@ -188,6 +196,7 @@ function drawClock() {
       <div class="row"><button class="btn sm" type="button" id="tcMine">My hours</button>${toBtn}<button class="btn sm primary" type="button" id="tcIn">Clock in</button></div></div>`;
     $('#tcIn').onclick = clockIn;
   }
+  if (phoneNote) el.insertAdjacentHTML('beforeend', phoneNote);
   $('#tcMine').onclick = () => myHours(0);
   $('#tcOff').onclick = () => timeOff();
 }
@@ -208,6 +217,7 @@ function nearest(g, list = places('out')) {
   return best;
 }
 const atPlace = (g, n) => !!(g && n && n.d - Math.min(g.acc || 0, 150) <= C.cfg.radius);
+const pn2 = id => (CX && CX.pname ? CX.pname(id) : id).split(' ')[0];
 const far = d => d >= 1000 ? (d / 1000).toFixed(1) + ' km' : d + ' m';
 function crewDlg(title, body, buttons) {
   let d = $('#tcDlg');
@@ -216,20 +226,69 @@ function crewDlg(title, body, buttons) {
   for (const b of buttons) { const el = document.createElement('button'); el.type = 'button'; el.className = 'btn ' + (b.cls || ''); el.textContent = b.label; el.onclick = () => b.run ? b.run(d) : d.close(); f.appendChild(el); }
   if (!d.open) d.showModal(); return d;
 }
+
+/* ---------- Phone lock, shared phones, selfies ---------- */
+// Each phone (browser) gets its own id the first time the app opens on it.
+export function devId() { try { let id = localStorage.getItem('hl-dev'); if (!id) { id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8); localStorage.setItem('hl-dev', id); } return id; } catch (e) { return 'unknown'; } }
+export function devLabel() {
+  const u = navigator.userAgent || '', os = /iphone/i.test(u) ? 'iPhone' : /ipad/i.test(u) ? 'iPad' : /android/i.test(u) ? 'Android phone' : /windows/i.test(u) ? 'Windows computer' : /mac/i.test(u) ? 'Mac' : 'Device';
+  const br = /edg\//i.test(u) ? 'Edge' : /crios|chrome/i.test(u) ? 'Chrome' : /fxios|firefox/i.test(u) ? 'Firefox' : /safari/i.test(u) ? 'Safari' : '';
+  return br ? `${os} · ${br}` : os;
+}
+const LAST = 'hl-dev-last';   // who clocked in or out on this phone lately: [{ p, ms }]
+const lastOnPhone = () => { try { return JSON.parse(localStorage.getItem(LAST) || '[]'); } catch (e) { return []; } };
+const notePhone = pid => { try { localStorage.setItem(LAST, JSON.stringify([...lastOnPhone().filter(x => Date.now() - x.ms < DAY), { p: pid, ms: Date.now() }])); } catch (e) {} };
+// Someone else clocked in or out on this phone in the last few minutes.
+const sharedWith = me => lastOnPhone().filter(x => x.p !== me && Date.now() - x.ms < (C.cfg.shareMin || 10) * 60e3).map(x => x.p).filter((x, i, a) => a.indexOf(x) === i);
+const wrongPhone = () => C.cfg.phoneLock && C.dev && C.dev.dev && C.dev.dev !== devId();
+async function selfieData(file, stamp) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((ok, bad) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => bad(new Error('Couldn’t open that photo')); i.src = url; });
+    const k = Math.min(1, 420 / Math.max(img.naturalWidth, img.naturalHeight)), w = Math.round(img.naturalWidth * k), h = Math.round(img.naturalHeight * k);
+    const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d'); x.drawImage(img, 0, 0, w, h);
+    const fs = Math.max(12, Math.round(w / 24)); x.fillStyle = 'rgba(0,0,0,.6)'; x.fillRect(0, h - fs - 10, w, fs + 10); x.fillStyle = '#fff'; x.font = `600 ${fs}px system-ui, sans-serif`; x.textBaseline = 'middle'; x.fillText(stamp, 6, h - fs / 2 - 5, w - 12);
+    return c.toDataURL('image/jpeg', 0.6);
+  } finally { URL.revokeObjectURL(url); }
+}
+// Quick selfie before the clock-in is saved. done(data or null).
+function selfieStep(done) {
+  crewDlg('Quick selfie to clock in', `<p class="small">Take a selfie so the office can see who clocked in. It’s only kept with your time record.</p>
+    <input type="file" id="tcSf" accept="image/*" capture="user" hidden>
+    <div id="tcSfP" style="text-align:center;margin:8px 0"><button class="btn primary" type="button" id="tcSfB" style="font-size:1.1rem;padding:14px 22px">📷 Take selfie</button></div>
+    <button class="link small" type="button" id="tcSfX">Camera won’t work</button>`,
+    [{ label: 'Cancel' }, { label: 'Clock in', cls: 'primary', run: d => { if (!d.dataset.sf) return toast('Take a selfie first', 'bad'); const v = d.dataset.sf; d.dataset.sf = ''; d.close(); done(v); } }]);
+  const d = $('#tcDlg'); d.dataset.sf = '';
+  $('#tcSfB').onclick = () => $('#tcSf').click();
+  $('#tcSf').onchange = async e => {
+    const f = e.target.files && e.target.files[0]; if (!f) return;
+    try { const v = await selfieData(f, `${CX.pname ? CX.pname(CX.me()) : ''} · ${t12(Date.now())}`); d.dataset.sf = v;
+      $('#tcSfP').innerHTML = `<img src="${v}" alt="Your selfie" style="max-width:220px;border-radius:10px;display:block;margin:0 auto 6px"><button class="link small" type="button" id="tcSfB">Retake</button>`; $('#tcSfB').onclick = () => $('#tcSf').click();
+    } catch (err) { toast(errText(err), 'bad'); }
+  };
+  $('#tcSfX').onclick = () => { d.dataset.sf = ''; d.close(); done(null); };
+}
 async function clockIn() {
   const b = $('#tcIn'); if (b) { b.disabled = true; b.textContent = 'Finding you…'; }
   const now = Date.now(), g = await getGeo(), { okNow, later } = nextStart(now), st = okNow || later, n = nearest(g, places('in', st));
   const why = [];
   if (!g) why.push('nogps'); else if (!atPlace(g, n)) why.push('far');
   if (!okNow) why.push(later ? 'early' : 'nosched');
-  const base = { personId: CX.me(), inMs: now, inSrv: CX.backend.serverTime(), inGeo: g || null, inAt: n && atPlace(g, n) ? n.name : '', inM: n ? n.d : null, status: 'open', src: 'app' };
+  if (wrongPhone()) why.push('phone');
+  const others = sharedWith(CX.me()); if (others.length) why.push('shared');
+  const base = { personId: CX.me(), inMs: now, inSrv: CX.backend.serverTime(), inGeo: g || null, inAt: n && atPlace(g, n) ? n.name : '', inM: n ? n.d : null, status: 'open', src: 'app', dev: devId(), devLabel: devLabel() };
+  if (others.length) base.sharedWith = others;
   if (why.includes('early')) base.reqStart = later.ms;
-  const save = req => {
-    const id = CX.backend.newId();
-    CX.backend.set('punches/' + id, { ...base, req }).catch(e => toast(errText(e), 'bad'));
-    C.punches = [...C.punches.filter(p => p.id !== id), { id, ...base, req }]; drawClock();
+  const write = (req, sf) => {
+    const id = CX.backend.newId(), rec = { ...base, req, selfie: !!sf };
+    CX.backend.set('punches/' + id, rec).catch(e => toast(errText(e), 'bad'));
+    if (sf) CX.backend.set('selfies/' + id, { personId: CX.me(), data: sf, at: now }).catch(() => {});
+    notePhone(CX.me());
+    C.punches = [...C.punches.filter(p => p.id !== id), { id, ...rec }]; drawClock();
     toast(req ? 'Clocked in. The office will check it.' : `Clocked in ${t12(now)}${base.inAt ? ' at ' + base.inAt : ''}`);
   };
+  // With selfies on, the selfie comes last. No selfie (camera won't work) means the office checks the clock-in.
+  const save = req => C.cfg.selfie ? selfieStep(sf => write(sf ? req : { ...(req || { note: 'Camera wouldn’t work' }), why: [...((req && req.why) || []), 'noselfie'], ok: null }, sf)) : write(req, null);
   if (!why.length) return save(null);
   drawClock();
   const lines = [];
@@ -237,9 +296,11 @@ async function clockIn() {
   if (why.includes('nogps')) lines.push('Your phone didn’t give a location. Turn on Location for this app, step outside, and try again.');
   if (why.includes('early')) lines.push(`Your start time is <b>${esc(t12(later.ms))}</b>${later.label ? ' (' + esc(later.label) + ')' : ''}. You can clock in from <b>${esc(t12(later.ms - C.cfg.early * 60e3))}</b>.`);
   if (why.includes('nosched')) lines.push('You don’t have a start time from the office right now.');
-  crewDlg('Can’t clock in yet', `${lines.map(l => `<p>${l}</p>`).join('')}
+  if (why.includes('phone')) lines.push(`<b>This isn’t the phone registered to you.</b> Clock in on your own phone. If you have a new phone, tell the office: they can make this one yours.`);
+  if (why.includes('shared')) lines.push(`<b>${esc(others.map(pn2).join(', '))} just clocked in or out on this phone.</b> Everyone clocks in on their own phone.`);
+  crewDlg(why.some(w => w === 'phone' || w === 'shared') ? 'Check before you clock in' : 'Can’t clock in yet', `${lines.map(l => `<p>${l}</p>`).join('')}
     <p class="small muted">If the office asked you to start now, send them a note and clock in. They’ll OK it before payroll.</p>
-    <label class="f" for="tcWhy">Note for the office</label><textarea id="tcWhy" rows="2" placeholder="e.g. Art called me in early for the Strathmore sites"></textarea>`,
+    <label class="f" for="tcWhy">Note for the office</label><textarea id="tcWhy" rows="2" placeholder="${why.includes('phone') || why.includes('shared') ? 'e.g. My phone died, using Mike’s' : 'e.g. Art called me in early for the Strathmore sites'}"></textarea>`,
     [{ label: 'Cancel' }, { label: 'Clock in and ask the office', cls: 'primary', run: d => {
       const note = $('#tcWhy').value.trim(); if (!note) { toast('Add a short note for the office', 'bad'); return; }
       d.close(); save({ why, note, ok: null });
@@ -252,7 +313,7 @@ async function clockOut() {
   const now = Date.now(), g = await getGeo(), n = nearest(g, places('out'));
   const data = { outMs: now, outSrv: CX.backend.serverTime(), outGeo: g || null, outAt: n && atPlace(g, n) ? n.name : '', outM: n ? n.d : null, status: 'closed' };
   const save = outReq => {
-    const d2 = { ...data, outReq };
+    const d2 = { ...data, outReq, outDev: devId() }; notePhone(CX.me());
     CX.backend.update('punches/' + o.id, d2).catch(e => toast(errText(e), 'bad'));
     C.punches = C.punches.map(p => p.id === o.id ? { ...p, ...d2 } : p); drawClock();
     toast(outReq ? 'Clocked out. The office will check the time.' : `Clocked out ${t12(now)} · ${hm(now - o.inMs)}`);
@@ -360,7 +421,7 @@ function askForm(pre) {
 /* =====================================================================================
    OFFICE APP: Time tab
    ===================================================================================== */
-const T = { H: null, lreq: [], yleave: [], rates: {}, det: {}, punches: [], open: [], leave: [], tsheets: [], shifts: [], cfg: timeCfg(null), raw: null, P: null, w: [], sheet: null };
+const T = { devs: [], sf: {}, H: null, lreq: [], yleave: [], rates: {}, det: {}, punches: [], open: [], leave: [], tsheets: [], shifts: [], cfg: timeCfg(null), raw: null, P: null, w: [], sheet: null };
 let OX = null;
 export function initTime(ctx) {
   OX = ctx; const be = ctx.backend, fail = e => toast(errText(e), 'bad');
@@ -372,6 +433,7 @@ export function initTime(ctx) {
   ctx.unsubs.push(be.watchList('shifts', [['startMs', '>=', Date.now() - 14 * DAY]], ss => { T.shifts = ss.sort((a, b) => a.startMs - b.startMs); redraw(); }, fail));
   // Time-off requests from crews, and this year's leave (for vacation balances and who's off).
   ctx.unsubs.push(be.watchList('leavereq', [], rs => { T.lreq = rs; redraw(); }, () => {}));
+  ctx.unsubs.push(be.watchList('devices', [], ds => { T.devs = ds; redraw(); }, () => {}));
   ctx.unsubs.push(be.watchList('leave', [['day', '>=', new Date().getFullYear() + '-01-01']], ls => { T.yleave = ls; redraw(); }, () => {}));
   ctx.unsubs.push(() => T.w.forEach(u => u()));
 }
@@ -430,7 +492,10 @@ export function timeTab(p) {
   const qs = sheets.filter(r => openQ(r.ts));
   const onNow = T.open.filter(o => Date.now() - o.inMs <= 14 * HR).sort((a, b) => a.inMs - b.inMs);
   const need = [
-    ...reqs.map(r => `<li><b>${esc(pn(r.personId))}</b> clocked in ${esc(day(r.inMs))} ${esc(t12(r.inMs))}: ${esc((r.req.why || []).map(w => WHY[w] || w).join(', '))}${r.inM != null ? ` (${esc(far(r.inM))} from ${r.inAt ? esc(r.inAt) : 'the nearest shop or site'})` : ''}. <i>“${esc(r.req.note || '')}”</i>
+    ...T.devs.filter(d => d.ask && d.ask.id !== d.dev).map(d => `<li>📱 <b>${esc(pn(d.id))}</b> signed in on a different phone (${esc(d.ask.label || 'unknown')}, ${esc(day(d.ask.at))} ${esc(t12(d.ask.at))}). Their phone: ${esc(d.label || 'unknown')}, since ${esc(day(d.at))}.
+      <div class="small muted">Only OK it if they told you they have a new phone. Clock-ins on the other phone wait for your OK.</div>
+      <div class="row" style="gap:6px;margin-top:4px"><button class="btn sm primary" data-dv="ok" data-id="${d.id}" type="button">Make this their phone</button><button class="btn sm danger" data-dv="no" data-id="${d.id}" type="button">Not OK (keep their phone)</button></div></li>`),
+    ...reqs.map(r => `<li>${r.selfie ? `<img class="sfth" data-sf="${r.id}" alt="Selfie" title="Selfie at clock-in">` : ''}<b>${esc(pn(r.personId))}</b> clocked in ${esc(day(r.inMs))} ${esc(t12(r.inMs))}: ${esc((r.req.why || []).map(w => WHY[w] || w).join(', '))}${r.inM != null && (r.req.why || []).includes('far') ? ` (${esc(far(r.inM))} from ${r.inAt ? esc(r.inAt) : 'the nearest shop or site'})` : ''}. <i>“${esc(r.req.note || '')}”</i>
       <div class="row" style="gap:6px;margin-top:4px"><button class="btn sm primary" data-rq="ok" data-id="${r.id}" type="button">OK as clocked</button>${r.req.why.includes('early') && r.reqStart ? `<button class="btn sm" data-rq="start" data-id="${r.id}" type="button">OK from start time ${esc(t12(r.reqStart))}</button>` : ''}<button class="btn sm" data-rq="edit" data-id="${r.id}" type="button">Change times</button><button class="btn sm danger" data-rq="no" data-id="${r.id}" type="button">Not OK</button></div></li>`),
     ...T.lreq.filter(r => r.status === 'pending').sort((a, b) => a.from.localeCompare(b.from)).map(reqLine),
     ...outs.map(r => `<li><b>${esc(pn(r.personId))}</b> clocked out ${esc(day(r.outMs))} ${esc(t12(r.outMs))} ${r.outReq.why.includes('outnogps') ? 'with no GPS location' : `${esc(far(r.outReq.m || r.outM || 0))} from the nearest shop or job site${r.outReq.near ? ' (' + esc(r.outReq.near) + ')' : ''}`} (${h2(hoursOf(r))} h shift). <i>“${esc(r.outReq.note || '')}”</i>
@@ -467,6 +532,8 @@ export function timeTab(p) {
   $$('[data-sheet]', p).forEach(b => b.onclick = () => openSheet(b.dataset.sheet));
   $$('[data-rq]', p).forEach(b => b.onclick = () => request(b.dataset.rq, b.dataset.id));
   $$('[data-lr]', p).forEach(b => b.onclick = () => decide(b.dataset.lr, b.dataset.id));
+  $$('[data-dv]', p).forEach(b => b.onclick = () => phoneOk(b.dataset.dv, b.dataset.id));
+  fillSelfies(p);
   $('#tLeave').onclick = () => leaveForm();
   $('#tPunch').onclick = () => punchForm(null);
   $('#tShift').onclick = () => shiftForm();
@@ -499,6 +566,10 @@ function settingsHTML() {
     <div class="two"><div><label class="f" for="tsN">Notice needed for time off (days)</label><input id="tsN" type="number" min="0" max="90" value="${c.notice}"></div>
     <div><label class="chk" style="margin-top:28px"><input type="checkbox" id="tsRS" ${c.routeSites ? 'checked' : ''}> Dispatched crews can clock in at their route’s sites</label></div></div>
     <p class="small muted" style="margin:2px 0 0">Off: crews clock in at the shop unless a scheduled shift starts them at a job site. Turn on for construction season if crews go straight to their route.</p>
+    <h4 style="margin:14px 0 4px">Stopping buddy punching</h4>
+    <label class="chk"><input type="checkbox" id="tsPL" ${c.phoneLock ? 'checked' : ''}> Each person clocks in on their own phone <span class="small muted">(the first phone they sign in on; a different phone needs your OK)</span></label>
+    <label class="chk"><input type="checkbox" id="tsSF" ${c.selfie ? 'checked' : ''}> Selfie at clock-in</label>
+    <label class="f" for="tsSM">Flag a phone used to clock in two people within (minutes)</label><input id="tsSM" type="number" min="1" max="120" value="${c.shareMin}">
     <label class="f" for="tsC">Call-in number (crews call this when they’re sick or can’t make a shift)</label><input id="tsC" type="tel" value="${esc(c.callNum || '')}">
     <label class="f">Operations Manager approval (optional first step)</label><div>${box('ops', c.opsBy)}</div>
     <label class="f">Final approval (can approve without the Operations Manager)</label><div>${box('fin', c.finBy)}</div><p class="small muted">Nobody ticked for final = any office admin can approve.</p>
@@ -516,7 +587,7 @@ function wireSettings() {
       if (!name || !ll) return toast(`Can’t read “${line}”. Use: Name | 51.04, -114.01`, 'bad');
       yards.push({ name, lat: ll.lat, lon: ll.lon });
     }
-    const data = { radius: Math.max(50, +$('#tsR').value || 250), early: Math.max(0, +$('#tsE').value || 0), warnHrs: +$('#tsW').value || 70, maxHrs: +$('#tsX').value || 80, callNum: $('#tsC').value.trim(), notice: Math.max(0, +$('#tsN').value || 0), routeSites: $('#tsRS').checked, yards,
+    const data = { radius: Math.max(50, +$('#tsR').value || 250), early: Math.max(0, +$('#tsE').value || 0), warnHrs: +$('#tsW').value || 70, maxHrs: +$('#tsX').value || 80, callNum: $('#tsC').value.trim(), notice: Math.max(0, +$('#tsN').value || 0), routeSites: $('#tsRS').checked, phoneLock: $('#tsPL').checked, selfie: $('#tsSF').checked, shareMin: Math.max(1, +$('#tsSM').value || 10), yards,
       opsBy: $$('[data-ops]').filter(x => x.checked).map(x => x.dataset.ops), finBy: $$('[data-fin]').filter(x => x.checked).map(x => x.dataset.fin), anchor: T.cfg.anchor };
     try { await OX.backend.set('meta/time', data, { merge: true }); toast('Saved'); } catch (e) { toast(errText(e), 'bad'); }
   };
@@ -574,6 +645,7 @@ function personTime(x) {
       <div><label class="f" for="ptBd">As of (end of the pay period they were earned)</label><input id="ptBd" type="date" value="${esc(t.bankAsOf || '')}"></div></div>
     <label class="chk" style="margin-top:10px"><input type="checkbox" id="ptSO" ${t.statOk ? 'checked' : ''}> Qualifies for stat holiday pay (worked 30+ days in the last 12 months, including before this app)</label>
     <label class="f" for="ptV">Vacation hours per year <span class="muted small">Alberta minimum: 2 weeks (80 h) after 1 year, 3 weeks (120 h) after 5 years</span></label><input id="ptV" type="number" step="1" min="0" value="${+t.vacHrs || ''}">
+    ${(dv => `<p class="small" style="margin-top:10px">📱 <b>Phone:</b> ${dv ? `${esc(dv.label || 'registered')} since ${esc(day(dv.at))}${dv.ask ? ` <span class="tag amber">asked for a new phone</span>` : ''} <button class="link small" type="button" id="ptDev">Reset (their next sign-in becomes their phone)</button>` : 'none yet: the first phone they sign in on becomes theirs.'}</p>`)(T.devs.find(y => y.id === x.id))}
     <label class="f" for="ptR">Hourly wage ($) <span class="muted small">office only, for labour cost by job code</span></label><input id="ptR" type="number" step="0.01" min="0" inputmode="decimal" value="${esc((T.rates[x.id] || {}).rate ?? '')}">`,
     [{ label: 'Cancel' }, { label: 'Save', cls: 'primary', run: async d => {
       const days = $$('[data-wd]').filter(c => c.checked).map(c => +c.dataset.wd), start = $('#ptSt').value;
@@ -581,6 +653,27 @@ function personTime(x) {
       const rate = $('#ptR').value;
       try { await OX.backend.update('people/' + x.id, { time }); if (rate !== String((T.rates[x.id] || {}).rate ?? '')) await OX.backend.set('payrates/' + x.id, { rate: rate === '' ? null : +rate, by: OX.me(), at: Date.now() }); d.close(); toast('Saved'); } catch (e) { toast(errText(e), 'bad'); }
     } }]);
+  const rd = $('#ptDev'); if (rd) twoTap(rd, 'Tap again to reset their phone', () => OX.backend.del('devices/' + x.id).then(() => { rd.parentElement.textContent = '📱 Phone reset: their next sign-in becomes their phone.'; toast('Phone reset'); }).catch(e => toast(errText(e), 'bad')));
+}
+
+/* ---------- Office: phones and selfies ---------- */
+async function phoneOk(kind, pid) {
+  const d = T.devs.find(x => x.id === pid); if (!d || !d.ask) return;
+  const data = kind === 'ok' ? { dev: d.ask.id, label: d.ask.label, at: Date.now(), by: OX.me(), ask: null, prev: { dev: d.dev || null, label: d.label || '', at: d.at || null } } : { ask: null, refused: { ...d.ask, by: OX.me(), at2: Date.now() } };
+  try { await OX.backend.update('devices/' + pid, data); toast(kind === 'ok' ? `That’s now ${pn(pid).split(' ')[0]}’s phone` : 'Kept their phone'); } catch (e) { toast(errText(e), 'bad'); }
+}
+// Selfies load only when shown (they're small photos kept apart from the time records).
+function fillSelfies(root) {
+  $$('img[data-sf]', root).forEach(async img => {
+    const id = img.dataset.sf;
+    if (!(id in T.sf)) { T.sf[id] = null; try { const d = await OX.backend.get('selfies/' + id); T.sf[id] = d ? d.data : ''; } catch (e) { T.sf[id] = ''; } }
+    if (T.sf[id]) { img.src = T.sf[id]; img.onclick = () => showSelfie(id); } else img.remove();
+  });
+}
+function showSelfie(id) {
+  const r = T.punches.concat(T.open).find(x => x.id === id);
+  OX.dialog(`Selfie: ${r ? pn(r.personId) : ''}`, `<img src="${T.sf[id]}" alt="Selfie" style="max-width:100%;border-radius:10px;display:block;margin:0 auto">
+    ${r ? `<p class="small muted">Clocked in ${esc(day(r.inMs))} ${esc(t12(r.inMs))}${r.inAt ? ' at ' + esc(r.inAt) : ''}${r.devLabel ? ' · ' + esc(r.devLabel) : ''}.</p>` : ''}`, [{ label: 'Close' }]);
 }
 async function request(kind, id) {
   const r = T.punches.concat(T.open).find(x => x.id === id); if (!r) return;
@@ -679,6 +772,7 @@ function openSheet(pid, quiet) {
   const ts = tsOf(pid), { s, days, flags, leave } = sheetOf(x), lock = !!(ts && ts.fin), b = bankInfo(x, T.tsheets, T.cfg.anchor), t = ptime(x);
   const P = T.P, rows = [0, 1].map(w => P.days.slice(w * 7, w * 7 + 7).map(k => days[k]).map(d => `<tr class="${holidaysIn(P).some(h => h.k === d.k) ? 'hol' : ''}"><td>${esc(dLabel(d.k))}${holidaysIn(P).filter(h => h.k === d.k).map(h => `<div class="small muted">${esc(h.name)}</div>`).join('')}</td>
     <td>${d.list.map(p => `<div class="${p.req && p.req.ok === false ? 'strike' : ''}">${esc(t12(payIn(p)))} – ${p.outMs ? esc(t12(p.outMs)) + (dayKey(p.outMs) !== d.k ? ' <span class="small muted">next day</span>' : '') : '<i>on the clock</i>'} <span class="small muted">${p.outMs ? h2(hoursOf(p)) + ' h' : ''}${p.inAt ? ' · ' + esc(p.inAt) : p.src === 'office' ? ' · added by office' : ''}</span>
+      ${p.selfie ? ` <button class="link small" data-sfv="${p.id}" type="button">📷 selfie</button>` : ''}${p.req && (p.req.why || []).includes('phone') ? ' <span class="tag amber">other phone</span>' : ''}${p.req && (p.req.why || []).includes('shared') ? ' <span class="tag red">shared phone</span>' : ''}${p.req && (p.req.why || []).includes('noselfie') ? ' <span class="tag grey">no selfie</span>' : ''}
       ${pending(p) ? ' <span class="tag amber">waiting for OK</span>' : ''}${p.req && p.req.ok === false ? ' <span class="tag red">not OK’d</span>' : ''}${(p.edits || []).length ? ' <span class="tag grey" title="' + esc(p.edits.map(e => e.note).join('\n')) + '">edited</span>' : ''}
       ${lock ? '' : `<button class="link small" data-pe="${p.id}" type="button">change</button>`}</div>`).join('')}
       ${d.leave.map(l => `<div class="small">${esc(LEAVE[l.kind])} ${h2(l.hrs)} h${l.note ? ' · ' + esc(l.note) : ''} ${lock ? '' : `<button class="link small" data-ld="${l.id}" type="button">remove</button>`}</div>`).join('')}</td>
@@ -711,6 +805,7 @@ function openSheet(pid, quiet) {
   const d = OX.dialog(`Timesheet: ${x.name}`, body, btns); d.classList.add('wide');
   if (!d._tsClose) { d._tsClose = true; d.addEventListener('close', () => { T.sheet = null; d.classList.remove('wide'); }); }
   $$('[data-pe]', d).forEach(b2 => b2.onclick = () => punchForm(T.punches.find(p => p.id === b2.dataset.pe)));
+  $$('[data-sfv]', d).forEach(b2 => b2.onclick = async () => { const id = b2.dataset.sfv; if (!T.sf[id]) { const x = await OX.backend.get('selfies/' + id).catch(() => null); T.sf[id] = x ? x.data : ''; } if (T.sf[id]) showSelfie(id); else toast('No selfie saved', 'bad'); });
   $$('[data-ld]', d).forEach(b2 => twoTap(b2, 'tap again', () => OX.backend.del('leave/' + b2.dataset.ld).catch(e => toast(errText(e), 'bad'))));
   if ($('#shAddP')) $('#shAddP').onclick = () => punchForm(null);
   if ($('#shAddL')) $('#shAddL').onclick = () => leaveForm(pid);

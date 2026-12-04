@@ -7,6 +7,7 @@ import {
 import { startClock, stopClock } from './timeclock.js';
 import { startPO, crewPOs, poBadge } from './purchasing.js';
 import { startAssets } from './assets.js';
+import { startTickets, canEditTickets, recentTickets } from './ticketedit.js';
 import { startWO, equipMenu, openWO, wosFor, newWOForm, reportForm, preuseForm, printSheet } from './workorders.js';
 
 const app = $('#app');
@@ -106,7 +107,8 @@ function startWatches() {
   S.unsubs.push(startPO({ backend, app: 'crew', me: myId, people: () => S.people, sites: () => S.sites, pname: personName,
     changed: () => { const n = poBadge(); $('#poBtn').textContent = n ? `🧾 POs (${n})` : '🧾 POs'; } }));
   // Time clock: dispatched snow routes give a start time (the route's crew start time, or any time once the event is running with none set).
-  startClock({ backend, me: myId, person: () => S.people.find(p => p.id === myId()), sites: () => S.sites,
+  S.unsubs.push(startTickets({ backend, me: myId, people: () => S.people, pname: personName, sites: () => S.sites || {} }));
+  startClock({ backend, me: myId, pname: personName, person: () => S.people.find(p => p.id === myId()), sites: () => S.sites,
     starts: () => S.active.flatMap(ev => evRoutes(ev).filter(r => crewOf(ev, r).includes(myId())).map(r => { const c = callOf(ev, r.id), sites = (r.stops || []).map(x => x.siteId); return c ? { ms: c, label: r.label, sites, route: true } : { any: true, label: (ev.name || 'Snow event') + ' · ' + r.label, sites, route: true }; })) });
 }
 let visitUnsub = null, visitFor = null;
@@ -760,6 +762,7 @@ $('#menuBtn').onclick = () => {
   b.innerHTML = `<p class="muted small">Signed in as <b>${esc(personName(myId()))}</b>${S.event ? ' · ' + esc(S.event.name || '') + ' (started ' + esc(dayTime(S.event.startMs)) + ')' : ''}</p>
     <div class="acts">
       ${S.event && S.route ? '<button class="btn full" data-m="route" type="button">Change route</button><button class="btn full" data-m="crew" type="button">Change tonight’s crew</button>' : ''}
+      ${canEditTickets() ? '<button class="btn full" data-m="tickets" type="button">✏️ Fix a field ticket</button>' : ''}
       ${installEvt ? '<button class="btn full" data-m="install" type="button">Install app on this phone</button>' : ''}
       <button class="btn full danger" data-m="out" type="button">Sign out</button>
     </div>
@@ -769,6 +772,7 @@ $('#menuBtn').onclick = () => {
     const m = x.dataset.m; $('#menu').close();
     if (m === 'route') { preview = null; lsSet(PICK, null); lsSet(HOME, null); render(); }
     if (m === 'crew') { lsSet(crewKey(), null); render(); }
+    if (m === 'tickets') recentTickets();
     if (m === 'install' && installEvt) { installEvt.prompt(); installEvt = null; }
     if (m === 'out') { preview = null; backend.signOut(); }
   });
