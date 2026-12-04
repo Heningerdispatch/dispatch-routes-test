@@ -9,7 +9,7 @@ const YARD = { lat: 51.01185, lon: -114.06036, acc: 12 };
 
 export function addSample() {
   const S = JSON.parse(localStorage.getItem(KEY) || '{"docs":{},"users":{}}'), D = S.docs;
-  for (const k of Object.keys(D)) if (/^(punches|leave|tsheets|shifts)\//.test(k) || /^(visits|events)\/smp/.test(k)) delete D[k];
+  for (const k of Object.keys(D)) if (/^(punches|leave|leavereq|tsheets|shifts)\//.test(k) || /^(visits|events)\/smp/.test(k)) delete D[k];
   let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647, jit = (m) => Math.round((rnd() - 0.5) * 2 * m);
   const people = Object.entries(D).filter(([k, p]) => k.startsWith('people/') && p.active !== false).map(([k, p]) => ({ id: k.slice(7), ...p }));
   const crew = people.filter(p => p.role !== 'admin').slice(0, 10), office = people.filter(p => p.role === 'admin');
@@ -72,6 +72,17 @@ export function addSample() {
   leave(day.id, '2026-11-27', 'sick', 8, 'Flu'); leave(shop.id, '2026-11-28', 'banked', 4, 'Afternoon off');
   if (owner) { leave(owner.id, '2026-11-24', 'vacation', 8); leave(owner.id, '2026-11-25', 'vacation', 8); }
   if (ops) leave(ops.id, '2026-12-01', 'sick', 8, 'Doctor');
+  // Vacation entitlement, and time-off requests from crews: some waiting, one approved, one not approved.
+  crew.forEach((p, i) => { D['people/' + p.id].time.vacHrs = i % 2 ? 80 : 120; });
+  if (owner) D['people/' + owner.id].time.vacHrs = 160; if (ops) D['people/' + ops.id].time.vacHrs = 120; if (fin) D['people/' + fin.id].time.vacHrs = 120;
+  const days = (a, b) => { const o = []; for (let t = at(a, 12); t <= at(b, 12); t += DAY) { const w = new Date(t).getDay(); if (w % 6) o.push(ymd(t)); } return o; };
+  const ask = (id, pid, kind, a, b, hrs, note, extra = {}) => { D['leavereq/' + id] = { personId: pid, kind, from: a, to: b, wk: true, days: days(a, b), hrs, note, status: 'pending', at: now - 2 * DAY, ...extra }; };
+  ask('smp1', day.id, 'vacation', '2026-12-21', '2026-12-23', 8, 'Family in Kelowna for Christmas');
+  if (night[0]) ask('smp2', night[0].id, 'unpaid', '2026-12-09', '2026-12-09', 4, 'Dentist in the morning');
+  if (night[1]) ask('smp3', night[1].id, 'vacation', '2026-12-28', '2026-12-31', 8, 'Ski trip', { status: 'denied', reply: 'We’re short that week for storms. Can you take Jan 11–14 instead?', by: ops ? ops.id : 'art', at2: now - DAY });
+  ask('smp4', shop.id, 'banked', '2026-12-11', '2026-12-11', 4, 'Friday afternoon off', { status: 'approved', by: ops ? ops.id : 'art', at2: now - DAY, leaveIds: ['smpq1'] });
+  D['leave/smpq1'] = { personId: shop.id, day: '2026-12-11', kind: 'banked', hrs: 4, note: 'Friday afternoon off', by: ops ? ops.id : 'art', at: now - DAY, reqId: 'smp4' };
+  if (night[2]) ask('smp5', night[2].id, 'sick', ymd(now), ymd(now), 8, 'Flu');
   // Scheduled Saturday shift.
   D['shifts/smp1'] = { startMs: at('2026-12-05', 7), people: [shop.id, night[0] && night[0].id].filter(Boolean), note: 'Saturday yard cleanup', by: ops ? ops.id : 'art' };
   // Approvals: Nov 4–17 approved by Ops and final; Nov 18 – Dec 1 Ops has looked at some, one question waiting for Ops.

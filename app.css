@@ -311,3 +311,11 @@ dialog.podlg { width: min(760px, 100vw) }
 .hrsbar strong { text-align: right } .hrsbar small { color: var(--muted) } .hrsbar.red small { color: #b8323a; font-weight: 700 }
 @media (max-width: 560px) { .hrsbar { grid-template-columns: 1fr 64px; } .hrsbar i { grid-column: 1 / -1; order: 3 } .hrsbar small { display: none } }
 .banner.bad { background: #fde8e8; color: #8f1d24; border: 1.5px solid #b8323a }
+/* Time off (crew) */
+#tcDlg .seg { display: flex; gap: 6px } #tcDlg .seg button { flex: 1; padding: 10px 6px; border-radius: 8px; border: 1.5px solid var(--line); background: var(--panel); color: var(--fg); font-weight: 700 }
+#tcDlg .seg button[aria-pressed="true"] { background: #1d5fa8; border-color: #1d5fa8; color: #fff }
+.tobal { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 8px }
+.tobal > div { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; display: flex; flex-direction: column }
+.tobal b { font-size: 1.3rem } .tobal small { color: var(--muted) } .tobal small.warn { color: #c96a12; font-weight: 600 }
+.toreq { display: flex; justify-content: space-between; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line) }
+.tooff { display: grid; grid-template-columns: 1fr; gap: 4px } .tooff li { margin: 2px 0 }
