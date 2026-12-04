@@ -82,7 +82,6 @@ export function addSample() {
   if (night[1]) ask('smp3', night[1].id, 'vacation', '2026-12-28', '2026-12-31', 8, 'Ski trip', { status: 'denied', reply: 'We’re short that week for storms. Can you take Jan 11–14 instead?', by: ops ? ops.id : 'art', at2: now - DAY });
   ask('smp4', shop.id, 'banked', '2026-12-11', '2026-12-11', 4, 'Friday afternoon off', { status: 'approved', by: ops ? ops.id : 'art', at2: now - DAY, leaveIds: ['smpq1'] });
   D['leave/smpq1'] = { personId: shop.id, day: '2026-12-11', kind: 'banked', hrs: 4, note: 'Friday afternoon off', by: ops ? ops.id : 'art', at: now - DAY, reqId: 'smp4' };
-  if (night[2]) ask('smp5', night[2].id, 'sick', ymd(now), ymd(now), 8, 'Flu');
   // Scheduled Saturday shift.
   D['shifts/smp1'] = { startMs: at('2026-12-05', 7), people: [shop.id, night[0] && night[0].id].filter(Boolean), note: 'Saturday yard cleanup', by: ops ? ops.id : 'art' };
   // Approvals: Nov 4–17 approved by Ops and final; Nov 18 – Dec 1 Ops has looked at some, one question waiting for Ops.

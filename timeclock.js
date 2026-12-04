@@ -3,7 +3,7 @@
 import { $, $$, esc, t12, day, toast, errText, getGeo, metres, YARD, parseLatLon, twoTap } from './common.js';
 
 /* ---------- Settings and dates ---------- */
-export const TIME_DEFAULT = { radius: 250, early: 15, warnHrs: 70, maxHrs: 80, yards: [], opsBy: [], finBy: [], anchor: '2026-12-02' };
+export const TIME_DEFAULT = { radius: 250, early: 15, warnHrs: 70, maxHrs: 80, callNum: '403-453-1466', yards: [], opsBy: [], finBy: [], anchor: '2026-12-02' };
 export const timeCfg = m => ({ ...TIME_DEFAULT, ...(m || {}) });
 const HR = 3600e3, DAY = 864e5;
 const pad = n => String(n).padStart(2, '0');
@@ -235,7 +235,9 @@ function myHours(back = 0) {
 
 /* ---------- Crew: time off requests ---------- */
 // Crews ask; the office approves in the Time tab. Approving turns the request into leave on their timesheet.
-export const ASK = { vacation: 'Vacation', sick: 'Sick day', banked: 'Banked time off', unpaid: 'Unpaid / personal' };
+// Sick days aren't on the list on purpose: crews call Operations first, and the office enters the sick day after the call.
+export const ASK = { vacation: 'Vacation', banked: 'Banked time off', unpaid: 'Unpaid / personal (appointments etc.)', sick: 'Sick day' };
+const CREW_ASK = ['vacation', 'banked', 'unpaid'];
 const yearOf = (k = ymd(new Date())) => k.slice(0, 4);
 // Vacation left this calendar year: their yearly hours (set by the office) less vacation already on the books or approved.
 export function vacInfo(person, leave, year = yearOf()) {
@@ -259,34 +261,35 @@ function timeOff() {
     <div class="tobal">${t.pay !== 'salary' && (t.ot === 'bank' || bank.bal > 0) ? `<div><small>Banked hours</small><b>${h2(bank.bal)}</b>${bank.soon.length ? `<small class="warn">use some by ${esc(day(Math.min(...bank.soon.map(l => l.exp))))}</small>` : ''}</div>` : ''}
       ${v.per ? `<div><small>Vacation left ${esc(yearOf())}</small><b>${h2(v.left)} h</b><small>of ${h2(v.per)} h</small></div>` : `<div><small>Vacation taken ${esc(yearOf())}</small><b>${h2(v.used)} h</b></div>`}
       <div><small>Sick ${esc(yearOf())}</small><b>${h2(v.sick)} h</b></div></div>
-    <div class="row" style="gap:8px;margin:10px 0"><button class="btn primary" type="button" id="toNew">Ask for time off</button><button class="btn" type="button" id="toSick">I’m sick today</button></div>
+    <button class="btn primary full" type="button" id="toNew" style="margin:10px 0 6px">Ask for time off</button>
+    <div class="banner warn small" style="margin:6px 0 10px">Sick, or can’t make your shift? <b>Call Operations first.</b> The office puts sick days on your timesheet after you talk to them.
+      <a class="btn sm" style="margin-top:6px;display:inline-block" href="tel:${esc(String(C.cfg.callNum || '').replace(/[^0-9+]/g, ''))}">📞 Call ${esc(C.cfg.callNum || 'the office')}</a></div>
     <h4 style="margin:12px 0 4px">Coming up</h4>${up.map(card).join('') || '<p class="muted small">Nothing booked.</p>'}
     ${past.length ? `<h4 style="margin:12px 0 4px">Recent</h4>${past.map(card).join('')}` : ''}
-    <p class="small muted">The office approves time off. Approved days go on your timesheet for you. Stat holidays are added by the office.</p></div>`, [{ label: 'Close' }]);
+    <p class="small muted">Ask ahead of time. The office approves it, and approved days go on your timesheet for you. Sick days and stat holidays are entered by the office.</p></div>`, [{ label: 'Close' }]);
   $('#toNew').onclick = () => askForm({});
-  $('#toSick').onclick = () => askForm({ kind: 'sick', from: today, to: today });
   $$('[data-tocx]').forEach(b => twoTap(b, 'Tap again to cancel', () => CX.backend.update('leavereq/' + b.dataset.tocx, { status: 'cancelled', at2: Date.now() }).then(() => toast('Request cancelled')).catch(e => toast(errText(e), 'bad'))));
   // Seen: answered requests stop showing on the button once opened.
   C.lreq.filter(r => (r.status === 'approved' || r.status === 'denied') && !r.seen).forEach(r => CX.backend.update('leavereq/' + r.id, { seen: Date.now() }).catch(() => {}));
 }
 function askForm(pre) {
   const person = CX.person(), t = ptime(person), today = ymd(new Date()), bank = bankInfo(person, C.tsheets, C.cfg.anchor), v = vacInfo(person, C.leave);
-  const kinds = Object.entries(ASK).filter(([k]) => k !== 'banked' || t.ot === 'bank' || bank.bal > 0);
-  crewDlg(pre.kind === 'sick' ? 'Sick day' : 'Ask for time off', `<label class="f" for="aK">What for</label><select id="aK">${kinds.map(([k, l]) => `<option value="${k}" ${pre.kind === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>
+  const kinds = Object.entries(ASK).filter(([k]) => CREW_ASK.includes(k) && (k !== 'banked' || t.ot === 'bank' || bank.bal > 0));
+  crewDlg('Ask for time off', `<label class="f" for="aK">What for</label><select id="aK">${kinds.map(([k, l]) => `<option value="${k}" ${pre.kind === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>
     <div class="two"><div><label class="f" for="aA">First day</label><input id="aA" type="date" value="${esc(pre.from || '')}"></div><div><label class="f" for="aB">Last day</label><input id="aB" type="date" value="${esc(pre.to || '')}"></div></div>
     <label class="f">How much of each day</label><div class="seg" id="aSeg"><button type="button" data-hh="8" aria-pressed="true">Full day (8 h)</button><button type="button" data-hh="4" aria-pressed="false">Half day (4 h)</button><button type="button" data-hh="" aria-pressed="false">Other</button></div>
     <input id="aH" type="number" step="0.25" min="0.25" max="12" value="8" hidden style="margin-top:6px" placeholder="Hours a day">
     <label class="chk" style="margin-top:8px"><input type="checkbox" id="aW" checked> Weekdays only</label>
-    <label class="f" for="aN">Note for the office</label><textarea id="aN" rows="2" placeholder="${pre.kind === 'sick' ? 'e.g. Flu, should be back tomorrow' : 'e.g. Family trip to BC'}"></textarea>
+    <label class="f" for="aN">Note for the office</label><textarea id="aN" rows="2" placeholder="e.g. Family trip to BC"></textarea>
     <div id="aSum" class="small" style="margin-top:8px"></div>`,
     [{ label: 'Back', run: () => timeOff() }, { label: 'Send to the office', cls: 'primary', run: async d => {
       const kind = $('#aK').value, from = $('#aA').value, to = $('#aB').value || from, hrs = +$('#aH').value, wk = $('#aW').checked;
       if (!from) return toast('Pick the first day', 'bad'); if (to < from) return toast('The last day is before the first day', 'bad');
       if (!(hrs > 0)) return toast('Enter the hours for each day', 'bad');
       const days = reqDays(from, to, wk); if (!days.length) return toast('No work days in those dates', 'bad'); if (days.length > 31) return toast('Ask for at most 31 days at a time', 'bad');
-      if (kind !== 'sick' && from < today) return toast('That date has passed. Talk to the office.', 'bad');
+      if (from <= today) return toast('For today or a past day, call Operations.', 'bad');
       const id = CX.backend.newId(), data = { personId: CX.me(), kind, from, to, wk, days, hrs, note: $('#aN').value.trim(), status: 'pending', at: Date.now() };
-      try { await CX.backend.set('leavereq/' + id, data); C.lreq = [...C.lreq.filter(r => r.id !== id), { id, ...data }]; toast(kind === 'sick' ? 'Sent. Feel better.' : 'Sent to the office'); timeOff(); } catch (e) { toast(errText(e), 'bad'); }
+      try { await CX.backend.set('leavereq/' + id, data); C.lreq = [...C.lreq.filter(r => r.id !== id), { id, ...data }]; toast('Sent to the office'); timeOff(); } catch (e) { toast(errText(e), 'bad'); }
     } }]);
   const sum = () => {
     const kind = $('#aK').value, from = $('#aA').value, to = $('#aB').value || from, hrs = +$('#aH').value || 0;
@@ -294,7 +297,7 @@ function askForm(pre) {
     const days = to >= from ? reqDays(from, to, $('#aW').checked) : [], tot = days.length * hrs, warn = [];
     if (kind === 'vacation' && v.per && tot > v.left) warn.push(`That’s more than your ${h2(v.left)} h of vacation left this year.`);
     if (kind === 'banked' && tot > bank.bal) warn.push(`You have ${h2(bank.bal)} banked hours.`);
-    if (kind !== 'sick' && from < today) warn.push('That date has passed.');
+    if (from <= today) warn.push('For today or a past day, call Operations instead.');
     $('#aSum').innerHTML = `<b>${days.length} day${days.length === 1 ? '' : 's'} · ${h2(tot)} h</b>${warn.map(w => `<div class="banner warn small" style="margin:6px 0 0">${esc(w)}</div>`).join('')}`;
   };
   $$('#aSeg button').forEach(b => b.onclick = () => { $$('#aSeg button').forEach(x => x.setAttribute('aria-pressed', x === b)); $('#aH').hidden = b.dataset.hh !== ''; if (b.dataset.hh) $('#aH').value = b.dataset.hh; sum(); });
@@ -433,6 +436,7 @@ function settingsHTML() {
     <div><label class="f" for="tsE">Earliest clock-in (minutes before start)</label><input id="tsE" type="number" min="0" max="120" value="${c.early}"></div></div>
     <div class="two"><div><label class="f" for="tsW">Turn orange at (hours in a pay period)</label><input id="tsW" type="number" min="1" max="200" value="${c.warnHrs}"></div>
     <div><label class="f" for="tsX">Turn red over (hours in a pay period)</label><input id="tsX" type="number" min="1" max="200" value="${c.maxHrs}"></div></div>
+    <label class="f" for="tsC">Call-in number (crews call this when they’re sick or can’t make a shift)</label><input id="tsC" type="tel" value="${esc(c.callNum || '')}">
     <label class="f">Operations Manager approval (optional first step)</label><div>${box('ops', c.opsBy)}</div>
     <label class="f">Final approval (can approve without the Operations Manager)</label><div>${box('fin', c.finBy)}</div><p class="small muted">Nobody ticked for final = any office admin can approve.</p>
     <label class="f" for="tsY">Other shops or yards crews can clock in at, one per line: <i>Name | Google Maps pin</i></label>
@@ -449,7 +453,7 @@ function wireSettings() {
       if (!name || !ll) return toast(`Can’t read “${line}”. Use: Name | 51.04, -114.01`, 'bad');
       yards.push({ name, lat: ll.lat, lon: ll.lon });
     }
-    const data = { radius: Math.max(50, +$('#tsR').value || 250), early: Math.max(0, +$('#tsE').value || 0), warnHrs: +$('#tsW').value || 70, maxHrs: +$('#tsX').value || 80, yards,
+    const data = { radius: Math.max(50, +$('#tsR').value || 250), early: Math.max(0, +$('#tsE').value || 0), warnHrs: +$('#tsW').value || 70, maxHrs: +$('#tsX').value || 80, callNum: $('#tsC').value.trim(), yards,
       opsBy: $$('[data-ops]').filter(x => x.checked).map(x => x.dataset.ops), finBy: $$('[data-fin]').filter(x => x.checked).map(x => x.dataset.fin), anchor: T.cfg.anchor };
     try { await OX.backend.set('meta/time', data, { merge: true }); toast('Saved'); } catch (e) { toast(errText(e), 'bad'); }
   };
