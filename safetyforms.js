@@ -78,7 +78,7 @@ export const SFORMS = [
     { k: 'quality', t: 'area', l: 'Quality monitoring' },
     { t: 'h', l: 'Inspector sign off' }, { k: 'sig', t: 'sig', l: 'Inspector signature' }, { k: 'sigDate', t: 'date', l: 'Date', def: 'today' }] },
 
-  { id: 'orient', name: 'Worker orientation checklist', icon: '🎓', desc: 'New hire or refresher orientation, with equipment and tool training.', title: d => d.worker || '', fields: [
+  { id: 'orient', name: 'Worker orientation checklist', icon: '🎓', desc: 'New hire or refresher orientation, with equipment and tool training.', title: d => d.worker || '', dateKey: 'odate', fields: [
     { k: 'worker', t: 'person', l: 'Worker name' }, { k: 'trainer', t: 'person', l: 'Trainer name', def: 'me' }, { k: 'odate', t: 'date', l: 'Orientation date', def: 'today' }, { k: 'sdate', t: 'date', l: 'Start work date' },
     { k: 'ttype', t: 'radio', l: 'Training', opts: ['New hire training', 'Refresher training'] }, { k: 'season', t: 'checks', l: 'Season', opts: ['Landscaping', 'Snow removal'] },
     { k: 'items', t: 'ticks', sections: ORIENT },
