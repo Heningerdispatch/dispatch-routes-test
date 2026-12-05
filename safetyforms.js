@@ -330,6 +330,7 @@ function wireEditor(p) {
     else if (el.dataset.done) { const [k, i] = el.dataset.done.split('.'); d[k][+i] = { ...d[k][+i], done: el.checked ? today() : null, doneBy: el.checked ? meName() : null }; D.dirty = true; repaint(); }
     else if ('attadd' in el.dataset && el.value) { const x = X.people().find(y => y.id === el.value); d.att = [...(d.att || []), { pid: x.id, name: x.name, sig: '' }]; D.dirty = true; repaint(); }
     else if (el.dataset.ph) addPhotos(el);
+    else if (D.type === 'incident' && ['date', 'itime'].includes(el.dataset.p)) repaint();   // refresh the 24 h / 72 h deadlines
   };
   p.onclick = e => { const b = e.target.closest('button'); if (!b || !p.contains(b)) return;
     if (b.dataset.yn) { const cur = getP(d, b.dataset.yn) || {}; setP(d, b.dataset.yn, { ...cur, v: cur.v === b.dataset.v ? '' : b.dataset.v }); D.dirty = true; repaint(); }
