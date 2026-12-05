@@ -97,6 +97,7 @@ Each phone or browser has its own test data. Open two tabs to be the office and 
       f.click();
     });
     btn('Add sample hours', () => { if (confirm('Fill the time clock with sample hours from Nov 4 to today (three pay periods)? Any time-clock data already in this test copy is replaced.')) import('./test-time-sample.js').then(m => m.addSample()).catch(e => alert('Could not add sample hours: ' + e.message)); });
+    btn('Add sample safety', () => { if (confirm('Fill the Safety module with sample records (meetings, inspections, incidents, training, quiz, a policy to sign)? Safety records already in this test copy are replaced.')) import('./test-safety-sample.js').then(m => m.addSafetySample()).catch(e => alert('Could not add sample safety records: ' + e.message)); });
     btn('Reset test data', () => { if (confirm('Wipe this test copy back to the sample data?')) { localStorage.removeItem(KEY); sessionStorage.clear(); Object.keys(localStorage).filter(k => k.startsWith('test:')).forEach(k => localStorage.removeItem(k)); location.reload(); } });
     document.body.prepend(b);
   }
