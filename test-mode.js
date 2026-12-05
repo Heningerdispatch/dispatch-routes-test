@@ -32,7 +32,7 @@ window.__TEST_COPY = true;
       if (pin) { users[crewEmail(id, 1)] = { pw: pinPw(pin), uid: 'P-' + id }; docs['uids/P-' + id] = { personId: id, role, active: true }; }
     });
     OFFICE.forEach(([id, email]) => { users[email] = { pw: 'test1234', uid: 'O-' + id }; docs['uids/O-' + id] = { personId: id, role: 'admin', active: true }; });
-    docs['meta/groups'] = { launched: { po: true, assets: true, contracts: true, time: true, tickets: true } };   // test copy: every module on
+    docs['meta/groups'] = { launched: { po: true, assets: true, contracts: true, time: true, tickets: true, sforms: true } };   // test copy: every module on
     docs['roster/public'] = { people: Object.entries(people).filter(([, p]) => p[2]).map(([id, [name]]) => ({ id, name, gen: 1, pv: 2, len: 4 })) };
     Object.entries(sites).forEach(([id, [name, owner, addr, lat, lon]]) => { docs['sites/' + id] = { name, owner, addresses: [addr], lat, lon, pinExact: true }; });
     let order = 1;
