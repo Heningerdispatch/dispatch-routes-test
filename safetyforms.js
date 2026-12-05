@@ -204,6 +204,7 @@ export const safetyOpenCount = () => SF.list.reduce((a, r) => a + actionsOf(r).l
 
 export function safetyTab(p) {
   if (SF.view === 'edit' && SF.draft) return editor(p);
+  if (SF.view === 'flha' && X.flhaEditor) { p.innerHTML = '<p style="margin:0 0 8px"><button class="btn sm" type="button" id="sfFlBack">‹ Safety forms</button></p><div id="sfFl"></div>'; $('#sfFlBack', p).onclick = () => { SF.view = 'list'; X.draw(); }; return X.flhaEditor($('#sfFl', p)); }
   listView(p);
 }
 
@@ -216,7 +217,8 @@ function listView(p) {
   const signoff = recs.filter(r => (FORM(r.type).mgr || []).some(k => !r.data[k]));
   const onsite = recs.filter(r => r.type === 'visitor' && !r.data.tout);
   p.innerHTML = `<div class="card"><h2 style="margin-top:0">Safety forms</h2><p class="small muted" style="margin-top:0">Pick a form to fill in. Each one is saved with the date and who filled it in, and prints with the Heninger logo.</p>
-      <div class="sfnew">${SFORMS.map(f => `<button type="button" class="sfbtn" data-sfnew="${f.id}"><span>${f.icon}</span><b>${esc(f.name)}</b><small>${esc(f.desc)}</small></button>`).join('')}</div></div>
+      <div class="sfnew">${SFORMS.map(f => `<button type="button" class="sfbtn" data-sfnew="${f.id}"><span>${f.icon}</span><b>${esc(f.name)}</b><small>${esc(f.desc)}</small></button>`).join('')}
+        ${X.flhaEditor ? '<button type="button" class="sfbtn" id="sfFlha"><span>🦺</span><b>FLHA (crew app)</b><small>Field level hazard assessment crews fill in at every site on the HL crew app. Edit the tasks, hazards, controls and PPE lists they pick from.</small></button>' : ''}</div></div>
     ${onsite.length ? `<div class="card"><h3 style="margin-top:0">🪪 Visitors on site now</h3><ul class="tclist">${onsite.map(r => `<li><b>${esc(r.data.name || 'Visitor')}</b>${r.data.company ? `, ${esc(r.data.company)}` : ''} <span class="small muted">in at ${esc(t12s(r.data.tin))}${r.data.reason ? ' · ' + esc(r.data.reason) : ''}</span> <button class="btn sm" type="button" data-vout="${r.id}">Sign out now</button></li>`).join('')}</ul></div>` : ''}
     <div class="card"><h3 style="margin-top:0">Open action items (${acts.length})</h3>${acts.length ? `<div class="tscroll"><table class="t"><thead><tr><th>Action</th><th>Who</th><th>Due</th><th>From</th><th></th></tr></thead><tbody>
       ${acts.map(({ r, f, row, i }) => { const txt = f.cols.filter(([, , t]) => t === 'text' || t === 'area').map(([k]) => row[k]).filter(Boolean).join(': '), late = row.due && row.due < today();
@@ -231,6 +233,7 @@ function listView(p) {
         ${rows.map(r => `<tr><td style="white-space:nowrap">${esc(dLong(recDate(r)))}</td><td>${FORM(r.type).icon} ${esc(FORM(r.type).name)}</td><td>${esc(r.title || '')}</td><td>${esc(r.byName || '')}</td><td>${tags(r)}</td>
           <td style="white-space:nowrap"><button class="btn sm" type="button" data-sfopen="${r.id}">Open</button> <button class="btn sm" type="button" data-sfprint="${r.id}">Print</button></td></tr>`).join('')}</tbody></table></div>`
         : `<p class="muted small">${SF.list.length ? 'Nothing matches.' : SF.ready ? 'No forms filled in yet.' : 'Loading…'}</p>`}</div>`;
+  const fl = $('#sfFlha', p); if (fl) fl.onclick = () => { SF.view = 'flha'; window.scrollTo(0, 0); X.draw(); };
   $$('[data-sfnew]', p).forEach(b => b.onclick = () => { const def = FORM(b.dataset.sfnew); SF.draft = { id: null, type: def.id, data: newData(def) }; SF.view = 'edit'; window.scrollTo(0, 0); X.draw(); });
   $$('[data-sfopen]', p).forEach(b => b.onclick = () => { const r = SF.list.find(x => x.id === b.dataset.sfopen); if (!r) return; SF.draft = { id: r.id, type: r.type, data: JSON.parse(JSON.stringify(r.data || {})), rec: r }; SF.view = 'edit'; window.scrollTo(0, 0); X.draw(); });
   $$('[data-sfprint]', p).forEach(b => b.onclick = () => { const r = SF.list.find(x => x.id === b.dataset.sfprint); if (r) printRec(r); });

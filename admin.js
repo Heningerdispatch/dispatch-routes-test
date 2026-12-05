@@ -103,6 +103,7 @@ function start() {
     sites: () => S.sites || {}, me: () => S.me, people: () => S.people, pname, dialog, draw, tab: () => S.tab, company: () => S.company || {} });
   const sctx = { backend, unsubs: S.unsubs, people: () => S.people, me: () => S.me, sites: () => S.sites || {}, units: () => assetList().map(a => ({ unit: a.unit, label: assetLabel(a) })),
     dialog, draw, tab: () => S.tab, company: () => S.company || {}, owner: () => /^jody\b/i.test(((meP() || {}).name || '').trim()),
+    flhaEditor: el => flhaTab(el),   // FLHA lists, shown inside Safety forms
     go: t => { S.tab = t; lsSet('dr-admin-tab', t); drawNowForce(); },
     corData: async (from, to) => { const L = await loadVisits(dayMs(from), nextDay(to)), nl = await backend.list('nlog', [['day', '>=', from], ['day', '<=', to]]), pre = await backend.list('preuse', [['day', '>=', from], ['day', '<=', to]]);
       return { visits: L.inRange.filter(v => v.status === 'done').map(v => ({ k: ymdOf(v.startMs), flha: flhaOk(v.flha) })), nlog: nl.map(x => ({ k: x.day, kind: x.kind })), preuse: pre.map(x => ({ k: x.day })) }; } };
@@ -194,7 +195,7 @@ const NAV = [
   { k: 'contracts', icon: '💲', label: 'Sales & Invoicing', mod: 'contracts', tabs: [['contracts', 'Contracts & billing']] },
   { k: 'po', icon: '🧾', label: 'Purchasing', mod: 'po', tabs: [['po', 'Purchase orders'], ['rep:Purchasing', 'Reports']] },
   { k: 'fleet', icon: '🔧', label: 'Fleet & Shop', mod: 'assets', tabs: [['assets', 'Assets'], ['wo', 'Work orders'], ['pre', 'Pre-use inspections'], ['rep:Fleet & shop', 'Reports']] },
-  { k: 'safety', icon: '🦺', label: 'Safety', tabs: [['sdash', 'Dashboard'], ['sforms', 'Safety forms'], ['sdocs', 'Documents'], ['scor', 'COR stats'], ['speople', 'Employee profiles'], ['flha', 'FLHA lists']] },
+  { k: 'safety', icon: '🦺', label: 'Safety', tabs: [['sdash', 'Dashboard'], ['sforms', 'Safety forms'], ['sdocs', 'Documents'], ['scor', 'COR stats'], ['speople', 'Employee profiles']] },
   { k: 'reports', icon: '📈', label: 'Reports', tabs: [['reports', 'Reports']] },
   { k: 'admin', icon: '⚙️', label: 'Admin', tabs: [['people', 'Employees & access'], ['data', 'Import & backup']] },
 ];
@@ -237,8 +238,7 @@ function flhaTab(p) {
   const svcs = [['plow', 'Quick job: Plow'], ['sidewalk', 'Quick job: Sidewalk'], ['sanding', 'Quick job: Sanding'], ['melt', 'Quick job: Apply ice melt'], ['checks', 'Quick job: Site check']];
   const tsel = (id, val) => `<select id="${id}">${c.tasks.map(t => `<option ${t === val ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>`;
   const g = c.general || {};
-  p.innerHTML = `<div class="card"><h2>Safety forms</h2><p class="small muted" style="margin:0">Forms crews fill out in the app.</p></div>
-    <div class="card"><h2>FLHA (field level hazard assessment)</h2>
+  p.innerHTML = `<div class="card"><h2>FLHA (field level hazard assessment)</h2>
       <p class="small muted">Crews fill one out at every site before they can complete it: what they’re doing there, the general questions (one tap confirms all PPE), at least ${FLHA_MIN} hazards with a control and a rating, and everyone on the crew signs with a finger.
       The night’s first FLHA starts blank, so the crew fills it all in. From the second site on, they can tap “No change: same FLHA”, or “Something changed” to start from the last site’s FLHA and sign again.
       Crews can also type their own hazard or control. Each visit’s FLHA prints on its field ticket.</p></div>
