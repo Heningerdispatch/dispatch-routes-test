@@ -174,7 +174,7 @@ export async function openViewer(be, d, { page = 1, onSign = null } = {}) {
 const C = { list: [], mine: {}, ctx: null };
 export function startCrewDocs(ctx) {
   C.ctx = ctx; const host = document.getElementById('docbar'), btn = document.getElementById('docBtn');
-  if (btn) { btn.hidden = false; btn.onclick = () => crewDocList(); }
+  if (btn) btn.onclick = () => crewDocList();   // shown by the crew app when Safety is turned on for this person
   const u1 = ctx.backend.watchList('sdocs', [], ds => { C.list = ds; paint(); }, () => {});
   const u2 = ctx.backend.watchList('sdocsigs', [['pid', '==', ctx.me()]], ss => { C.mine = Object.fromEntries(ss.map(s => [s.docId + '_' + s.ver, s])); paint(); }, () => {});
   function paint() {

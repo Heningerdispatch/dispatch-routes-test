@@ -183,7 +183,7 @@ function routeTimes(root, baseId) {
 function wireRouteTimes(root) { $$('[data-rcall-all]', root).forEach(b => b.onclick = () => { $$('select[data-rcall]', root).forEach(x => { x.value = ''; }); toast('Every route uses the main start time'); }); }
 /* ---------- Shell ---------- */
 // Which module each tab and report group belongs to. Modules not turned on for staff yet show only for the Owner (see groups.js).
-const TAB_MOD = { sdocs: 'sforms', sforms: 'sforms', sdash: 'sforms', scor: 'sforms', speople: 'sforms', contracts: 'contracts', po: 'po', assets: 'assets', wo: 'assets', pre: 'assets', time: 'time' };
+const TAB_MOD = { sdocs: 'sforms', sforms: 'sforms', sdash: 'sforms', scor: 'sforms', speople: 'sforms', contracts: 'contracts', po: 'po', assets: 'assets', wo: 'assets', pre: 'sforms', time: 'time' };
 const RP_MOD = { 'Fleet & shop': 'assets', Purchasing: 'po', Time: 'time' };
 const meP = () => S.people.find(p => p.id === S.me);
 const modOk = mod => !mod || canUse(S.gmeta, S.gcfg || groupsCfg(null), meP(), mod);
@@ -196,12 +196,12 @@ const NAV = [
   { k: 'contracts', icon: '💲', label: 'Sales & Invoicing', mod: 'contracts', tabs: [['contracts', 'Contracts & billing']] },
   { k: 'po', icon: '🧾', label: 'Purchasing', mod: 'po', tabs: [['po', 'Purchase orders'], ['rep:Purchasing', 'Reports']] },
   { k: 'fleet', icon: '🔧', label: 'Fleet & Shop', mod: 'assets', tabs: [['assets', 'Assets'], ['wo', 'Work orders'], ['pre', 'Pre-use inspections'], ['rep:Fleet & shop', 'Reports']] },
-  { k: 'safety', icon: '🦺', label: 'Safety', tabs: [['sdash', 'Dashboard'], ['sforms', 'Safety forms'], ['sdocs', 'Documents'], ['scor', 'COR stats'], ['speople', 'Employee profiles']] },
+  { k: 'safety', icon: '🦺', label: 'Safety', tabs: [['sdash', 'Dashboard'], ['sforms', 'Safety forms'], ['sdocs', 'Documents'], ['scor', 'COR stats'], ['speople', 'Employee profiles'], ['flha', 'FLHA lists']] },
   { k: 'reports', icon: '📈', label: 'Reports', tabs: [['reports', 'Reports']] },
   { k: 'admin', icon: '⚙️', label: 'Admin', tabs: [['people', 'Employees & access'], ['data', 'Import & backup']] },
 ];
 const baseTab = t => t.startsWith('time') ? 'time' : t.startsWith('rep:') ? 'reports' : t;
-const navMods = () => NAV.filter(m => modOk(m.mod)).map(m => ({ ...m, tabs: m.tabs.filter(([t]) => modOk(TAB_MOD[baseTab(t)]) && (!t.startsWith('rep:') || rtypes().some(r => (r[3] || 'Snow & sites') === t.slice(4)))) }));
+const navMods = () => NAV.filter(m => modOk(m.mod)).map(m => ({ ...m, tabs: m.tabs.filter(([t]) => (t !== 'flha' || !modOk('sforms')) && modOk(TAB_MOD[baseTab(t)]) && (!t.startsWith('rep:') || rtypes().some(r => (r[3] || 'Snow & sites') === t.slice(4)))) }));
 const modOfTab = t => navMods().find(m => m.tabs.some(([k]) => k === t)) || navMods()[0];
 const badge = k => k === 'sdash' && safetyAlerts() ? ` <span class="tag red">${safetyAlerts()}</span>` : k === 'sforms' && safetyOpenCount() ? ` <span class="tag amber">${safetyOpenCount()}</span>` : k === 'po' && poBadge() ? ` <span class="tag amber">${poBadge()}</span>` : k === 'wo' && allWOs().filter(w => w.status === 'new').length ? ` <span class="tag amber">${allWOs().filter(w => w.status === 'new').length}</span>` : '';
 const rtypes = () => RTYPES.filter(r => modOk(RP_MOD[r[3]]));

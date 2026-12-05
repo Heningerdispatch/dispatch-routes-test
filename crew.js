@@ -117,7 +117,7 @@ function startWatches() {
   S.unsubs.push(startCrewSign({ backend, me: myId, people: () => S.people }));
   S.unsubs.push(startCrewDocs({ backend, me: myId, people: () => S.people }));
   S.unsubs.push(startCrewQuiz({ backend, me: myId, people: () => S.people }));
-  $('#incBtn').hidden = false;   // ⚠️ report an incident   // safety training quiz sent by the office   // 📘 safety manual & documents, read and sign   // safety meetings to sign on their own phone
+  crewMods();   // shows the ⚠️ / 📘 buttons and safety to-dos only for people Safety is turned on for
   startClock({ backend, me: myId, pname: personName, person: () => S.people.find(p => p.id === myId()), sites: () => S.sites,
     starts: () => S.active.flatMap(ev => evRoutes(ev).filter(r => crewOf(ev, r).includes(myId())).map(r => { const c = callOf(ev, r.id), sites = (r.stops || []).map(x => x.siteId); return c ? { ms: c, label: r.label, sites, route: true } : { any: true, label: (ev.name || 'Snow event') + ' · ' + r.label, sites, route: true }; })) });
 }
@@ -457,6 +457,7 @@ const evRoutes = ev => !ev ? [] : S.routes.filter(r => !r.archived && !r.hidden 
 function crewMods() {
   const me = S.people.find(p => p.id === myId()), ok = mod => !!S.user && canUse(S.gmeta, groupsCfg(S.gmeta), me, mod);
   $('#poBtn').hidden = !ok('po'); $('#eqBtn').hidden = !ok('assets');
+  const sf = ok('sforms'); $('#incBtn').hidden = $('#docBtn').hidden = !sf; ['signbar', 'docbar', 'quizbar'].forEach(i => { const el = document.getElementById(i); if (el) el.hidden = !sf; });   // Safety: Owner only until launched
 }
 function render() {
   crewMods();
