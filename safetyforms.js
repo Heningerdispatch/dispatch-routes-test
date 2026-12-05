@@ -5,6 +5,8 @@
 // Signatures and sketches are small PNGs kept in the record; photos are shrunk JPEGs (a record must stay under ~900 KB).
 import { $, $$, esc, toast, errText, twoTap } from './common.js';
 import { docTodo } from './safetydocs.js';
+import { watchQuiz, quizPending, lastPass, sendQuiz, quizState } from './quiz.js';
+import { QUIZ } from './quizdata.js';
 
 let X = null;
 const SF = { list: [], sigs: {}, certs: [], view: 'list', draft: null, type: '', q: '', ready: false };
@@ -62,15 +64,6 @@ export const SFORMS = [
     { k: 'improve', t: 'table', l: 'Areas for improvement', action: true, cols: [['area', 'Area for improvement', 'text'], ['act', 'Action item', 'text'], ['who', 'Person responsible', 'person']], min: 1, add: '+ Add an improvement' },
     { t: 'h', l: 'Sign off' }, { k: 'rev', t: 'person', l: 'Reviewed by' }, { k: 'revSig', t: 'sig', l: 'Reviewed by signature' }, { k: 'mgrSig', t: 'sig', l: 'Manager signature' }] },
 
-  { id: 'preuse', name: 'Pre-use inspection', icon: '🚚', desc: 'Truck, trailer and earth moving equipment check before use. Report problems to a supervisor.', title: d => [d.unit, (d.kinds || []).join(' + ')].filter(Boolean).join(' · '),
-    flag: d => Object.values(d.chk || {}).some(v => v === 'Defect') && !d.rect ? 'Defects not fixed yet' : '', fields: [
-    { k: 'op', t: 'person', l: 'Operator', def: 'me' }, { k: 'date', t: 'date', l: 'Date', def: 'today' }, { k: 'unit', t: 'unit', l: 'Unit no.' }, { k: 'hrs', t: 'text', l: 'Hours / KMs' },
-    { k: 'kinds', t: 'checks', l: 'What’s being inspected', opts: Object.keys(PREUSE), redraw: true },
-    { k: 'chk', t: 'okd', groups: PREUSE, by: 'kinds' },
-    { t: 'note', l: '⚠ Report any problems found to a supervisor.' },
-    { k: 'defects', t: 'area', l: 'Defects' }, { k: 'notes', t: 'area', l: 'Notes' },
-    { t: 'h', l: 'Sign off' }, { k: 'rect', t: 'person', l: 'Rectified by' }, { k: 'rectSig', t: 'sig', l: 'Rectified by signature' }, { k: 'opSig', t: 'sig', l: 'Operator signature' }] },
-
   { id: 'site', name: 'Work site inspection', icon: '🔍', desc: 'Job site inspection: general safety, equipment, PPE, chemicals, follow-up.', title: d => d.site || d.loc || '',
     flag: d => { const n = Object.values(d.yn || {}).filter(v => v && v.v === 'No').length; return n ? `${n} item${n === 1 ? '' : 's'} marked No` : ''; }, fields: [
     { k: 'site', t: 'site', l: 'Job site' }, { k: 'crew', t: 'text', l: 'Crew' }, { k: 'loc', t: 'text', l: 'Location' }, { k: 'date', t: 'date', l: 'Date', def: 'today' }, { k: 'time', t: 'time', l: 'Time', def: 'now' }, { k: 'insp', t: 'person', l: 'Inspector', def: 'me' },
@@ -93,9 +86,13 @@ export const SFORMS = [
     { k: 'date', t: 'date', l: 'Date', def: 'today' }, { k: 'name', t: 'text', l: 'Name' }, { k: 'company', t: 'text', l: 'Company' }, { k: 'reason', t: 'text', l: 'Reason for visiting' },
     { k: 'tin', t: 'time', l: 'Time in', def: 'now' }, { k: 'tout', t: 'time', l: 'Time out' }] },
 
-  { id: 'incident', name: 'Incident & investigation report', icon: '⚠️', desc: 'Injury, near miss, damage, vehicle accident, work refusal or harassment, with the investigation.', mgr: ['mgrSig', 'mgrSig2'], title: d => [(d.cls || []).filter(x => x !== 'Other')[0], d.iloc].filter(Boolean).join(' · '), fields: [
+  { id: 'incident', name: 'Incident & investigation report', icon: '⚠️', desc: 'Injury, near miss, damage, vehicle accident, work refusal or harassment, with the investigation.', mgr: ['mgrSig', 'mgrSig2'], flag: d => incFlag(d), title: d => [(d.cls || []).filter(x => x !== 'Other')[0], d.iloc].filter(Boolean).join(' · '), fields: [
     { t: 'h', l: 'Incident information', note: 'Completed by the person(s) involved in the incident.' },
     { k: 'rep', t: 'person', l: 'Reported by' }, { k: 'drep', t: 'date', l: 'Date reported', def: 'today' }, { k: 'date', t: 'date', l: 'Incident date' }, { k: 'itime', t: 'time', l: 'Incident time' },
+    { t: 'incdl' },
+    { k: 'wcb', t: 'radio', l: 'Does it need to be reported to WCB? (lost time past the day of injury, medical aid, modified work)', opts: ['Yes', 'No', 'Not sure'], redraw: true },
+    { k: 'wcbW', t: 'date', l: 'Worker Report of Injury filed (within 72 h)', when: d => d.wcb === 'Yes' }, { k: 'wcbE', t: 'date', l: 'Employer Report of Injury (C040) filed (within 72 h)', when: d => d.wcb === 'Yes' },
+    { k: 'wcbClaim', t: 'text', l: 'WCB claim number', when: d => d.wcb === 'Yes' },
     { k: 'ppe', t: 'radio', l: 'Wearing appropriate PPE', opts: ['Yes', 'No'] }, { k: 'ha', t: 'radio', l: 'Hazard assessment complete', opts: ['Yes', 'No'] },
     { k: 'iloc', t: 'site', l: 'Incident location' }, { k: 'cond', t: 'text', l: 'Weather / visibility / environment conditions' },
     { k: 'invl', t: 'table', l: 'Person(s) involved in incident', cols: [['name', 'Name', 'person']], min: 1, add: '+ Add a person' },
@@ -142,6 +139,16 @@ export const SFORMS = [
       ['ctl', 'Corrective controls (engineering, administrative, PPE)', 'area'], ['s2', 'Residual: severity', 'n5'], ['p2', 'Residual: probability', 'n5'], ['r2', 'Residual ranking', 'rank:s2:p2']] }] },
 ];
 const FORM = id => SFORMS.find(f => f.id === id);
+// Incident deadlines from the HSE manual: incident report within 24 h, WCB worker and employer reports within 72 h.
+const incAt = d => d.date ? new Date(d.date + 'T' + (d.itime || '12:00')).getTime() : null;
+function incFlag(d) {
+  const at = incAt(d); if (!at) return '';
+  if (d.wcb === 'Yes' && !(d.wcbW && d.wcbE) && Date.now() > at + 72 * 36e5) return 'WCB report overdue';
+  if (d.wcb === 'Yes' && !(d.wcbW && d.wcbE)) return 'WCB reports due';
+  if (d.drep && new Date(d.drep + 'T23:59').getTime() > at + 48 * 36e5) return 'Reported over 24 h after';
+  return '';
+}
+const fmtAt = ms => new Date(ms).toLocaleString('en-CA', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 
 /* ---------- Helpers ---------- */
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
@@ -187,6 +194,8 @@ const recDate = r => (r.data && r.data[(FORM(r.type) || {}).dateKey || 'date']) 
 /* ---------- Start ---------- */
 export function initSafety(ctx) {
   X = ctx;
+  ctx.unsubs.push(ctx.backend.watch('meta/safety', d => { SF.cfg = d || {}; if (['sdash'].includes(ctx.tab())) ctx.draw(); }, () => {}));
+  watchQuiz(ctx, () => { if (['sdash', 'speople', 'scor'].includes(ctx.tab())) ctx.draw(); });
   ctx.unsubs.push(ctx.backend.watchList('sfcerts', [], cs => { SF.certs = cs; if (['sdash', 'speople'].includes(ctx.tab())) ctx.draw(); }, () => {}));
   ctx.unsubs.push(ctx.backend.watchList('sfsigs', [], ss => { SF.sigs = Object.fromEntries(ss.map(x => [x.id, x])); if (ctx.tab() === 'sforms' && !(SF.view === 'edit' && SF.draft && SF.draft.dirty)) ctx.draw(); }, () => {}));
   ctx.unsubs.push(ctx.backend.watchList('sforms', [], rs => { SF.list = rs; SF.ready = true; if ((ctx.tab() === 'sforms' && SF.view === 'list') || ['sdash', 'scor', 'speople'].includes(ctx.tab())) ctx.draw(); }, e => { SF.ready = true; SF.err = errText(e); }));
@@ -259,6 +268,7 @@ function fieldHTML(f, d) {
   switch (f.t) {
     case 'h': return `<h3 class="sfh">${esc(f.l)}</h3>${f.note ? `<p class="small muted" style="margin-top:-4px">${esc(f.note)}</p>` : ''}`;
     case 'note': return `<p class="banner small">${esc(f.l)}</p>`;
+    case 'incdl': { const at = incAt(d); return `<div class="sff wide"><p class="banner ${at && Date.now() > at + 72 * 36e5 && d.wcb === 'Yes' && !(d.wcbW && d.wcbE) ? 'bad' : 'info'} small" style="margin:4px 0">⏱ ${at ? `<b>Incident report due by ${esc(fmtAt(at + 24 * 36e5))}</b> (24 h). If WCB applies: worker and employer reports due by <b>${esc(fmtAt(at + 72 * 36e5))}</b> (72 h). The doctor files their own report within 48 h.` : 'Enter the incident date and time to see the 24 h and 72 h (WCB) deadlines.'}</p></div>`; }
     case 'text': case 'person': case 'site': case 'unit': case 'date': case 'time':
       return `<div class="sff"><label class="f" for="${id}">${esc(f.l)}</label><input id="${id}" data-p="${f.k}" ${f.t === 'date' ? 'type="date"' : f.t === 'time' ? 'type="time"' : ''} ${LIST[f.t] ? `list="${LIST[f.t]}"` : ''} value="${esc(v || '')}"></div>`;
     case 'area': return `<div class="sff wide"><label class="f" for="${id}">${esc(f.l)}</label><textarea id="${id}" data-p="${f.k}" rows="${f.rows || 3}">${esc(v || '')}</textarea></div>`;
@@ -508,38 +518,74 @@ function lateSigs() {
 const expiring = () => SF.certs.filter(c => c.expires && c.expires <= addDaysK(today(), 30) && !X.people().some(p => p.id === c.pid && p.active === false)).sort((a, b) => a.expires.localeCompare(b.expires));
 function addDaysK(k, n) { const d = new Date(k + 'T12:00'); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); }
 const smsLink = (p, txt) => { const ph = String((p && p.phone) || '').replace(/[^0-9+]/g, ''); return ph ? `sms:${ph}${/iphone|ipad|mac/i.test(navigator.userAgent) ? '&' : '?'}body=${encodeURIComponent(txt)}` : ''; };
+// Safety schedule (meta/safety.sched): how often each form is due. Defaults from the HSE manual: monthly meetings (p. 17), monthly work site inspections (p. 204), yearly drill (p. 194).
+export const SCHED_DEFAULT = { meeting: 'month', site: 'month', drill: 'year', fha: 'year' };
+const FREQ = [['', 'Not scheduled'], ['month', 'Every month'], ['quarter', 'Every 3 months'], ['year', 'Every year']];
+const schedOf = () => ({ ...SCHED_DEFAULT, ...((SF.cfg && SF.cfg.sched) || {}) });
+function schedRows() {
+  const t = today(), sc = schedOf();
+  return Object.entries(sc).filter(([type, f]) => f && FORM(type)).map(([type, f]) => {
+    const last = SF.list.filter(r => r.type === type).map(recDate).filter(Boolean).sort().pop() || '';
+    if (f === 'year') { const due = last ? addDaysK(last, 365) : t; return { type, f, last, due, st: !last || due < t ? 'over' : due <= addDaysK(t, 30) ? 'soon' : 'ok' }; }
+    const mo = +t.slice(5, 7), len = f === 'quarter' ? 3 : 1, startM = Math.floor((mo - 1) / len) * len + 1, start = `${t.slice(0, 4)}-${String(startM).padStart(2, '0')}-01`;
+    const endD = new Date(+t.slice(0, 4), startM - 1 + len, 0), end = `${endD.getFullYear()}-${String(endD.getMonth() + 1).padStart(2, '0')}-${String(endD.getDate()).padStart(2, '0')}`;
+    const prevStart = (() => { const d = new Date(+t.slice(0, 4), startM - 1 - len, 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01`; })();
+    return { type, f, last, due: end, st: last >= start ? 'ok' : last >= prevStart ? 'soon' : 'over' };
+  });
+}
+// Training renewals (HSE manual): First Aid every 3 years (p. 20), WHMIS refresher yearly (p. 23), harassment & violence training within 3 months of hire and every 3 years (p. 10).
+export const RENEW = { 'First Aid / CPR': 3, 'WHMIS': 1, 'Harassment & Violence Prevention Training': 3 };
+function trainingDue() {
+  const t = today(), soon = addDaysK(t, 30), out = [];
+  const act = X.people().filter(p => p.active !== false);
+  SF.certs.filter(c => c.expires && c.expires <= soon && act.some(p => p.id === c.pid)).forEach(c => {
+    const newer = SF.certs.some(o => o.pid === c.pid && o.kind === c.kind && o.id !== c.id && (o.expires || '9999') > c.expires); if (!newer) out.push({ pid: c.pid, what: c.kind, date: c.expires, late: c.expires < t, c }); });
+  act.forEach(p => { const h = (p.time || {}).hired; if (!h) return; const due = addDaysK(h, 91);
+    if (due <= soon && !SF.certs.some(c => c.pid === p.id && /harass/i.test(c.kind))) out.push({ pid: p.id, what: 'Harassment & Violence Prevention Training (within 3 months of hire)', date: due, late: due < t }); });
+  return out.sort((a, b) => a.date.localeCompare(b.date));
+}
 export function safetyDash(p) {
   const recs = SF.list.filter(r => FORM(r.type));
   const acts = recs.flatMap(r => actionsOf(r).map(a => ({ r, ...a })));
   const over = acts.filter(a => a.row.due && a.row.due < today()).sort((a, b) => a.row.due.localeCompare(b.row.due));
   const soon = acts.filter(a => a.row.due && a.row.due >= today() && a.row.due <= addDaysK(today(), 7));
-  const sigs = lateSigs(), ex = expiring();
-  const mo = today().slice(0, 7), mtg = recs.filter(r => r.type === 'meeting' && recDate(r).startsWith(mo));
-  const defects = recs.filter(r => r.type === 'preuse' && FORM('preuse').flag(r.data));
+  const sigs = lateSigs(), tr = trainingDue(), sch = schedRows(), schOver = sch.filter(x => x.st === 'over');
+  const flagged = recs.filter(r => r.type === 'incident' && incFlag(r.data || {}).startsWith('WCB'));
+  const qz = quizPending(), docs = docTodo(X.people());
   const onsite = recs.filter(r => r.type === 'visitor' && !r.data.tout);
-  const ytd = today().slice(0, 4) + '-01-01', st = k => corLocal(k, today());
-  const sM = st(mo + '-01'), sY = st(ytd);
+  const ytd = today().slice(0, 4) + '-01-01', mo = today().slice(0, 7), sM = corLocal(mo + '-01', today()), sY = corLocal(ytd, today());
   const tile = (n, l, c, go) => `<button type="button" class="sdtile ${c}" ${go ? `data-sdgo="${go}"` : ''}><b>${n}</b><span>${l}</span></button>`;
   p.innerHTML = `<div class="card"><h2 style="margin-top:0">Safety dashboard</h2>
-    <div class="sdtiles">${tile(over.length, 'Follow-ups past due', over.length ? 'red' : 'green', 'over')}${tile(sigs.length, 'Signatures over 24 h', sigs.length ? 'red' : 'green', 'sigs')}
-      ${tile(mtg.length ? '✓' : '✗', mtg.length ? 'Safety meeting held this month' : 'No safety meeting yet this month', mtg.length ? 'green' : 'amber', mtg.length ? '' : 'meet')}
-      ${tile(defects.length, 'Pre-use defects not fixed', defects.length ? 'red' : 'green', 'def')}${tile(ex.length, 'Tickets expiring in 30 days', ex.length ? 'amber' : 'green', 'cert')}${(n => tile(n, 'Documents not read & signed', n ? 'amber' : 'green', 'docs'))(docTodo(X.people()).length)}${onsite.length ? tile(onsite.length, 'Visitors on site', 'blue', '') : ''}</div></div>
+    <div class="sdtiles">${tile(over.length, 'Follow-ups past due', over.length ? 'red' : 'green', 'over')}${tile(schOver.length, 'Scheduled safety items overdue', schOver.length ? 'red' : sch.some(x => x.st === 'soon') ? 'amber' : 'green', 'sched')}
+      ${tile(tr.length, 'Training & tickets expiring or due', tr.some(x => x.late) ? 'red' : tr.length ? 'amber' : 'green', 'train')}${tile(sigs.length, 'Meeting signatures over 24 h', sigs.length ? 'red' : 'green', 'sigs')}
+      ${flagged.length ? tile(flagged.length, 'Incidents with WCB reports due', 'red', 'inc') : ''}${tile(docs.length, 'Documents not read & signed', docs.length ? 'amber' : 'green', 'docs')}${qz.length ? tile(qz.length, 'Safety quiz not passed yet', 'amber', 'quiz') : ''}${onsite.length ? tile(onsite.length, 'Visitors on site', 'blue', '') : ''}</div></div>
+    <div class="card" id="sd_sched"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:6px"><h3 style="margin:0">Safety schedule</h3><button class="btn sm" type="button" id="sdSchedEdit">Change schedule</button></div>
+      <div class="tscroll" style="margin-top:8px"><table class="t"><thead><tr><th>What</th><th>How often</th><th>Last done</th><th>Next due</th><th></th></tr></thead><tbody>${sch.map(x => `<tr><td>${FORM(x.type).icon} ${esc(FORM(x.type).name)}</td><td>${esc((FREQ.find(f => f[0] === x.f) || [])[1] || '')}</td><td>${x.last ? esc(dLong(x.last)) : '<span class="muted">Never</span>'}</td>
+        <td><span class="tag ${x.st === 'over' ? 'red' : x.st === 'soon' ? 'amber' : 'green'}">${x.st === 'ok' ? (x.f === 'year' ? 'Next by ' + esc(dLong(x.due)) : '✓ Done this ' + (x.f === 'quarter' ? 'quarter' : 'month')) : x.st === 'over' ? 'Overdue' + (x.f === 'year' && x.last ? ' since ' + esc(dLong(x.due)) : '') : 'Due by ' + esc(dLong(x.due))}</span></td>
+        <td>${x.st === 'ok' ? '' : `<button class="btn sm" type="button" data-sdnew="${x.type}">Start one</button>`}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">Nothing scheduled.</td></tr>'}</tbody></table></div></div>
     ${over.length || soon.length ? `<div class="card" id="sd_over"><h3 style="margin-top:0">Follow-up items ${over.length ? `<span class="tag red">${over.length} past due</span>` : ''}</h3><div class="tscroll"><table class="t"><thead><tr><th>Action</th><th>Who</th><th>Due</th><th>From</th><th></th></tr></thead><tbody>
       ${over.concat(soon).map(({ r, f, row, i }) => { const txt = f.cols.filter(([, , t]) => t === 'text' || t === 'area').map(([k]) => row[k]).filter(Boolean).join(': '), late = row.due < today();
         return `<tr><td>${esc(txt)}</td><td>${esc(row.who || '')}</td><td><span class="tag ${late ? 'red' : 'amber'}">${late ? `${daysLate(row.due)} days late` : 'due ' + esc(dLong(row.due))}</span></td><td><button class="link" type="button" data-sfopen="${r.id}">${esc(FORM(r.type).name)}, ${esc(dLong(recDate(r)))}</button></td><td><button class="btn sm" type="button" data-adone="${r.id}|${f.k}|${i}">✓ Done</button></td></tr>`; }).join('')}</tbody></table></div></div>` : ''}
-    ${sigs.length ? `<div class="card" id="sd_sigs"><h3 style="margin-top:0">Haven’t signed within 24 hours</h3><p class="small muted" style="margin-top:0">They also see a red “Overdue: please sign” message on their crew app, and their phone buzzes when they open it.</p><ul class="tclist">
+    ${tr.length ? `<div class="card" id="sd_train"><h3 style="margin-top:0">Training & tickets expiring or due</h3><ul class="tclist">${tr.map(x => `<li><b>${esc(pnm(x.pid))}</b>: ${esc(x.what)} <span class="tag ${x.late ? 'red' : 'amber'}">${x.c ? (x.late ? 'expired ' : 'expires ') : (x.late ? 'was due ' : 'due ')}${esc(dLong(x.date))}</span> <button class="link small" type="button" data-prof="${x.pid}">Open profile</button></li>`).join('')}</ul></div>` : ''}
+    ${flagged.length ? `<div class="card" id="sd_inc"><h3 style="margin-top:0">Incidents: WCB reports</h3><ul class="tclist">${flagged.map(r => `<li><button class="link" type="button" data-sfopen="${r.id}">${esc(r.title || 'Incident')}, ${esc(dLong(recDate(r)))}</button> <span class="tag ${incFlag(r.data).includes('overdue') ? 'red' : 'amber'}">${esc(incFlag(r.data))}</span> <span class="small muted">due by ${esc(fmtAt(incAt(r.data) + 72 * 36e5))}</span></li>`).join('')}</ul></div>` : ''}
+    ${sigs.length ? `<div class="card" id="sd_sigs"><h3 style="margin-top:0">Haven’t signed the safety meeting within 24 hours</h3><p class="small muted" style="margin-top:0">They also see a red “Overdue: please sign” message on their crew app, and their phone buzzes when they open it.</p><ul class="tclist">
       ${sigs.map(({ r, a, at }) => { const pp = X.people().find(x => x.id === a.pid), sl = smsLink(pp, `Hi ${a.name.split(' ')[0]}, please sign the safety meeting from ${dLong(recDate(r))} in your HL app. Thanks!`);
         return `<li><b>${esc(a.name)}</b>: safety meeting ${esc(dLong(recDate(r)))} <span class="small muted">· asked ${esc(agoTxt(at))}</span> ${sl ? `<a class="btn sm" href="${esc(sl)}">💬 Text a reminder</a>` : '<span class="small muted">(no phone number on file)</span>'} <button class="link small" type="button" data-sfopen="${r.id}">Open meeting</button></li>`; }).join('')}</ul></div>` : ''}
-    ${defects.length ? `<div class="card" id="sd_def"><h3 style="margin-top:0">Pre-use defects not fixed</h3><ul class="tclist">${defects.map(r => `<li><button class="link" type="button" data-sfopen="${r.id}">${esc(r.title || 'Pre-use inspection')}</button> <span class="small muted">${esc(dLong(recDate(r)))} · ${esc(r.data.op || '')}${r.data.defects ? ' · ' + esc(r.data.defects) : ''}</span></li>`).join('')}</ul></div>` : ''}
-    ${ex.length ? `<div class="card" id="sd_cert"><h3 style="margin-top:0">Tickets and certificates expiring</h3><ul class="tclist">${ex.map(c => `<li><b>${esc(pnm(c.pid))}</b>: ${esc(c.kind)} <span class="tag ${c.expires < today() ? 'red' : 'amber'}">${c.expires < today() ? 'expired ' : 'expires '}${esc(dLong(c.expires))}</span> <button class="link small" type="button" data-prof="${c.pid}">Open profile</button></li>`).join('')}</ul></div>` : ''}
+    ${qz.length ? `<div class="card" id="sd_quiz"><h3 style="margin-top:0">Safety quiz sent, not passed yet</h3><ul class="tclist">${qz.map(a => `<li><b>${esc(pnm(a.pid))}</b> <span class="small muted">· sent ${esc(agoTxt(a.at))}</span> <button class="link small" type="button" data-prof="${a.pid}">Open profile</button></li>`).join('')}</ul></div>` : ''}
     <div class="card"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:6px"><h3 style="margin:0">Safety numbers</h3><button class="btn sm" type="button" data-sdgo="cor">COR stats ›</button></div>
       <div class="tscroll" style="margin-top:8px"><table class="t"><thead><tr><th></th><th class="n">This month</th><th class="n">Year to date</th></tr></thead><tbody>
       ${COR_ROWS.filter(([k]) => !k.startsWith('hl') && !k.startsWith('n')).map(([k, l]) => `<tr><td>${esc(l)}</td><td class="n">${sM[k] || 0}</td><td class="n">${sY[k] || 0}</td></tr>`).join('')}</tbody></table></div>
       <p class="small muted" style="margin:6px 0 0">FLHA counts from the crew app and Nektar are on the COR stats page.</p></div>`;
   wireCommon(p);
   $$('[data-sdgo]', p).forEach(b => b.onclick = () => { const g = b.dataset.sdgo;
-    if (g === 'cor') return X.go('scor'); if (g === 'docs') return X.go('sdocs'); if (g === 'meet') { SF.draft = { id: null, type: 'meeting', data: newData(FORM('meeting')) }; SF.view = 'edit'; return X.go('sforms'); }
+    if (g === 'cor') return X.go('scor'); if (g === 'docs') return X.go('sdocs');
     const el = $('#sd_' + g, p); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
+  $$('[data-sdnew]', p).forEach(b => b.onclick = () => { SF.draft = { id: null, type: b.dataset.sdnew, data: newData(FORM(b.dataset.sdnew)) }; SF.view = 'edit'; window.scrollTo(0, 0); X.go('sforms'); });
+  $('#sdSchedEdit', p).onclick = () => { const sc = schedOf();
+    X.dialog('Safety schedule', `<p class="small muted" style="margin-top:0">How often each form should be done. The dashboard shows what’s due and overdue. Starting values come from the HSE manual.</p>
+      ${SFORMS.filter(f => !f.log).map(f => `<div class="row" style="justify-content:space-between;gap:8px;margin:6px 0"><span>${f.icon} ${esc(f.name)}</span><select data-sch="${f.id}" style="width:auto">${FREQ.map(([v, l]) => `<option value="${v}" ${(sc[f.id] || '') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>`).join('')}`,
+      [{ label: 'Cancel' }, { label: 'Save', cls: 'primary', run: async dd => { const sched = Object.fromEntries($$('[data-sch]').map(x => [x.dataset.sch, x.value]));
+        try { await X.backend.set('meta/safety', { sched }, { merge: true }); dd.close(); toast('Saved'); } catch (e) { toast(errText(e), 'bad'); } } }]); };
 }
 const pnm = pid => (X.people().find(x => x.id === pid) || {}).name || '';
 function wireCommon(p) {
@@ -559,8 +605,8 @@ const COR_ROWS = [
   ['meet', 'Safety meetings held'], ['meetAtt', 'Safety meeting attendees'], ['nTool', 'Toolbox meetings in Nektar'],
   ['inc', 'Incident reports (all)'], ['near', 'Near misses'], ['loss', 'Loss incidents (injury, time, equipment or property)'], ['firstAid', 'First aid cases'], ['medical', 'Medical aid (doctor, clinic, ambulance or hospital)'],
   ['veh', 'Vehicle accidents'], ['refuse', 'Work refusals'], ['harass', 'Harassment or violence reports'], ['illness', 'Occupational illness'],
-  ['siteInsp', 'Work site inspections'], ['preOffice', 'Pre-use inspections (office forms)'], ['hlPre', 'Pre-use inspections (crew app)'], ['drill', 'Emergency response drills'],
-  ['orient', 'Worker orientations'], ['orientNew', '…of which new hires'], ['fha', 'Formal hazard assessments'], ['caOpen', 'Corrective / action items raised'], ['caDone', 'Corrective / action items completed'], ['visitor', 'Visitors signed in']];
+  ['siteInsp', 'Work site inspections'], ['hlPre', 'Pre-use inspections (Fleet & Shop)'], ['drill', 'Emergency response drills'],
+  ['orient', 'Worker orientations'], ['orientNew', '…of which new hires'], ['quiz', 'Safety training quizzes passed'], ['fha', 'Formal hazard assessments'], ['caOpen', 'Corrective / action items raised'], ['caDone', 'Corrective / action items completed'], ['visitor', 'Visitors signed in']];
 function corLocal(from, to, ext) {
   const o = {}, add = (k, n = 1) => { o[k] = (o[k] || 0) + n; }, inR = k => k && k >= from && k <= to;
   SF.list.forEach(r => { const d = r.data || {}, k = recDate(r);
@@ -570,8 +616,9 @@ function corLocal(from, to, ext) {
     if (r.type === 'incident') { const c = d.cls || [], t = d.itype || [], aid = d.aid || {}; add('inc');
       if (c.some(x => x.startsWith('Near Miss'))) add('near'); if (c.some(x => x.startsWith('Loss'))) add('loss'); if (c.includes('Work refusals to unsafe work')) add('refuse'); if (c.includes('Harassment or violence')) add('harass'); if (c.includes('Occupational illness')) add('illness');
       if (t.includes('Vehicle accident') || d.veh === 'Yes') add('veh'); if ((aid['First aid'] || '').trim()) add('firstAid'); if ((aid['Family doctor or clinic'] || '').trim() || (aid['Ambulance or hospital'] || '').trim()) add('medical'); }
-    if (r.type === 'site') add('siteInsp'); if (r.type === 'preuse') add('preOffice'); if (r.type === 'drill') add('drill'); if (r.type === 'fha') add('fha'); if (r.type === 'visitor') add('visitor');
+    if (r.type === 'site') add('siteInsp'); if (r.type === 'drill') add('drill'); if (r.type === 'fha') add('fha'); if (r.type === 'visitor') add('visitor');
     if (r.type === 'orient') { add('orient'); if (d.ttype === 'New hire training') add('orientNew'); } });
+  quizState.results.forEach(q => { if (q.passed && inR(new Date(q.at).toISOString().slice(0, 10))) add('quiz'); });
   if (ext) { ext.visits.forEach(v => { if (inR(v.k)) { add('hlVisits'); if (v.flha) add('hlFlha'); } }); ext.nlog.forEach(x => { if (!inR(x.k)) return; if (x.kind === 'flha') add('nFlha'); if (x.kind === 'toolbox') add('nTool'); }); ext.preuse.forEach(x => { if (inR(x.k)) add('hlPre'); }); }
   return o;
 }
@@ -611,7 +658,7 @@ export function corTab(p) {
 
 /* ---------- Employee safety profiles ----------
    One page per employee: orientation, tickets & certificates (with expiry), safety meetings, incidents, pre-use inspections. Certificates live in `sfcerts`. */
-const CERT_KINDS = ['First Aid / CPR', 'WHMIS', 'Fall Protection', 'Ground Disturbance', 'Traffic Control / Flagger', 'Chainsaw Safety', 'Skid Steer Operator', 'Forklift', 'Pesticide Applicator', 'H2S Alive', 'Driver’s Licence (Class 5)', 'Driver’s Licence (Class 3)', 'Driver’s Licence (Class 1)', 'Air Brake Endorsement'];
+const CERT_KINDS = ['First Aid / CPR', 'WHMIS', 'Harassment & Violence Prevention Training', 'Orientation refresher', 'Ground Disturbance (Utility Safety Partners)', 'Fall Protection', 'Ground Disturbance', 'Traffic Control / Flagger', 'Chainsaw Safety', 'Skid Steer Operator', 'Forklift', 'Pesticide Applicator', 'H2S Alive', 'Driver’s Licence (Class 5)', 'Driver’s Licence (Class 3)', 'Driver’s Licence (Class 1)', 'Air Brake Endorsement'];
 const mine = (pid, name) => {
   const nm = (name || '').trim().toLowerCase(), is = v => (v || '').trim().toLowerCase() === nm;
   const recs = SF.list.filter(r => FORM(r.type));
@@ -619,7 +666,6 @@ const mine = (pid, name) => {
     orient: recs.filter(r => r.type === 'orient' && is(r.data.worker)),
     meets: recs.filter(r => r.type === 'meeting' && (r.data.att || []).some(a => a.pid === pid || is(a.name))),
     inc: recs.filter(r => r.type === 'incident' && [...(r.data.invl || []), ...(r.data.invSig || [])].some(a => is(a.name))),
-    pre: recs.filter(r => r.type === 'preuse' && is(r.data.op)),
     acts: recs.flatMap(r => actionsOf(r).filter(a => is(a.row.who)).map(a => ({ r, ...a }))),
     certs: SF.certs.filter(c => c.pid === pid).sort((a, b) => (a.expires || '9').localeCompare(b.expires || '9')) };
 };
@@ -629,13 +675,14 @@ export function profilesTab(p) {
   if (x) return profile(p, x);
   const y12 = addMonths(today().slice(0, 7), -11) + '-01';
   p.innerHTML = `<div class="card"><h2 style="margin-top:0">Employee safety profiles</h2><p class="small muted" style="margin-top:0">Each employee’s safety record in one place: orientation, tickets and certificates, safety meetings, incidents. Click a name to open their profile.</p>
-    <input id="spQ" placeholder="Search a name" value="${esc(SF.pq || '')}" style="max-width:240px">
-    <div class="tscroll" style="margin-top:8px"><table class="t"><thead><tr><th>Employee</th><th>Orientation</th><th>Tickets & certificates</th><th>Safety meetings (12 months)</th><th>Incidents</th><th>Open action items</th></tr></thead><tbody>
+    <div class="row" style="gap:8px;flex-wrap:wrap"><input id="spQ" placeholder="Search a name" value="${esc(SF.pq || '')}" style="max-width:240px"><button class="btn sm" type="button" id="spQuizAll">📝 Send the safety quiz to all crew</button></div>
+    <div class="tscroll" style="margin-top:8px"><table class="t"><thead><tr><th>Employee</th><th>Orientation</th><th>Training & tickets</th><th>Safety meetings (12 months)</th><th>Incidents</th><th>Open action items</th></tr></thead><tbody>
     ${ppl.filter(x => !SF.pq || x.name.toLowerCase().includes(SF.pq.toLowerCase())).map(x => { const m = mine(x.id, x.name), o = m.orient.map(recDate).sort().pop(), exp = m.certs.filter(c => c.expires && c.expires <= addDaysK(today(), 30));
       return `<tr><td><button class="link" type="button" data-prof="${x.id}"><b>${esc(x.name)}</b></button>${x.position ? `<div class="small muted">${esc(x.position)}</div>` : ''}</td>
         <td>${o ? esc(dLong(o)) : '<span class="tag amber">None on file</span>'}</td><td>${m.certs.length}${exp.length ? ` <span class="tag ${exp.some(c => c.expires < today()) ? 'red' : 'amber'}">${exp.length} expiring</span>` : ''}</td>
         <td>${m.meets.filter(r => recDate(r) >= y12).length}</td><td>${m.inc.length || ''}</td><td>${m.acts.length ? `<span class="tag ${m.acts.some(a => a.row.due && a.row.due < today()) ? 'red' : 'amber'}">${m.acts.length}</span>` : ''}</td></tr>`; }).join('')}</tbody></table></div></div>`;
   wireCommon(p);
+  $('#spQuizAll', p).onclick = () => { const crew = ppl.filter(x => ['crew', 'shop'].includes(x.group) || (!x.group && x.role !== 'admin')); if (!crew.length) return toast('No crew found', 'bad'); if (confirm(`Send the ${QUIZ.length}-question safety quiz to ${crew.length} crew members?`)) sendQuiz(X, crew); };
   const q = $('#spQ', p); q.oninput = () => { SF.pq = q.value; clearTimeout(SF.pqt); SF.pqt = setTimeout(() => { X.draw(); setTimeout(() => { const n = $('#spQ'); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }, 0); }, 400); };
 }
 function profile(p, x) {
@@ -645,23 +692,25 @@ function profile(p, x) {
     <div class="sfhead"><img src="logo.png" alt=""><div><h2 style="margin:0">${esc(x.name)}</h2><div class="small muted">${esc([x.position, t.hired ? 'hired ' + dLong(t.hired) : '', x.phone].filter(Boolean).join(' · '))}</div></div></div>
     <div class="sfgrid">
       <div class="sff"><h3 class="sfh">🎓 Orientation & training</h3>${m.orient.length ? `<ul class="tclist">${m.orient.map(r => li(r, ` <span class="small muted">${esc(r.data.ttype || '')}${(r.data.season || []).length ? ' · ' + esc(r.data.season.join(', ')) : ''}${r.data.wSig ? ' · signed' : ' · <b style="color:#c96a12">not signed</b>'}</span>`)).join('')}</ul>` : '<p class="small"><span class="tag amber">No orientation on file</span></p>'}</div>
-      <div class="sff"><h3 class="sfh">🪪 Tickets & certificates</h3>${m.certs.length ? `<ul class="tclist">${m.certs.map(c => `<li><b>${esc(c.kind)}</b>${c.no ? ` <span class="small muted">#${esc(c.no)}</span>` : ''} ${c.expires ? `<span class="tag ${c.expires < today() ? 'red' : c.expires <= addDaysK(today(), 30) ? 'amber' : 'green'}">${c.expires < today() ? 'expired' : 'expires'} ${esc(dLong(c.expires))}</span>` : '<span class="small muted">no expiry</span>'} <button class="link small" type="button" data-cert="${c.id}">Edit</button>${c.photo ? ` <button class="link small" type="button" data-certimg="${c.id}">Photo</button>` : ''}</li>`).join('')}</ul>` : '<p class="small muted">None added yet.</p>'}<button class="btn sm" type="button" data-cert="">+ Add a ticket or certificate</button></div>
+      <div class="sff"><h3 class="sfh">🪪 Training, tickets & certificates</h3>${m.certs.length ? `<ul class="tclist">${m.certs.map(c => `<li><b>${esc(c.kind)}</b>${c.no ? ` <span class="small muted">#${esc(c.no)}</span>` : ''} ${c.expires ? `<span class="tag ${c.expires < today() ? 'red' : c.expires <= addDaysK(today(), 30) ? 'amber' : 'green'}">${c.expires < today() ? 'expired' : 'expires'} ${esc(dLong(c.expires))}</span>` : '<span class="small muted">no expiry</span>'} <button class="link small" type="button" data-cert="${c.id}">Edit</button>${c.photo ? ` <button class="link small" type="button" data-certimg="${c.id}">Photo</button>` : ''}</li>`).join('')}</ul>` : '<p class="small muted">None added yet.</p>'}<button class="btn sm" type="button" data-cert="">+ Add training, a ticket or certificate</button></div>
       <div class="sff"><h3 class="sfh">🗣️ Safety meetings (${m.meets.length})</h3>${m.meets.length ? `<ul class="tclist">${m.meets.sort((a, b) => recDate(b).localeCompare(recDate(a))).slice(0, 12).map(r => { const a = (r.data.att || []).find(a => a.pid === x.id || a.name === x.name); return li(r, a && attSigned(r.id, a) ? ' <span class="tag green">signed</span>' : ' <span class="tag amber">not signed</span>'); }).join('')}</ul>` : '<p class="small muted">None yet.</p>'}</div>
       <div class="sff"><h3 class="sfh">⚠️ Incidents (${m.inc.length})</h3>${m.inc.length ? `<ul class="tclist">${m.inc.map(r => li(r)).join('')}</ul>` : '<p class="small muted">None.</p>'}</div>
       <div class="sff"><h3 class="sfh">📌 Open action items (${m.acts.length})</h3>${m.acts.length ? `<ul class="tclist">${m.acts.map(({ r, f, row }) => `<li>${esc(f.cols.filter(([, , t]) => t === 'text' || t === 'area').map(([k]) => row[k]).filter(Boolean).join(': '))} ${row.due ? `<span class="tag ${row.due < today() ? 'red' : 'grey'}">${esc(dLong(row.due))}</span>` : ''} <button class="link small" type="button" data-sfopen="${r.id}">${esc(FORM(r.type).name)}</button></li>`).join('')}</ul>` : '<p class="small muted">None.</p>'}</div>
-      <div class="sff"><h3 class="sfh">🚚 Pre-use inspections (office forms)</h3><p class="small">${m.pre.length} on file${m.pre.length ? `, last ${esc(dLong(m.pre.map(recDate).sort().pop()))}` : ''}.</p></div>
+      <div class="sff"><h3 class="sfh">📝 Safety training quiz</h3>${(q => q ? `<p class="small"><span class="tag green">Passed</span> ${esc(dLong(new Date(q.at).toISOString().slice(0, 10)))} · ${q.first} of ${q.total} on the first try${q.tries > 1 ? `, ${q.tries} tries` : ''}</p>` : '<p class="small muted">Not taken yet.</p>')(lastPass(x.id))}
+        ${quizPending().some(a => a.pid === x.id) ? '<p class="small"><span class="tag amber">Sent, waiting for them</span></p>' : ''}<button class="btn sm" type="button" id="spQuiz">📝 Send the safety quiz to their phone</button></div>
     </div></div>`;
   wireCommon(p);
   $('#spBack', p).onclick = () => { SF.prof = null; X.draw(); };
   $('#spOrient', p).onclick = () => { const d = newData(FORM('orient')); d.worker = x.name; d.sdate = t.hired || ''; SF.draft = { id: null, type: 'orient', data: d }; SF.view = 'edit'; window.scrollTo(0, 0); X.go('sforms'); };
   $('#spPrint', p).onclick = () => printProfile(x, m);
+  $('#spQuiz', p).onclick = () => sendQuiz(X, [x]);
   $$('[data-cert]', p).forEach(b => b.onclick = () => certForm(x, SF.certs.find(c => c.id === b.dataset.cert)));
   $$('[data-certimg]', p).forEach(b => b.onclick = () => { const c = SF.certs.find(y => y.id === b.dataset.certimg); X.dialog(c.kind, `<img src="${c.photo}" alt="" style="max-width:100%">`, [{ label: 'Close' }]); });
 }
 function certForm(x, c) {
   let photo = (c && c.photo) || '';
-  const d = X.dialog(c ? 'Ticket or certificate' : 'Add a ticket or certificate', `<datalist id="sfCertK">${CERT_KINDS.map(k => `<option value="${esc(k)}">`).join('')}</datalist>
-    <label class="f" for="ceK">What is it</label><input id="ceK" list="sfCertK" value="${esc((c && c.kind) || '')}" placeholder="e.g. First Aid / CPR">
+  const d = X.dialog(c ? 'Training, ticket or certificate' : 'Add training, a ticket or certificate', `<datalist id="sfCertK">${CERT_KINDS.map(k => `<option value="${esc(k)}">`).join('')}</datalist>
+    <label class="f" for="ceK">Training, ticket or certificate</label><input id="ceK" list="sfCertK" value="${esc((c && c.kind) || '')}" placeholder="e.g. First Aid / CPR"><div class="small muted" id="ceH"></div>
     <div class="two"><div><label class="f" for="ceN">Number (optional)</label><input id="ceN" value="${esc((c && c.no) || '')}"></div><div><label class="f" for="ceB">Issued by (optional)</label><input id="ceB" value="${esc((c && c.by) || '')}"></div></div>
     <div class="two"><div><label class="f" for="ceI">Date issued</label><input id="ceI" type="date" value="${esc((c && c.issued) || '')}"></div><div><label class="f" for="ceE">Expires (leave blank if it doesn’t)</label><input id="ceE" type="date" value="${esc((c && c.expires) || '')}"></div></div>
     <label class="f">Photo of the card (optional)</label><div class="row" style="gap:8px;align-items:center"><span id="cePv">${photo ? `<img src="${photo}" alt="" style="height:60px;border-radius:6px">` : ''}</span><label class="btn sm">📷 ${photo ? 'Replace' : 'Add'} photo<input type="file" accept="image/*" hidden id="ceP"></label></div>`,
@@ -671,6 +720,10 @@ function certForm(x, c) {
       const data = { pid: x.id, kind, no: $('#ceN').value.trim(), by: $('#ceB').value.trim(), issued: $('#ceI').value, expires: $('#ceE').value, photo, upd: Date.now(), updBy: X.me() };
       try { await X.backend.set('sfcerts/' + ((c && c.id) || X.backend.newId('sfcerts')), data, { merge: true }); dd.close(); toast('Saved'); } catch (e) { toast(errText(e), 'bad'); }
     } }]);
+  const auto = () => { const k = $('#ceK').value.trim(), y = Object.entries(RENEW).find(([n]) => n.toLowerCase() === k.toLowerCase()), hint = $('#ceH');
+    hint.textContent = y ? `HSE manual: renew every ${y[1]} year${y[1] > 1 ? 's' : ''}.` : '';
+    if (y && $('#ceI').value && !$('#ceE').dataset.touched) { const d = new Date($('#ceI').value + 'T12:00'); d.setFullYear(d.getFullYear() + y[1]); $('#ceE').value = d.toISOString().slice(0, 10); } };
+  $('#ceK').oninput = auto; $('#ceI').onchange = auto; $('#ceE').oninput = () => { $('#ceE').dataset.touched = '1'; }; auto();
   $('#ceP').onchange = e => { const f = e.target.files[0]; if (!f) return; const img = new Image(), u = URL.createObjectURL(f); img.onload = () => { const s = Math.min(1, 1000 / Math.max(img.width, img.height)), cv = document.createElement('canvas'); cv.width = img.width * s; cv.height = img.height * s; cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height); photo = cv.toDataURL('image/jpeg', 0.65); $('#cePv').innerHTML = `<img src="${photo}" alt="" style="height:60px;border-radius:6px">`; URL.revokeObjectURL(u); }; img.src = u; };
   void d;
 }
@@ -688,4 +741,4 @@ function printProfile(x, m) {
   w.document.close();
 }
 // Red badge on the Safety dashboard tab: follow-ups past due + signatures over 24 h + pre-use defects not fixed.
-export const safetyAlerts = () => SF.list.reduce((a, r) => a + actionsOf(r).filter(x => x.row.due && x.row.due < today()).length, 0) + lateSigs().length + SF.list.filter(r => r.type === 'preuse' && FORM('preuse').flag(r.data || {})).length;
+export const safetyAlerts = () => SF.list.reduce((a, r) => a + actionsOf(r).filter(x => x.row.due && x.row.due < today()).length, 0) + lateSigs().length + schedRows().filter(x => x.st === 'over').length + trainingDue().filter(x => x.late).length + SF.list.filter(r => r.type === 'incident' && incFlag(r.data || {}) === 'WCB report overdue').length;
