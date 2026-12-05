@@ -348,7 +348,7 @@ function wireEditor(p) {
       if (el.value === '__shop') { d[k] = 'Shop / yard'; d[k + 'Id'] = ''; d.loc = d.loc || '4605 1 Street SE, Calgary'; }
       else if (st) { d[k] = st.name; d[k + 'Id'] = el.value; d.loc = (st.addresses || [])[0] || st.addr || d.loc || '';
         const rs = (X.routes ? X.routes() : []).filter(r => (r.stops || []).some(x => x.siteId === el.value)), crew = [...new Set(rs.flatMap(r => r.members || []))];
-        if (crew.length && !(d.crewIds || []).length) d.crewIds = crew;   // the crews whose routes include this site }
+        if (crew.length && !(d.crewIds || []).length) d.crewIds = crew; }   // the crews whose routes include this site
       else { d[k] = ''; d[k + 'Id'] = ''; } D.dirty = true; repaint(); }
     else if (el.dataset.ppladd && el.value) { const k = el.dataset.ppladd; d[k] = [...new Set([...(d[k] || []), el.value])]; D.dirty = true; repaint(); }
     else if (el.dataset.pplroute && el.value) { const k = el.dataset.pplroute, r = (X.routes ? X.routes() : []).find(x => x.id === el.value); d[k] = [...new Set([...(d[k] || []), ...((r && r.members) || [])])]; D.dirty = true; repaint(); }
