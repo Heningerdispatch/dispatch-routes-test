@@ -630,12 +630,45 @@ function todayTag(pid) {
     .reduce((a, p) => a + (p.status === 'open' ? (Date.now() - payIn(p)) / HR : hoursOf(p)), 0);
   return `<span class="tag ${h >= 8 ? 'red' : h >= T.cfg.dayWarn ? 'amber' : 'grey'}" title="On the clock now">on now · ${h2(h)} h today${h >= 8 ? ' (OT)' : ''}</span>`;
 }
+// Who to call in: how many more hours each person can work before it costs more overtime.
+// With "over 8 a day or over 88 a pay period, whichever is more", overtime already earned on long days
+// pushes the 88 line out: room = 88 + daily OT so far − hours worked (or 44 a week with the weekly rule),
+// and never more than 8 h a day for the days left.
+function roomOf(x) {
+  const s = sheetOf(x).s, t = ptime(x), cur = T.P.key === periodOf(Date.now(), T.cfg.anchor).key, today = dayKey(Date.now());
+  const noOT = t.ot === 'none' || (t.pay === 'salary' && !t.clock);
+  const all = T.punches.concat(T.open).filter((v, i, a) => a.findIndex(y => y.id === v.id) === i);
+  const open = cur ? all.filter(o => o.personId === x.id && o.status === 'open' && !pending(o) && o.inMs >= T.P.a && o.inMs < T.P.b) : [];
+  const onNow = open.length > 0, live = open.reduce((a, o) => a + Math.max(0, (Date.now() - payIn(o)) / HR), 0);
+  const dayH = k => (T.P.days.includes(k) ? all.filter(p => p.personId === x.id && p.status !== 'deleted' && dayKey(p.inMs) === k && counted(p)).reduce((a, p) => a + hoursOf(p), 0) : 0);
+  const todayH = cur ? dayH(today) + live : 0;
+  const hrsOn = k => k === today && cur ? todayH : dayH(k);
+  const iT = T.P.days.indexOf(today), w = OTR.rule === 'week44' ? (iT >= 7 ? 1 : 0) : null;
+  const span = w == null ? T.P.days : T.P.days.slice(w * 7, w * 7 + 7);
+  const worked = span.reduce((a, k) => a + hrsOn(k), 0), dOT = span.reduce((a, k) => a + Math.max(0, hrsOn(k) - 8), 0);
+  const cap = w == null ? 88 : 44, otNow = noOT ? 0 : Math.max(dOT, worked - cap);
+  const left = cur ? span.filter(k => k > today).length : 0, maxLeft = (cur ? Math.max(0, 8 - todayH) : 0) + left * 8;
+  const room = noOT ? null : Math.max(0, Math.min(cap + dOT - worked, maxLeft));
+  const off = cur && T.yleave.concat(T.leave).some(l => l.personId === x.id && l.day === today);
+  const st = noOT ? 'free' : room <= 0.01 ? 'red' : room < 16 ? 'amber' : 'green';
+  return { x, worked, otNow, room, todayH, onNow, off, st, noOT, cap, wk: w, periodOT: s.ot, cur };
+}
 function hoursCard(hourly) {
-  const rows = hourly.map(x => ({ x, h: liveHrs(x) })).sort((a, b) => a.h - b.h), mx = Math.max(T.cfg.maxHrs, ...rows.map(r => r.h));
-  return `<div class="card"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:6px"><h3 style="margin:0">Hours this pay period: who has room</h3>
-      <span class="small muted"><span class="tag amber">${T.cfg.warnHrs}+ h</span> getting close · <span class="tag red">over ${T.cfg.maxHrs} h</span> · on the clock: <span class="tag amber">${T.cfg.dayWarn}+ h today</span> <span class="tag red">8+ h today</span> · fewest hours first, so you can call them in instead</span></div>
-    <div class="hrsbars">${rows.map(({ x, h }) => `<div class="hrsbar ${lvl(h)}"><span>${esc(x.name)}${T.P.key === periodOf(Date.now(), T.cfg.anchor).key && T.open.some(o => o.personId === x.id && o.status === 'open') ? ` ${todayTag(x.id)}` : ''}${(ot => ot > 0 ? ` <span class="small" style="color:#b8323a">· ${h2(ot)} h OT so far</span>` : '')(sheetOf(x).s.ot)}</span>
-      <i><b style="width:${Math.min(100, h / mx * 100)}%"></b><em style="left:${T.cfg.warnHrs / mx * 100}%"></em><em style="left:${T.cfg.maxHrs / mx * 100}%"></em></i><strong>${h2(h)} h</strong><small>${h > T.cfg.maxHrs ? `${h2(h - T.cfg.maxHrs)} over` : `${h2(T.cfg.maxHrs - h)} left`}</small></div>`).join('') || '<p class="muted small">No hourly people.</p>'}</div></div>`;
+  const rows = hourly.map(roomOf).sort((a, b) => (b.noOT ? 999 : b.room) - (a.noOT ? 999 : a.room) || a.worked - b.worked);
+  const cur = T.P.key === periodOf(Date.now(), T.cfg.anchor).key, wk = rows.length && rows[0].wk != null;
+  const best = rows.filter(r => !r.noOT && r.room > 0.01 && !r.onNow && !r.off && r.todayH < T.cfg.dayWarn).slice(0, 4);
+  const mx = Math.max(1, ...rows.map(r => r.worked + (r.room || 0)));
+  const ST = { green: ['green', '🟢 Plenty of room'], amber: ['amber', '🟡 Some room'], red: ['red', '🔴 Any more is OT'], free: ['grey', 'No OT'] };
+  const todayTxt = r => !r.cur ? '' : r.onNow ? `<span class="tag ${r.todayH >= 8 ? 'red' : r.todayH >= T.cfg.dayWarn ? 'amber' : 'grey'}">on now · ${h2(r.todayH)} h today${r.noOT ? '' : r.todayH >= 8 ? ' (OT)' : `, ${h2(8 - r.todayH)} h to OT`}</span>` : r.off ? '<span class="tag blue">off today</span>' : r.todayH ? `<span class="small muted">${h2(r.todayH)} h today</span>` : '';
+  return `<div class="card"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:6px"><h3 style="margin:0">Who to call in</h3>
+      <span class="small muted">Room = hours they can still work at regular pay ${wk ? 'this week (44 h rule)' : 'this pay period'}, at up to 8 h a day. Most room first.</span></div>
+    ${cur ? `<div class="callin small">${best.length ? `<b>Best to call in:</b> ${best.map(r => `${esc(r.x.name)} <span class="muted">(${h2(r.room)} h room)</span>`).join(' · ')}` : '<b>Nobody has room right now</b> without overtime (skipping anyone on the clock, off today or past ' + T.cfg.dayWarn + ' h today).'}</div>` : ''}
+    <div class="callrows">${rows.map(r => { const reg = Math.max(0, r.worked - r.otNow); return `<div class="callrow ${ST[r.st][0]}">
+      <div class="cn"><b>${esc(r.x.name)}</b> ${todayTxt(r)}</div>
+      <i title="${esc(`${h2(reg)} h regular, ${h2(r.otNow)} h overtime${r.noOT ? '' : `, ${h2(r.room)} h room before more overtime`}`)}"><b style="width:${reg / mx * 100}%"></b><u style="left:${reg / mx * 100}%;width:${r.otNow / mx * 100}%"></u>${r.noOT ? '' : `<s style="left:${r.worked / mx * 100}%;width:${r.room / mx * 100}%"></s><em style="left:${(r.worked + r.room) / mx * 100}%"></em>`}</i>
+      <div class="cs"><span><small>Worked</small><b>${h2(r.worked)}</b></span><span><small>OT so far</small><b${r.otNow ? ' style="color:#b8323a"' : ''}>${r.noOT ? '–' : h2(r.otNow)}</b></span><span><small>Room</small><b>${r.noOT ? '–' : h2(r.room)}</b></span></div>
+      <span class="tag ${ST[r.st][0]} cst">${ST[r.st][1]}</span></div>`; }).join('') || '<p class="muted small">Nobody on the time clock.</p>'}</div>
+    <p class="small muted" style="margin:6px 0 0"><span class="gkey reg"></span> regular · <span class="gkey ot"></span> overtime so far · <span class="gkey room"></span> room before more overtime. Overtime already earned on long days doesn’t mean every extra hour is overtime: it moves the ${wk ? 44 : 88} h line out.</p></div>`;
 }
 const openQ = ts => { const n = (ts && ts.notes) || []; const last = n[n.length - 1]; return !!(last && last.to === 'ops'); };
 
