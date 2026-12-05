@@ -11,7 +11,7 @@ import { startWO, woTab, openWO, wosFor, newWOForm, reportForm, preuseForm, prin
 import { maintFor } from './checklists.js';
 import { startNektar, fuelFor, historyCard, wireHistory } from './nektar.js';
 import { startContracts, contractsTab } from './contracts.js';
-import { GROUPS, GROUP_FLAGS, groupsCfg, groupId, groupOf, limitTxt } from './groups.js';
+import { GROUPS, GROUP_FLAGS, groupsCfg, groupId, groupOf, limitTxt, MODULES, isOwner, launchedOf, canUse } from './groups.js';
 import { startTickets, canEditTickets, editTicket, meltBags } from './ticketedit.js';
 
 const app = $('#app');
@@ -85,7 +85,7 @@ function start() {
   S.unsubs.push(backend.watch('meta/flha', d => { S.flhaRaw = d; S.flha = flhaCfg(d); if (S.tab === 'flha') draw(); }, () => {}));
   const m0 = new Date(); m0.setDate(1); m0.setHours(0, 0, 0, 0);
   S.unsubs.push(backend.watchList('visits', [['startMs', '>=', m0.getTime()]], vs => { S.monthVis = vs; if (S.tab === 'dash' || S.tab === 'reports') draw(); }, fail));
-  S.gcfg = groupsCfg(null); S.unsubs.push(backend.watch('meta/groups', d => { S.gcfg = groupsCfg(d); if (S.tab === 'people') draw(); }, () => {}));
+  S.gcfg = groupsCfg(null); S.gmeta = null; S.unsubs.push(backend.watch('meta/groups', d => { S.gmeta = d; S.gcfg = groupsCfg(d); draw(); }, () => {}));
   S.unsubs.push(startPO({ backend, app: 'office', me: () => S.me, people: () => S.people, sites: () => S.sites, pname, company: () => S.company || {}, draw, changed: draw }));
   S.unsubs.push(startAssets({ backend, me: () => S.me, people: () => S.people, pname, draw, pos: allPOs, changed: () => { if (S.tab === 'assets' || S.tab === 'wo') draw(); },
     wos: wosFor, fuel: fuelFor, openWO, newWO: newWOForm, report: reportForm, preuse: preuseForm, printBlank: a => printSheet(null, maintFor(a)) }));
@@ -169,6 +169,13 @@ function routeTimes(root, baseId) {
 }
 function wireRouteTimes(root) { $$('[data-rcall-all]', root).forEach(b => b.onclick = () => { $$('select[data-rcall]', root).forEach(x => { x.value = ''; }); toast('Every route uses the main start time'); }); }
 /* ---------- Shell ---------- */
+// Which module each tab and report group belongs to. Modules not turned on for staff yet show only for the Owner (see groups.js).
+const TAB_MOD = { contracts: 'contracts', po: 'po', assets: 'assets', wo: 'assets', time: 'time' };
+const RP_MOD = { 'Fleet & shop': 'assets', Purchasing: 'po', Time: 'time' };
+const meP = () => S.people.find(p => p.id === S.me);
+const modOk = mod => !mod || canUse(S.gmeta, S.gcfg || groupsCfg(null), meP(), mod);
+const tabList = () => TABS.filter(([k]) => modOk(TAB_MOD[k]));
+const rtypes = () => RTYPES.filter(r => modOk(RP_MOD[r[3]]));
 const TABS = [['dash', 'Live dashboard'], ['events', 'Dispatch'], ['sites', 'Addresses'], ['reports', 'Reports'], ['contracts', 'Contracts'], ['po', 'Purchasing'], ['assets', 'Assets'], ['wo', 'Work orders'], ['routes', 'Routes'], ['time', 'Time'], ['people', 'People & PINs'], ['flha', 'Safety'], ['data', 'Import & backup']];
 let drawQueued = false;
 function draw() { if (drawQueued) return; drawQueued = true; requestAnimationFrame(() => { drawQueued = false; drawNow(); }); }
@@ -177,7 +184,8 @@ function drawNow() {
   if (!S.ident || S.busy) return;
   if (document.activeElement && /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName) && app.contains(document.activeElement) && S.tab !== 'dash') return; // don't wipe a form being typed in
   const y = window.scrollY, ae = document.activeElement, keepId = ae && ae.id && app.contains(ae) ? ae.id : null, caret = keepId && ae.selectionStart != null ? ae.selectionStart : null;
-  app.innerHTML = `<nav class="otabs noprint" role="tablist">${TABS.map(([k, l]) => `<button role="tab" type="button" data-tab="${k}" aria-selected="${S.tab === k}">${l}${k === 'po' && poBadge() ? ` <span class="tag amber">${poBadge()}</span>` : ''}${k === 'wo' && allWOs().filter(w => w.status === 'new').length ? ` <span class="tag amber">${allWOs().filter(w => w.status === 'new').length}</span>` : ''}</button>`).join('')}</nav><div id="pane"></div>`;
+  if (!modOk(TAB_MOD[S.tab])) S.tab = 'dash';
+  app.innerHTML = `<nav class="otabs noprint" role="tablist">${tabList().map(([k, l]) => `<button role="tab" type="button" data-tab="${k}" aria-selected="${S.tab === k}">${l}${k === 'po' && poBadge() ? ` <span class="tag amber">${poBadge()}</span>` : ''}${k === 'wo' && allWOs().filter(w => w.status === 'new').length ? ` <span class="tag amber">${allWOs().filter(w => w.status === 'new').length}</span>` : ''}</button>`).join('')}</nav><div id="pane"></div>`;
   $$('[data-tab]').forEach(b => b.onclick = () => { S.tab = b.dataset.tab; lsSet('dr-admin-tab', S.tab); tabHome(S.tab); window.scrollTo(0, 0); drawNow(); });
   const selTab = $('[data-tab][aria-selected="true"]'); if (selTab && selTab.scrollIntoView && innerWidth < 600) selTab.scrollIntoView({ block: 'nearest', inline: 'nearest' });   // keep the open tab in view on a phone
   ({ dash, events, sites: sitesTab, reports, routes: routesTab, people, po: poTab, assets: assetsTab, wo: woTab, contracts: contractsTab, time: timeTab, flha: flhaTab, data }[S.tab] || dash)($('#pane'));
@@ -2174,11 +2182,11 @@ async function rpRun() {
   RP.busy = false; if (S.tab === 'reports') drawNow();
 }
 function reports(p) {
-  if (!RTYPES.some(x => x[0] === RP.type)) RP.type = 'event';
+  if (!rtypes().some(x => x[0] === RP.type)) RP.type = 'event';
   if (S.repEventId) { RP.type = 'event'; RP.eventId = S.repEventId; RP.routeId = ''; S.repEventId = null; RP.out = null; setTimeout(rpRun, 0); }
-  const meta = RTYPES.find(x => x[0] === RP.type) || RTYPES[0];
-  const groups = [...new Set(RTYPES.map(x => x[3] || 'Snow & sites'))];
-  p.innerHTML = `<div class="card noprint">${groups.map(g => `<div class="rpgroup"><span class="small muted">${esc(g)}</span><div class="row" style="gap:6px">${RTYPES.filter(x => (x[3] || 'Snow & sites') === g).map(([k, l]) => `<button class="btn sm ${RP.type === k ? 'primary' : ''}" type="button" data-rpt="${k}">${l}</button>`).join('')}</div></div>`).join('')}
+  const meta = rtypes().find(x => x[0] === RP.type) || RTYPES[0];
+  const groups = [...new Set(rtypes().map(x => x[3] || 'Snow & sites'))];
+  p.innerHTML = `<div class="card noprint">${groups.map(g => `<div class="rpgroup"><span class="small muted">${esc(g)}</span><div class="row" style="gap:6px">${rtypes().filter(x => (x[3] || 'Snow & sites') === g).map(([k, l]) => `<button class="btn sm ${RP.type === k ? 'primary' : ''}" type="button" data-rpt="${k}">${l}</button>`).join('')}</div></div>`).join('')}
       <p class="small muted" style="margin:8px 0">${esc(meta[2])}</p>${rpFilters()}
       <p class="row" style="margin-top:10px"><button class="btn go" id="rpGo" type="button">Run report</button>${RP.out && RP.out.cols.length ? '<button class="btn" id="rcsv" type="button">Save for Excel (.csv)</button><button class="btn" id="rprint" type="button">Print</button>' : ''}${RP.out && RP.out.visits && RP.out.visits.length ? `<button class="btn" id="rtk" type="button">🧾 ${RP.out.flhaPrint ? 'Print FLHAs' : 'Field tickets / FLHAs'} (${RP.out.visits.length})</button>` : ''}${RP.out && RP.out.sheets && RP.out.sheets.length ? `<button class="btn" id="rts" type="button">🕒 Timesheets (${RP.out.sheets.length})</button>` : ''}</p></div>
     <div id="rbody">${RP.busy ? '<p class="muted">Loading…</p>' : rpOutHTML(RP.out)}</div>`;
@@ -2903,7 +2911,11 @@ function groupsCard() {
       ${GROUP_FLAGS.map(([k]) => `<td style="text-align:center"><input type="checkbox" data-gf="${g.id}|${k}" ${g[k] ? 'checked' : ''} ${can && !(g.id === 'owner' && (k === 'manage' || k === 'office')) ? '' : 'disabled'} style="width:auto"></td>`).join('')}
       <td class="small">${esc(S.people.filter(p => p.active !== false && groupId(p) === g.id).map(p => p.name.split(' ')[0]).join(', '))}</td></tr>`).join('')}</tbody></table></div>
     <p class="small muted">Limit: blank = no limit, 0 = can’t approve. Changing “Office app” for a group takes effect when you next save each person in it.</p>
-    ${can ? '<button class="btn primary" id="gSave" type="button">Save groups</button>' : ''}</div>`;
+    ${can ? '<button class="btn primary" id="gSave" type="button">Save groups</button>' : ''}</div>
+    <div class="card"><h2>Modules turned on for staff</h2><p class="small muted">A module that’s off is only visible to the Owner, so you can try it on real data first. Turn it on and each group’s settings above decide who sees it.</p>
+    ${MODULES.map(([k, l]) => `<label class="chk" style="display:flex"><input type="checkbox" data-mod="${k}" ${launchedOf(S.gmeta)[k] ? 'checked' : ''} ${isOwner(meP) ? '' : 'disabled'}> ${esc(l)} ${launchedOf(S.gmeta)[k] ? '<span class="tag green">on</span>' : '<span class="tag grey">Owner only</span>'}</label>`).join('')}
+    <p class="small muted">The time clock in the crew app is switched on person by person in Time → Time clock settings.</p>
+    ${isOwner(meP) ? '<button class="btn primary" id="mSave" type="button">Save modules</button>' : ''}</div>`;
 }
 function wireGroups(p) {
   const b = $('#gSave', p); if (!b) return;
@@ -2914,18 +2926,22 @@ function wireGroups(p) {
       for (const [k] of GROUP_FLAGS) o[k] = $(`[data-gf="${g.id}|${k}"]`, p).checked;
       groups[g.id] = o;
     }
-    try { await backend.set('meta/groups', { groups }); toast('Groups saved'); } catch (e) { toast(errText(e), 'bad'); }
+    try { await backend.set('meta/groups', { groups }, { merge: true }); toast('Groups saved'); } catch (e) { toast(errText(e), 'bad'); }
+  };
+  const m = $('#mSave', p); if (m) m.onclick = async () => {
+    const launched = {}; $$('[data-mod]', p).forEach(x => { launched[x.dataset.mod] = x.checked; });
+    try { await backend.set('meta/groups', { launched }, { merge: true }); toast('Modules saved'); } catch (e) { toast(errText(e), 'bad'); }
   };
 }
 
 /* ---------- Import & backup ---------- */
 function data(p) {
-  p.innerHTML = `${historyCard()}${companyCard()}${jobCodesCard()}${siteMapsCard()}<div class="card"><h2>Import starting data</h2><p>Loads sites, routes and people from the file Claude prepared. Existing sites and routes with the same names are replaced; snow events and visits are not touched.</p>
+  p.innerHTML = `${modOk('assets') ? historyCard() : ''}${companyCard()}${jobCodesCard()}${siteMapsCard()}<div class="card"><h2>Import starting data</h2><p>Loads sites, routes and people from the file Claude prepared. Existing sites and routes with the same names are replaced; snow events and visits are not touched.</p>
       <input type="file" id="imp" accept=".json,application/json"><div class="err" id="ierr"></div></div>
     <div class="card"><h2>Import people &amp; PINs</h2><p>Loads the people file Claude prepared from your employee list: updates each person’s full name and sets their PIN (last 4 digits of their phone). New people are added as crew. It takes a few seconds per person; keep this page open until it says done.</p>
       <input type="file" id="impP" accept=".json,application/json"><div id="impPlog" class="small" style="white-space:pre-line;margin-top:8px">${esc(S.impLog || '')}</div></div>
     <div class="card"><h2>Backup</h2><p>Saves everything (sites, routes, people, snow events and visits) as one file you can keep.</p><button class="btn" id="bak" type="button">Save backup file</button></div>`;
-  wireCompany(); wireHistory(p);
+  wireCompany(); if (modOk('assets')) wireHistory(p);
   $('#smNone').onclick = noMapList;
   $('#jcNone').onclick = noCodeList;
   $('#dupGo').onclick = dupList;

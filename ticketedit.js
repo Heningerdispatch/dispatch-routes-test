@@ -2,14 +2,14 @@
    Every change needs a reason and is kept on the visit: edits: [{ by, at, why, what: [..] }]. The crew's original numbers are
    saved once in `orig`, so the printed ticket can mark what the office changed. Used by the office app and the crew app. */
 import { $, $$, esc, t12, day, toast, errText } from './common.js';
-import { groupsCfg, groupOf } from './groups.js';
+import { groupsCfg, canUse } from './groups.js';
 
-const K = { gcfg: groupsCfg(null), ctx: null };
+const K = { gcfg: groupsCfg(null), meta: null, ctx: null };
 export function startTickets(ctx) {
   K.ctx = ctx;
-  return ctx.backend.watch('meta/groups', d => { K.gcfg = groupsCfg(d); ctx.changed && ctx.changed(); }, () => {});
+  return ctx.backend.watch('meta/groups', d => { K.meta = d; K.gcfg = groupsCfg(d); ctx.changed && ctx.changed(); }, () => {});
 }
-export const canEditTickets = () => { const c = K.ctx; if (!c) return false; const me = c.people().find(p => p.id === c.me()); return !!(me && groupOf(K.gcfg, me).tickets); };
+export const canEditTickets = () => { const c = K.ctx; if (!c) return false; const me = c.people().find(p => p.id === c.me()); return canUse(K.meta, K.gcfg, me, 'tickets'); };
 
 const qtr = n => { const w = Math.floor(n + 1e-9), f = Math.round((n - w) * 4); return ((w ? String(w) : '') + ['', '¼', '½', '¾'][f]) || '0'; };
 export const meltBags = m => !m || m.amt == null ? 0 : m.unit === 'bins' ? +m.amt * 3 : m.unit === 'bin' ? +m.amt / 100 * 3 : m.unit === 'bags' ? +m.amt : 0;

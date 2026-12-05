@@ -5,6 +5,7 @@ import {
   crewEmail, pinPassword, visitIndex, registerSW, PLANS, YARD, baseOf, driveLink, PHOTO_SLOTS, shrinkPhoto, flhaCfg, flhaOk, flhaRowOk, flhaTask, flhaTasks, flhaRating, FLHA_MIN, dayTime, drawRouteMap, getWeather, wxText, evStops, machineOf, mapViewer, loadSiteMaps, siteInEffect
 } from './common.js';
 import { startClock, stopClock } from './timeclock.js';
+import { groupsCfg, canUse } from './groups.js';
 import { startPO, crewPOs, poBadge } from './purchasing.js';
 import { startAssets } from './assets.js';
 import { startTickets, canEditTickets, recentTickets } from './ticketedit.js';
@@ -25,7 +26,7 @@ function clearWatches() { S.unsubs.forEach(u => { try { u(); } catch (e) {} }); 
 
 backend.onAuth(async user => {
   clearWatches(); S.user = user; S.ident = null;
-  $('#menuBtn').hidden = $('#poBtn').hidden = $('#eqBtn').hidden = !user; $('#net').hidden = !user;
+  $('#menuBtn').hidden = !user; $('#poBtn').hidden = $('#eqBtn').hidden = true; $('#net').hidden = !user;
   if (!user) return showLogin();
   try { S.ident = await backend.get('uids/' + user.uid); } catch (e) { S.ident = null; }
   if (!S.ident || S.ident.active === false) {
@@ -102,6 +103,7 @@ function startWatches() {
   S.unsubs.push(backend.watchList('sites', [], ss => { S.sites = Object.fromEntries(ss.map(s => [s.id, s])); got.sites = true; if (ready()) render(); }, fail));
   S.flha = flhaCfg(null);
   S.unsubs.push(backend.watch('meta/flha', d => { S.flha = flhaCfg(d); }, () => {}));
+  S.gmeta = null; S.unsubs.push(backend.watch('meta/groups', d => { S.gmeta = d; crewMods(); }, () => {}));
   S.unsubs.push(startAssets({ backend, me: myId, people: () => S.people, pname: personName, wos: wosFor, openWO, newWO: newWOForm, report: reportForm, preuse: preuseForm, printBlank: () => {} }));
   S.unsubs.push(startWO({ backend, app: 'crew', me: myId, people: () => S.people, pname: personName }));
   S.unsubs.push(startPO({ backend, app: 'crew', me: myId, people: () => S.people, sites: () => S.sites, pname: personName,
@@ -443,7 +445,13 @@ function wireSiteMaps() {
 const evRoutes = ev => !ev ? [] : S.routes.filter(r => !r.archived && !r.hidden && (ev.routes ? ev.routes.includes(r.id) : [ev.plowPlan || 'plow', 'sidewalk', 'day'].includes(r.plan)));
 
 /* ---------- Screens ---------- */
+// POs and equipment buttons only for people whose group has them, and only once the module is turned on for staff (Owner always).
+function crewMods() {
+  const me = S.people.find(p => p.id === myId()), ok = mod => !!S.user && canUse(S.gmeta, groupsCfg(S.gmeta), me, mod);
+  $('#poBtn').hidden = !ok('po'); $('#eqBtn').hidden = !ok('assets');
+}
 function render() {
+  crewMods();
   clearInterval(tick); tick = null;
   if (preview) { if (S.routes.some(r => r.id === preview && viewable(r))) return showPreview(); preview = null; }
   if (!S.active.length) {
