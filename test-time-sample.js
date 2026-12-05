@@ -25,7 +25,7 @@ export function addSample() {
   const now = Date.now(), snow = ['2026-11-07', '2026-11-08', '2026-11-12', '2026-11-19', '2026-11-20', '2026-11-21', '2026-11-26', '2026-11-29', '2026-12-02', '2026-12-03'];
   let n = 0; const punch = (pid, inMs, outMs, extra = {}) => { if (inMs > now) return; const id = 'smp' + (++n);
     D['punches/' + id] = { personId: pid, inMs, inSrv: inMs, inGeo: YARD, inAt: 'Heninger Yard 1', inM: 40, status: outMs && outMs <= now ? 'closed' : 'open', src: 'app', req: null, ...(outMs && outMs <= now ? { outMs, outSrv: outMs, outGeo: YARD, outAt: 'Heninger Yard 1', outM: 60 } : {}), ...extra }; return id; };
-  for (let t = at('2026-11-04', 0); t <= now; t += DAY) {
+  for (let t = at('2026-10-14', 0); t <= now; t += DAY) {
     const k = ymd(t), wd = new Date(t).getDay(), isSnow = snow.includes(k), weekday = wd >= 1 && wd <= 5;
     // Shop foreman: weekdays 7:00–15:30 (half an hour a day of overtime to bank); stays late on snow days.
     if (weekday && k !== '2026-11-11' && k !== '2026-11-28') punch(shop.id, at(k, 6, 52) + jit(5) * 60e3, at(k, isSnow ? 18 : 15, 30) + jit(10) * 60e3);
@@ -41,6 +41,8 @@ export function addSample() {
         else if (k === '2026-12-02' && p === (night[1] || night[0])) punch(p.id, at(k, 19, 20), e, { reqStart: at(k, 20, 0), payIn: at(k, 20, 0), req: { why: ['early'], note: 'Art asked us to load salt early', ok: true, by: ops ? ops.id : 'art', at: at('2026-12-03', 9) } });
         else punch(p.id, s, e);
       } else if ((wd === 2 || wd === 4) && i < 2) punch(p.id, at(k, 7, 30) + jit(5) * 60e3, at(k, 15, 0) + jit(10) * 60e3);
+      // Remembrance Day (Wed Nov 11): Bob was called in to load salt, so he worked the stat (1.5×).
+      if (k === '2026-11-11' && p === night[0]) punch(p.id, at(k, 7, 30), at(k, 15, 30));
     });
   }
   // Field tickets inside each snow-night and day-crew shift: the person's route stops, with travel between them.
@@ -81,7 +83,9 @@ export function addSample() {
   punch(shop.id, now - 25 * 60e3, null, { inAt: '', inM: 6400, inGeo: { lat: 51.137, lon: -113.99, acc: 15 }, req: { why: ['far'], note: 'Picking up hydraulic hoses at Brandt on the way in', ok: null } });
   // Leave: stat holiday, sick days, vacation (salaried staff too), banked time off.
   let l = 0; const leave = (pid, k, kind, hrs, note = '') => { D['leave/smp' + (++l)] = { personId: pid, day: k, kind, hrs, note, by: fin ? fin.id : 'jody', at: at(k, 9) }; };
-  // Remembrance Day is worked out by the app now (stat pay at 1.5×); crews are ticked as already qualifying.
+  // Remembrance Day is worked out by the app (Ryan and Sally off on a regular work day: average daily wage; Bob worked it: 1.5×).
+  // Art is salaried: his stat day is entered by hand.
+  if (ops) leave(ops.id, '2026-11-11', 'holiday', 8, 'Remembrance Day');
   leave(day.id, '2026-11-27', 'sick', 8, 'Flu'); leave(shop.id, '2026-11-28', 'banked', 4, 'Afternoon off');
   if (owner) { leave(owner.id, '2026-11-24', 'vacation', 8); leave(owner.id, '2026-11-25', 'vacation', 8); }
   if (ops) leave(ops.id, '2026-12-01', 'sick', 8, 'Doctor');
