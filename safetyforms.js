@@ -4,6 +4,7 @@
 // Each completed form is one doc in `sforms`: { type, data, title, date, by, at, upd, updBy }.
 // Signatures and sketches are small PNGs kept in the record; photos are shrunk JPEGs (a record must stay under ~900 KB).
 import { $, $$, esc, toast, errText, twoTap } from './common.js';
+import { docTodo } from './safetydocs.js';
 
 let X = null;
 const SF = { list: [], sigs: {}, certs: [], view: 'list', draft: null, type: '', q: '', ready: false };
@@ -522,7 +523,7 @@ export function safetyDash(p) {
   p.innerHTML = `<div class="card"><h2 style="margin-top:0">Safety dashboard</h2>
     <div class="sdtiles">${tile(over.length, 'Follow-ups past due', over.length ? 'red' : 'green', 'over')}${tile(sigs.length, 'Signatures over 24 h', sigs.length ? 'red' : 'green', 'sigs')}
       ${tile(mtg.length ? '✓' : '✗', mtg.length ? 'Safety meeting held this month' : 'No safety meeting yet this month', mtg.length ? 'green' : 'amber', mtg.length ? '' : 'meet')}
-      ${tile(defects.length, 'Pre-use defects not fixed', defects.length ? 'red' : 'green', 'def')}${tile(ex.length, 'Tickets expiring in 30 days', ex.length ? 'amber' : 'green', 'cert')}${onsite.length ? tile(onsite.length, 'Visitors on site', 'blue', '') : ''}</div></div>
+      ${tile(defects.length, 'Pre-use defects not fixed', defects.length ? 'red' : 'green', 'def')}${tile(ex.length, 'Tickets expiring in 30 days', ex.length ? 'amber' : 'green', 'cert')}${(n => tile(n, 'Documents not read & signed', n ? 'amber' : 'green', 'docs'))(docTodo(X.people()).length)}${onsite.length ? tile(onsite.length, 'Visitors on site', 'blue', '') : ''}</div></div>
     ${over.length || soon.length ? `<div class="card" id="sd_over"><h3 style="margin-top:0">Follow-up items ${over.length ? `<span class="tag red">${over.length} past due</span>` : ''}</h3><div class="tscroll"><table class="t"><thead><tr><th>Action</th><th>Who</th><th>Due</th><th>From</th><th></th></tr></thead><tbody>
       ${over.concat(soon).map(({ r, f, row, i }) => { const txt = f.cols.filter(([, , t]) => t === 'text' || t === 'area').map(([k]) => row[k]).filter(Boolean).join(': '), late = row.due < today();
         return `<tr><td>${esc(txt)}</td><td>${esc(row.who || '')}</td><td><span class="tag ${late ? 'red' : 'amber'}">${late ? `${daysLate(row.due)} days late` : 'due ' + esc(dLong(row.due))}</span></td><td><button class="link" type="button" data-sfopen="${r.id}">${esc(FORM(r.type).name)}, ${esc(dLong(recDate(r)))}</button></td><td><button class="btn sm" type="button" data-adone="${r.id}|${f.k}|${i}">✓ Done</button></td></tr>`; }).join('')}</tbody></table></div></div>` : ''}
@@ -537,7 +538,7 @@ export function safetyDash(p) {
       <p class="small muted" style="margin:6px 0 0">FLHA counts from the crew app and Nektar are on the COR stats page.</p></div>`;
   wireCommon(p);
   $$('[data-sdgo]', p).forEach(b => b.onclick = () => { const g = b.dataset.sdgo;
-    if (g === 'cor') return X.go('scor'); if (g === 'meet') { SF.draft = { id: null, type: 'meeting', data: newData(FORM('meeting')) }; SF.view = 'edit'; return X.go('sforms'); }
+    if (g === 'cor') return X.go('scor'); if (g === 'docs') return X.go('sdocs'); if (g === 'meet') { SF.draft = { id: null, type: 'meeting', data: newData(FORM('meeting')) }; SF.view = 'edit'; return X.go('sforms'); }
     const el = $('#sd_' + g, p); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
 }
 const pnm = pid => (X.people().find(x => x.id === pid) || {}).name || '';
