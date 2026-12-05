@@ -18,17 +18,17 @@ export const SVG = {
   truck: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 330"><rect width="420" height="330" fill="#fff"/>
     <g ${ST}><path d="M30 120 v-34 q0 -6 6 -6 h170 l40 -38 h70 q8 0 12 8 l26 36 h34 q10 0 12 10 v24 z"/><path d="M252 48 l-30 32 h106 l-24 -32 z"/><path d="M262 82 v38"/>
       <circle cx="88" cy="124" r="20"/><circle cx="88" cy="124" r="7"/><circle cx="318" cy="124" r="20"/><circle cx="318" cy="124" r="7"/><path d="M370 98 h18"/></g>
-    <text x="210" y="160" ${LB('LEFT SIDE')}</text>
+    <text x="210" y="160" ${LB('PASSENGER SIDE')}</text>
     <g ${ST}><rect x="30" y="185" width="360" height="100" rx="14"/><path d="M220 185 v100 M300 192 v86 M300 192 q40 0 70 20 v52 q-30 20 -70 22"/>
       <rect x="40" y="195" width="170" height="80" rx="4" stroke-dasharray="4 4"/><path d="M60 180 h40 M300 180 h40 M60 290 h40 M300 290 h40" stroke-width="6"/></g>
-    <text x="20" y="240" ${LB('◀')}</text><text x="405" y="240" ${LB('▶')}</text><text x="210" y="312" ${LB('TOP VIEW (front at right)')}</text></svg>`,
+    <text x="20" y="240" ${LB('◀')}</text><text x="405" y="240" ${LB('▶')}</text><text x="210" y="312" ${LB('TOP VIEW: front at right, driver side at top')}</text></svg>`,
   trailer: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 330"><rect width="420" height="330" fill="#fff"/>
     <g ${ST}><path d="M40 70 h300 v50 h-300 z"/><path d="M340 100 l50 10 h10"/><circle cx="400" cy="110" r="5"/><path d="M40 70 l-20 50 h20"/>
       <circle cx="170" cy="126" r="18"/><circle cx="170" cy="126" r="6"/><circle cx="215" cy="126" r="18"/><circle cx="215" cy="126" r="6"/><path d="M60 70 v-10 h260 v10"/></g>
-    <text x="210" y="165" ${LB('LEFT SIDE')}</text>
+    <text x="210" y="165" ${LB('PASSENGER SIDE')}</text>
     <g ${ST}><rect x="40" y="190" width="300" height="90" rx="6"/><path d="M340 210 l50 25 l-50 25 M390 235 h12"/><circle cx="402" cy="235" r="5"/>
       <path d="M150 182 h45 M150 288 h45 M200 182 h40 M200 288 h40" stroke-width="7"/><path d="M40 200 l-18 0 v70 h18" stroke-dasharray="4 4"/></g>
-    <text x="210" y="312" ${LB('TOP VIEW (hitch at right)')}</text></svg>`,
+    <text x="210" y="312" ${LB('TOP VIEW: hitch at right, driver side at top')}</text></svg>`,
 };
 const svgURL = k => 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(SVG[k]);
 
