@@ -4,7 +4,7 @@ import {
   $, $$, esc, t12, day, dayTime, dur, hrs, slug, addrList, mapLink, parseLatLon, twoTap, toast, errText,
   crewEmail, pinPassword, randPin, visitIndex, geoLink, metres, PLANS, lsGet, lsSet, drawRouteMap, PHOTO_SLOTS, FLHA_DEFAULT, flhaCfg, flhaOk, flhaRowOk, flhaRating, FLHA_MIN, YARD, SAND_YARD, baseOf, perLoadOf, siteQ, wxText, evStops, machineOf, mapViewer, legendHTML, loadSiteMaps, mapDocIds, siteInEffect, contractTag
 } from './common.js';
-import { initTime, timeTab } from './timeclock.js';
+import { initTime, timeTab, TIME_VIEWS } from './timeclock.js';
 import { startPO, poTab, poBadge, allPOs, PO_ST } from './purchasing.js';
 import { startAssets, assetsTab, assetList, assetLabel, alertsOf, CATS } from './assets.js';
 import { startWO, woTab, openWO, wosFor, newWOForm, reportForm, preuseForm, printSheet, allWOs } from './workorders.js';
@@ -97,7 +97,7 @@ function start() {
   S.unsubs.push(startTickets({ backend, me: () => S.me, people: () => S.people, pname, sites: () => S.sites || {} }));
   initTime({ backend, unsubs: S.unsubs, owner: () => /^jody\b/i.test(((meP() || {}).name || '').trim()),   // erase tool: Jody only
     sites: () => S.sites || {}, me: () => S.me, people: () => S.people, pname, dialog, draw, tab: () => S.tab, company: () => S.company || {} });
-  setInterval(() => { if (S.tab === 'dash' || S.tab === 'time') draw(); }, 60000);
+  setInterval(() => { if (S.tab === 'dash' || S.tab.startsWith('time')) draw(); }, 60000);
 }
 const running = () => S.events.filter(e => e.active === true).sort((a, b) => (a.startMs || 0) - (b.startMs || 0));
 function ensureVisits(eid) {
@@ -176,7 +176,24 @@ const RP_MOD = { 'Fleet & shop': 'assets', Purchasing: 'po', Time: 'time' };
 const meP = () => S.people.find(p => p.id === S.me);
 const modOk = mod => !mod || canUse(S.gmeta, S.gcfg || groupsCfg(null), meP(), mod);
 const tabList = () => TABS.filter(([k]) => modOk(TAB_MOD[k]));
+// Side menu: one entry per module; the module's pages show as tabs across the top. The first page is the module's home.
+// 'time:<view>' is a Time clock page; 'rep:<group>' is the Reports page showing just that group's reports.
+const NAV = [
+  { k: 'snow', icon: '❄️', label: 'Snow & dispatch', tabs: [['dash', 'Live dashboard'], ['events', 'Dispatch'], ['routes', 'Routes'], ['sites', 'Addresses'], ['rep:Snow & sites', 'Reports']] },
+  { k: 'time', icon: '⏱️', label: 'Time clock', mod: 'time', tabs: [...TIME_VIEWS.filter(([v]) => v !== 'settings').map(([v, l]) => [v === 'dash' ? 'time' : 'time:' + v, l]), ['rep:Time', 'Reports'], ['time:settings', 'Settings']] },
+  { k: 'contracts', icon: '📄', label: 'Contracts & billing', mod: 'contracts', tabs: [['contracts', 'Contracts & billing']] },
+  { k: 'po', icon: '🧾', label: 'Purchasing', mod: 'po', tabs: [['po', 'Purchase orders'], ['rep:Purchasing', 'Reports']] },
+  { k: 'fleet', icon: '🔧', label: 'Fleet & shop', mod: 'assets', tabs: [['assets', 'Assets'], ['wo', 'Work orders'], ['rep:Fleet & shop', 'Reports']] },
+  { k: 'safety', icon: '🦺', label: 'Safety', tabs: [['flha', 'FLHA lists']] },
+  { k: 'reports', icon: '📈', label: 'All reports', tabs: [['reports', 'Reports']] },
+  { k: 'admin', icon: '⚙️', label: 'Admin', tabs: [['people', 'People & PINs'], ['data', 'Import & backup']] },
+];
+const baseTab = t => t.startsWith('time') ? 'time' : t.startsWith('rep:') ? 'reports' : t;
+const navMods = () => NAV.filter(m => modOk(m.mod)).map(m => ({ ...m, tabs: m.tabs.filter(([t]) => modOk(TAB_MOD[baseTab(t)]) && (!t.startsWith('rep:') || rtypes().some(r => (r[3] || 'Snow & sites') === t.slice(4)))) }));
+const modOfTab = t => navMods().find(m => m.tabs.some(([k]) => k === t)) || navMods()[0];
+const badge = k => k === 'po' && poBadge() ? ` <span class="tag amber">${poBadge()}</span>` : k === 'wo' && allWOs().filter(w => w.status === 'new').length ? ` <span class="tag amber">${allWOs().filter(w => w.status === 'new').length}</span>` : '';
 const rtypes = () => RTYPES.filter(r => modOk(RP_MOD[r[3]]));
+const rtypesAll = rtypes;
 const TABS = [['dash', 'Live dashboard'], ['events', 'Dispatch'], ['sites', 'Addresses'], ['reports', 'Reports'], ['contracts', 'Contracts'], ['po', 'Purchasing'], ['assets', 'Assets'], ['wo', 'Work orders'], ['routes', 'Routes'], ['time', 'Time'], ['people', 'People & PINs'], ['flha', 'Safety'], ['data', 'Import & backup']];
 let drawQueued = false;
 function draw() { if (drawQueued) return; drawQueued = true; requestAnimationFrame(() => { drawQueued = false; drawNow(); }); }
@@ -185,11 +202,18 @@ function drawNow() {
   if (!S.ident || S.busy) return;
   if (document.activeElement && /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName) && app.contains(document.activeElement) && S.tab !== 'dash') return; // don't wipe a form being typed in
   const y = window.scrollY, ae = document.activeElement, keepId = ae && ae.id && app.contains(ae) ? ae.id : null, caret = keepId && ae.selectionStart != null ? ae.selectionStart : null;
-  if (!modOk(TAB_MOD[S.tab])) S.tab = 'dash';
-  app.innerHTML = `<nav class="otabs noprint" role="tablist">${tabList().map(([k, l]) => `<button role="tab" type="button" data-tab="${k}" aria-selected="${S.tab === k}">${l}${k === 'po' && poBadge() ? ` <span class="tag amber">${poBadge()}</span>` : ''}${k === 'wo' && allWOs().filter(w => w.status === 'new').length ? ` <span class="tag amber">${allWOs().filter(w => w.status === 'new').length}</span>` : ''}</button>`).join('')}</nav><div id="pane"></div>`;
-  $$('[data-tab]').forEach(b => b.onclick = () => { S.tab = b.dataset.tab; lsSet('dr-admin-tab', S.tab); tabHome(S.tab); window.scrollTo(0, 0); drawNow(); });
+  if (!modOk(TAB_MOD[baseTab(S.tab)])) S.tab = 'dash';
+  const mods = navMods(); if (!mods.some(m => m.tabs.some(([k]) => k === S.tab))) S.tab = 'dash';
+  const mod = modOfTab(S.tab);
+  app.innerHTML = `<div class="oshell"><nav class="oside noprint" aria-label="Modules">${mods.map(m => `<button type="button" data-mod="${m.k}" aria-current="${m.k === mod.k}"><span class="ic">${m.icon}</span><span>${esc(m.label)}</span>${m.tabs.map(([k]) => badge(baseTab(k))).join('')}</button>`).join('')}</nav>
+    <div class="omain"><nav class="otabs noprint" role="tablist">${mod.tabs.map(([k, l]) => `<button role="tab" type="button" data-tab="${k}" aria-selected="${S.tab === k}">${esc(l)}${badge(k)}</button>`).join('')}</nav><div id="pane"></div></div></div>`;
+  $$('[data-mod]').forEach(b => b.onclick = () => { const m = mods.find(x => x.k === b.dataset.mod); S.tab = m.tabs[0][0]; lsSet('dr-admin-tab', S.tab); tabHome(baseTab(S.tab)); window.scrollTo(0, 0); drawNow(); });
+  $$('[data-tab]').forEach(b => b.onclick = () => { S.tab = b.dataset.tab; lsSet('dr-admin-tab', S.tab); tabHome(baseTab(S.tab)); window.scrollTo(0, 0); drawNow(); });
   const selTab = $('[data-tab][aria-selected="true"]'); if (selTab && selTab.scrollIntoView && innerWidth < 600) selTab.scrollIntoView({ block: 'nearest', inline: 'nearest' });   // keep the open tab in view on a phone
-  ({ dash, events, sites: sitesTab, reports, routes: routesTab, people, po: poTab, assets: assetsTab, wo: woTab, contracts: contractsTab, time: timeTab, flha: flhaTab, data }[S.tab] || dash)($('#pane'));
+  const pane = $('#pane');
+  if (S.tab.startsWith('time')) timeTab(pane, S.tab.split(':')[1] || 'dash');
+  else if (S.tab.startsWith('rep:')) reports(pane, S.tab.slice(4));
+  else ({ dash, events, sites: sitesTab, reports, routes: routesTab, people, po: poTab, assets: assetsTab, wo: woTab, contracts: contractsTab, flha: flhaTab, data }[S.tab] || dash)(pane);
   window.scrollTo(0, y);
   if (keepId) { const el = document.getElementById(keepId); if (el) { el.focus({ preventScroll: true }); if (caret != null && el.setSelectionRange) el.setSelectionRange(caret, caret); } }
 }
@@ -2180,10 +2204,11 @@ function rpCSV(o) {
 async function rpRun() {
   RP.busy = true; $('#rbody').innerHTML = '<p class="muted">Loading…</p>';
   try { RP.out = await RUN[RP.type](); if (RP.out && !RP.out.visits && !RP.out.sheets) RP.out.visits = (RP.out.rows || []).map(r => r.v).filter(v => v && v.status === 'done'); } catch (e) { RP.out = null; toast(errText(e), 'bad'); }
-  RP.busy = false; if (S.tab === 'reports') drawNow();
+  RP.busy = false; if (S.tab === 'reports' || S.tab.startsWith('rep:')) drawNow();
 }
-function reports(p) {
-  if (!rtypes().some(x => x[0] === RP.type)) RP.type = 'event';
+function reports(p, grp) {
+  const rtypes = grp ? () => rtypesAll().filter(r => (r[3] || 'Snow & sites') === grp) : rtypesAll;
+  if (!rtypes().some(x => x[0] === RP.type)) { RP.type = (rtypes()[0] || ['event'])[0]; RP.out = null; }
   if (S.repEventId) { RP.type = 'event'; RP.eventId = S.repEventId; RP.routeId = ''; S.repEventId = null; RP.out = null; setTimeout(rpRun, 0); }
   const meta = rtypes().find(x => x[0] === RP.type) || RTYPES[0];
   const groups = [...new Set(rtypes().map(x => x[3] || 'Snow & sites'))];
