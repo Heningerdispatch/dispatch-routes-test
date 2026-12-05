@@ -354,3 +354,4 @@ dialog.podlg { width: min(760px, 100vw) }
 @media (max-width: 600px) { .gx { margin-left: 92px } .gname { width: 92px; flex-basis: 92px; font-size: .8rem } }
 .oshell > * { min-width: 0 }
 @media (max-width: 860px) { .omain .row { flex-wrap: wrap } }
+.esec { margin: 16px 0 4px; padding-top: 10px; border-top: 1px solid var(--line); font-size: .95rem; color: var(--ink) }

@@ -4,7 +4,7 @@ import {
   $, $$, esc, t12, day, dayTime, dur, hrs, slug, addrList, mapLink, parseLatLon, twoTap, toast, errText,
   crewEmail, pinPassword, randPin, visitIndex, geoLink, metres, PLANS, lsGet, lsSet, drawRouteMap, PHOTO_SLOTS, FLHA_DEFAULT, flhaCfg, flhaOk, flhaRowOk, flhaRating, FLHA_MIN, YARD, SAND_YARD, baseOf, perLoadOf, siteQ, wxText, evStops, machineOf, mapViewer, legendHTML, loadSiteMaps, mapDocIds, siteInEffect, contractTag
 } from './common.js';
-import { initTime, timeTab, TIME_VIEWS } from './timeclock.js';
+import { initTime, timeTab, TIME_VIEWS, empTimeHTML, empTimeWire, empTimeRead, empTimeSave } from './timeclock.js';
 import { startPO, poTab, poBadge, allPOs, PO_ST } from './purchasing.js';
 import { startAssets, assetsTab, assetList, assetLabel, alertsOf, CATS } from './assets.js';
 import { startWO, woTab, openWO, wosFor, newWOForm, reportForm, preuseForm, printSheet, allWOs } from './workorders.js';
@@ -95,7 +95,7 @@ function start() {
     isCheck: v => { const r = routeById(v.routeId); return !!r && (r.plan === 'checks' || (r.plan === 'quick' && r.svc === 'checks')); } }));
   S.unsubs.push(startWO({ backend, app: 'office', me: () => S.me, people: () => S.people, pname, draw, changed: draw }));
   S.unsubs.push(startTickets({ backend, me: () => S.me, people: () => S.people, pname, sites: () => S.sites || {} }));
-  initTime({ backend, unsubs: S.unsubs, owner: () => /^jody\b/i.test(((meP() || {}).name || '').trim()),   // erase tool: Jody only
+  initTime({ backend, unsubs: S.unsubs, editPerson: x => personForm(x), owner: () => /^jody\b/i.test(((meP() || {}).name || '').trim()),   // erase tool: Jody only
     sites: () => S.sites || {}, me: () => S.me, people: () => S.people, pname, dialog, draw, tab: () => S.tab, company: () => S.company || {} });
   setInterval(() => { if (S.tab === 'dash' || S.tab.startsWith('time')) draw(); }, 60000);
 }
@@ -186,7 +186,7 @@ const NAV = [
   { k: 'fleet', icon: '🔧', label: 'Fleet & shop', mod: 'assets', tabs: [['assets', 'Assets'], ['wo', 'Work orders'], ['rep:Fleet & shop', 'Reports']] },
   { k: 'safety', icon: '🦺', label: 'Safety', tabs: [['flha', 'FLHA lists']] },
   { k: 'reports', icon: '📈', label: 'All reports', tabs: [['reports', 'Reports']] },
-  { k: 'admin', icon: '⚙️', label: 'Admin', tabs: [['people', 'People & PINs'], ['data', 'Import & backup']] },
+  { k: 'admin', icon: '⚙️', label: 'Admin', tabs: [['people', 'Employees & access'], ['data', 'Import & backup']] },
 ];
 const baseTab = t => t.startsWith('time') ? 'time' : t.startsWith('rep:') ? 'reports' : t;
 const navMods = () => NAV.filter(m => modOk(m.mod)).map(m => ({ ...m, tabs: m.tabs.filter(([t]) => modOk(TAB_MOD[baseTab(t)]) && (!t.startsWith('rep:') || rtypes().some(r => (r[3] || 'Snow & sites') === t.slice(4)))) }));
@@ -2779,7 +2779,7 @@ async function rebuildRoster() {
   await backend.set('roster/public', { people: people.map(p => ({ id: p.id, name: p.name, gen: p.gen || 1, pv: p.pinV || 1, len: p.pinLen || 6 })).sort((a, b) => a.name.localeCompare(b.name)) });
 }
 function people(p) {
-  p.innerHTML = `<div class="row" style="justify-content:space-between"><h2>People</h2><div class="row"><button class="btn" id="linkL" type="button">Link login</button><button class="btn primary" id="addP" type="button">+ Add person</button></div></div>
+  p.innerHTML = `<div class="row" style="justify-content:space-between"><h2>People</h2><div class="row"><button class="btn" id="linkL" type="button">Link login</button><button class="btn primary" id="addP" type="button">+ New employee</button></div></div>
     <p class="muted small">Crew sign in on the crew app with their name and PIN (the last 4 digits of their phone). Office admins sign in on the office page with an email and password, and can also have a PIN to log sites in the crew app, for example when they go out on equipment.</p>
     <div class="tscroll"><table class="t"><thead><tr><th>Name</th><th>Group</th><th>Crew PIN</th><th>Office login</th><th>Status</th><th></th></tr></thead><tbody>
     ${S.people.map(x => `<tr style="${x.active === false ? 'opacity:.55' : ''}"><td><b>${esc(x.name)}</b></td><td>${esc(groupOf(S.gcfg, x).name)}<div class="small muted">${x.role === 'admin' ? 'Office app' + (x.pinUid ? ' + crew app' : '') : 'Crew app'}</div></td>
@@ -2799,24 +2799,39 @@ function people(p) {
   $$('[data-pw]').forEach(b => b.onclick = () => officePassword(S.people.find(x => x.id === b.dataset.pw)));
   $$('[data-act]').forEach(b => twoTap(b, 'Tap again', () => setActive(S.people.find(x => x.id === b.dataset.act))));
 }
+// Employee setup: everything about a person in one place: who they are, app access, pay & time, time off allowances.
+// No SIN and no rate of pay are kept.
 function personForm(x) {
-  const isNew = !x; x = x || { name: '', role: 'crew' };
-  dialog(isNew ? 'Add person' : 'Edit person', `<label class="f">Full name (shown on the sign-in list)</label><input id="pN" value="${esc(x.name)}">
-    <label class="f">Group</label><select id="pR">${S.gcfg.map(g => `<option value="${g.id}" ${groupId(x) === g.id ? 'selected' : ''}>${esc(g.name)}${g.office ? ' (office app)' : ''}</option>`).join('')}</select>
-    <p class="small muted">Groups with the office app can sign in to HL Office with an email login. Everyone can use the crew app with a PIN.</p>`,
+  const isNew = !x; x = x || { name: '', role: 'crew', time: {} };
+  const d0 = dialog(isNew ? 'New employee' : `Employee setup: ${x.name}`, `<h4 class="esec" style="margin-top:0">Employee</h4>
+    <div class="two"><div><label class="f" for="pN">Full name <span class="muted small">(shown on the sign-in list)</span></label><input id="pN" value="${esc(x.name)}"></div>
+      <div><label class="f" for="pPos">Position</label><input id="pPos" value="${esc(x.position || '')}" placeholder="e.g. Equipment operator"></div></div>
+    <div class="two"><div><label class="f" for="pPh">Work phone</label><input id="pPh" type="tel" value="${esc(x.phone || '')}"></div>
+      <div><label class="f" for="pEm">Email</label><input id="pEm" type="email" value="${esc(x.contactEmail || x.email || '')}"></div></div>
+    <h4 class="esec">App access</h4>
+    <label class="f" for="pR">Group <span class="muted small">(what they can see and do)</span></label><select id="pR">${S.gcfg.map(g => `<option value="${g.id}" ${groupId(x) === g.id ? 'selected' : ''}>${esc(g.name)}${g.office ? ' (office app)' : ''}</option>`).join('')}</select>
+    ${isNew ? '<p class="small muted">Set their crew app PIN (and office login if they need one) from the People list after saving.</p>' : `<p class="small" style="margin:6px 0 0">Crew app: ${x.pinUid ? `PIN set ${esc(day(x.pinSetMs))}` : '<span class="muted">no PIN yet</span>'} <button class="link small" type="button" id="pPin">${x.pinUid ? 'Change PIN' : 'Set PIN'}</button>
+      · Office app: ${x.emailUid ? esc(x.email || 'login linked') : groupOf(S.gcfg, x).office ? '<span class="muted">no login yet</span>' : '<span class="muted">not in this group</span>'}</p>`}
+    ${modOk('time') ? empTimeHTML(x) : ''}`,
     [{ label: 'Cancel' }, { label: 'Save', cls: 'primary', run: async d => {
       const name = $('#pN').value.trim(), group = $('#pR').value, role = (S.gcfg.find(g => g.id === group) || {}).office ? 'admin' : 'crew'; if (!name) return toast('Name is needed', 'bad');
       if (x.id === S.me && role !== 'admin') return toast('That group has no office app: you’d lock yourself out', 'bad');
+      const info = { position: $('#pPos').value.trim(), phone: $('#pPh').value.trim(), contactEmail: $('#pEm').value.trim() }, tr = modOk('time') ? empTimeRead() : null;
       try {
-        if (isNew) { let id = slug(name.split(' ')[0]); if (S.people.some(p => p.id === id)) id = slug(name); while (S.people.some(p => p.id === id)) id += '-2'; await backend.set('people/' + id, { name, role, group, active: true }); }
+        let id = x.id;
+        if (isNew) { id = slug(name.split(' ')[0]); if (S.people.some(p => p.id === id)) id = slug(name); while (S.people.some(p => p.id === id)) id += '-2'; await backend.set('people/' + id, { name, role, group, active: true, ...info }); }
         else {
-          const ops = [{ op: 'update', path: 'people/' + x.id, data: { name, role, group } }];
+          const ops = [{ op: 'update', path: 'people/' + x.id, data: { name, role, group, ...info } }];
           for (const u of [x.pinUid, x.emailUid].filter(Boolean)) ops.push({ op: 'set', path: 'uids/' + u, data: { personId: x.id, role: u === x.pinUid && role === 'admin' ? 'crew' : role, active: x.active !== false } });
           await backend.batch(ops); if (x.pinUid) await rebuildRoster();
         }
-        d.close(); toast('Saved');
+        if (tr) await empTimeSave(id, tr);
+        d.close(); toast(isNew ? `${name.split(' ')[0]} added. Set their PIN next.` : 'Saved');
       } catch (e) { toast(errText(e), 'bad'); }
     } }]);
+  d0.classList.add('wide'); if (!d0._pfw) { d0._pfw = true; d0.addEventListener('close', () => d0.classList.remove('wide')); }
+  if (modOk('time')) empTimeWire(x);
+  if ($('#pPin')) $('#pPin').onclick = () => pinForm(x);
 }
 function pinForm(x) {
   dialog(`${x.pinUid ? 'Change' : 'Set'} PIN`, `<label class="f" for="fN">Full name (shown on the crew sign-in list)</label><input id="fN" value="${esc(x.name)}">
