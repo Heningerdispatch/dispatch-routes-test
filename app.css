@@ -462,3 +462,9 @@ table.cor td:first-child { min-width: 260px } table.t td.n, table.t th.n { text-
 @media (max-width: 800px) { .pdfvs { position: absolute; top: 52px; bottom: 0; left: 0; z-index: 2; box-shadow: 4px 0 12px rgba(0,0,0,.2) } .pdfvb { position: relative } }
 #docBtn { background: none; border: 0; font-size: 1.25rem; cursor: pointer; padding: 4px 6px }
 .qz { padding: 10px 12px; margin: 8px 0 } .qzo { display: flex; gap: 8px; align-items: flex-start; padding: 6px 4px; border-radius: 6px; cursor: pointer } .qzo input { width: auto; flex: none; margin-top: 3px } .qzo:has(input:checked) { background: color-mix(in srgb, var(--accent) 12%, transparent) }
+/* Crew incident report */
+.ci h3 { margin: 16px 0 6px; font-size: 1rem } .ci .req { color: #b8323a }
+.chips { display: flex; flex-wrap: wrap; gap: 6px } .chip { border: 1.5px solid var(--line); background: var(--panel); color: inherit; font: inherit; font-size: .92rem; padding: 8px 12px; border-radius: 20px; cursor: pointer; text-align: left }
+.chip[aria-pressed="true"] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, var(--panel)); font-weight: 600 }
+.cisec { border-left: 4px solid #c96a12; padding: 2px 0 6px 10px; margin-top: 12px }
+#incBtn { background: none; border: 0; font-size: 1.2rem; cursor: pointer; padding: 4px 6px }

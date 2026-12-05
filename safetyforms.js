@@ -87,6 +87,7 @@ export const SFORMS = [
     { k: 'tin', t: 'time', l: 'Time in', def: 'now' }, { k: 'tout', t: 'time', l: 'Time out' }] },
 
   { id: 'incident', name: 'Incident & investigation report', icon: '⚠️', desc: 'Injury, near miss, damage, vehicle accident, work refusal or harassment, with the investigation.', mgr: ['mgrSig', 'mgrSig2'], flag: d => incFlag(d), title: d => [(d.cls || []).filter(x => x !== 'Other')[0], d.iloc].filter(Boolean).join(' · '), fields: [
+    { t: 'crewnote' },
     { t: 'h', l: 'Incident information', note: 'Completed by the person(s) involved in the incident.' },
     { k: 'rep', t: 'person', l: 'Reported by' }, { k: 'drep', t: 'date', l: 'Date reported', def: 'today' }, { k: 'date', t: 'date', l: 'Incident date' }, { k: 'itime', t: 'time', l: 'Incident time' },
     { t: 'incdl' },
@@ -108,6 +109,7 @@ export const SFORMS = [
     { t: 'h', l: 'Other party’s vehicle', when: d => d.veh === 'Yes' },
     ...[['opDriver', 'Driver’s name'], ['opIns', 'Insurance company'], ['opLic', 'Driver’s licence no.'], ['opPol', 'Policy no.'], ['opAddr', 'Address'], ['opPlate', 'Licence plate'], ['opPhone', 'Phone no.'], ['opMake', 'Vehicle make / model'],
       ['opEmail', 'Email'], ['opVin', 'VIN no.'], ['opOwner', 'Owner’s name (if different from driver)'], ['opOwnerC', 'Owner’s contact info (if different from driver)']].map(([k, l]) => ({ k, l, t: 'text', when: d => d.veh === 'Yes' })),
+    { k: 'truckPng', t: 'img', l: 'Truck damage (circled by the crew)', when: d => d.veh === 'Yes' }, { k: 'trailerPng', t: 'img', l: 'Trailer damage (circled by the crew)', when: d => d.veh === 'Yes' },
     { k: 'cvDmg', t: 'area', l: 'Vehicle damage: company vehicle', when: d => d.veh === 'Yes' }, { k: 'opDmg', t: 'area', l: 'Vehicle damage: other vehicle', when: d => d.veh === 'Yes' },
     { t: 'h', l: 'What happened', note: 'Completed by the person(s) involved in the incident.' },
     { k: 'prop', t: 'area', l: 'Description of property or equipment damage (if applicable)' }, { k: 'desc', t: 'area', l: 'Description of incident', rows: 6 }, { k: 'scene', t: 'sketch', l: 'Sketch the scene (optional)' },
@@ -129,6 +131,7 @@ export const SFORMS = [
     { k: 'invSig2', t: 'table', l: 'Signatures of person(s) involved in investigation', cols: SIGROW, min: 1, add: '+ Add a person' },
     { k: 'investSig', t: 'sig', l: 'Signature of investigator' }, { k: 'mgrSig2', t: 'sig', l: 'Management signature (investigation)' },
     { k: 'dsub2', t: 'date', l: 'Date submitted to management' }, { k: 'dappr2', t: 'date', l: 'Date approved by management' },
+    { k: 'offDone', t: 'radio', l: 'Office section complete (reported from the crew app)', opts: ['Yes', 'Not yet'], when: d => !!d.fromCrew },
     { k: 'adm', t: 'checks', l: 'Administration: reporting', opts: ['Review & communicate', 'Employee file', 'Safety records', 'WCB', 'OH&S'], other: true }] },
 
   { id: 'fha', name: 'Formal hazard assessment', icon: '📋', desc: 'Tasks, hazards, raw and residual risk, and corrective controls for a position or job.', title: d => [d.fhaNo && '#' + d.fhaNo, d.title].filter(Boolean).join(' '), dateKey: 'cdate', fields: [
@@ -142,6 +145,7 @@ const FORM = id => SFORMS.find(f => f.id === id);
 // Incident deadlines from the HSE manual: incident report within 24 h, WCB worker and employer reports within 72 h.
 const incAt = d => d.date ? new Date(d.date + 'T' + (d.itime || '12:00')).getTime() : null;
 function incFlag(d) {
+  if (d.fromCrew && d.offDone !== 'Yes') return 'New from crew: office to finish';
   const at = incAt(d); if (!at) return '';
   if (d.wcb === 'Yes' && !(d.wcbW && d.wcbE) && Date.now() > at + 72 * 36e5) return 'WCB report overdue';
   if (d.wcb === 'Yes' && !(d.wcbW && d.wcbE)) return 'WCB reports due';
@@ -271,6 +275,8 @@ function fieldHTML(f, d) {
   switch (f.t) {
     case 'h': return `<h3 class="sfh">${esc(f.l)}</h3>${f.note ? `<p class="small muted" style="margin-top:-4px">${esc(f.note)}</p>` : ''}`;
     case 'note': return `<p class="banner small">${esc(f.l)}</p>`;
+    case 'crewnote': return d.fromCrew ? `<div class="sff wide"><p class="banner info small" style="margin:4px 0">📱 <b>Reported from the crew app</b> by ${esc(d.rep || '')}: ${esc((d.crewTypes || []).join(', '))}${d.treat ? ' · ' + esc(d.treat) : ''}. Their part is filled in below (with their photos and marked drawings). Finish the office sections: WCB, investigation, corrective actions, then set “Office section complete” to Yes at the bottom.</p></div>` : '';
+    case 'img': return v ? `<div class="sff wide"><span class="f">${esc(f.l)}</span><img src="${v}" alt="${esc(f.l)}" style="max-width:100%;max-height:330px;border:1px solid var(--line);border-radius:8px;background:#fff"></div>` : '';
     case 'incdl': { const at = incAt(d); return `<div class="sff wide"><p class="banner ${at && Date.now() > at + 72 * 36e5 && d.wcb === 'Yes' && !(d.wcbW && d.wcbE) ? 'bad' : 'info'} small" style="margin:4px 0">⏱ ${at ? `<b>Incident report due by ${esc(fmtAt(at + 24 * 36e5))}</b> (24 h). If WCB applies: worker and employer reports due by <b>${esc(fmtAt(at + 72 * 36e5))}</b> (72 h). The doctor files their own report within 48 h.` : 'Enter the incident date and time to see the 24 h and 72 h (WCB) deadlines.'}</p></div>`; }
     case 'text': case 'person': case 'site': case 'unit': case 'date': case 'time':
       return `<div class="sff"><label class="f" for="${id}">${esc(f.l)}</label><input id="${id}" data-p="${f.k}" ${f.t === 'date' ? 'type="date"' : f.t === 'time' ? 'type="time"' : ''} ${LIST[f.t] ? `list="${LIST[f.t]}"` : ''} value="${esc(v || '')}"></div>`;
@@ -415,6 +421,8 @@ function printRec(r, blank = false) {
     if (f.t === 'h') html += `<h2>${esc(f.l)}</h2>${f.note ? `<p style="margin:2px 0 6px;color:#4a5a68">${esc(f.note)}</p>` : ''}`;
     else if (f.t === 'note') html += `<p><b>${esc(f.l)}</b></p>`;
     else if (f.t === 'sketch') html += v ? `<h3>${esc(f.l)}</h3><div class="sk"><img src="${v}" alt=""></div>` : '';
+    else if (f.t === 'img') html += v ? `<h3>${esc(f.l)}</h3><div class="sk"><img src="${v}" alt=""></div>` : '';
+    else if (f.t === 'crewnote') html += d.fromCrew ? `<p style="margin:4px 0"><b>Reported from the crew app</b> by ${esc(d.rep || '')}${d.treat ? ' · Treatment: ' + esc(d.treat) : ''}</p>` : '';
     else if (f.t === 'attend') { const arr = v || [], n = blank ? Math.max(arr.length + 5, 15) : arr.length;
       const sgN = arr.filter(a => attSigned(r.id, a)).length;
       if (!blank && arr.length) html += `<p style="margin:2px 0 4px">${sgN === arr.length ? `<b class="ok">✓ All ${arr.length} attendees signed</b>` : `<b class="no">${sgN} of ${arr.length} attendees signed</b>`}</p>`;
@@ -554,7 +562,7 @@ export function safetyDash(p) {
   const over = acts.filter(a => a.row.due && a.row.due < today()).sort((a, b) => a.row.due.localeCompare(b.row.due));
   const soon = acts.filter(a => a.row.due && a.row.due >= today() && a.row.due <= addDaysK(today(), 7));
   const sigs = lateSigs(), tr = trainingDue(), sch = schedRows(), schOver = sch.filter(x => x.st === 'over');
-  const flagged = recs.filter(r => r.type === 'incident' && incFlag(r.data || {}).startsWith('WCB'));
+  const flagged = recs.filter(r => r.type === 'incident' && incFlag(r.data || {}).startsWith('WCB')), crewNew = recs.filter(r => r.type === 'incident' && incFlag(r.data || {}).startsWith('New from crew'));
   const qz = quizPending(), docs = docTodo(X.people());
   const onsite = recs.filter(r => r.type === 'visitor' && !r.data.tout);
   const ytd = today().slice(0, 4) + '-01-01', mo = today().slice(0, 7), sM = corLocal(mo + '-01', today()), sY = corLocal(ytd, today());
@@ -562,7 +570,7 @@ export function safetyDash(p) {
   p.innerHTML = `<div class="card"><h2 style="margin-top:0">Safety dashboard</h2>
     <div class="sdtiles">${tile(over.length, 'Follow-ups past due', over.length ? 'red' : 'green', 'over')}${tile(schOver.length, 'Scheduled safety items overdue', schOver.length ? 'red' : sch.some(x => x.st === 'soon') ? 'amber' : 'green', 'sched')}
       ${tile(tr.length, 'Training & tickets expiring or due', tr.some(x => x.late) ? 'red' : tr.length ? 'amber' : 'green', 'train')}${tile(sigs.length, 'Meeting signatures over 24 h', sigs.length ? 'red' : 'green', 'sigs')}
-      ${flagged.length ? tile(flagged.length, 'Incidents with WCB reports due', 'red', 'inc') : ''}${tile(docs.length, 'Documents not read & signed', docs.length ? 'amber' : 'green', 'docs')}${qz.length ? tile(qz.length, 'Safety quiz not passed yet', 'amber', 'quiz') : ''}${onsite.length ? tile(onsite.length, 'Visitors on site', 'blue', '') : ''}</div></div>
+      ${crewNew.length ? tile(crewNew.length, 'New incident reports from crews', 'red', 'crewinc') : ''}${flagged.length ? tile(flagged.length, 'Incidents with WCB reports due', 'red', 'inc') : ''}${tile(docs.length, 'Documents not read & signed', docs.length ? 'amber' : 'green', 'docs')}${qz.length ? tile(qz.length, 'Safety quiz not passed yet', 'amber', 'quiz') : ''}${onsite.length ? tile(onsite.length, 'Visitors on site', 'blue', '') : ''}</div></div>
     <div class="card" id="sd_sched"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:6px"><h3 style="margin:0">Safety schedule</h3><button class="btn sm" type="button" id="sdSchedEdit">Change schedule</button></div>
       <div class="tscroll" style="margin-top:8px"><table class="t"><thead><tr><th>What</th><th>How often</th><th>Last done</th><th>Next due</th><th></th></tr></thead><tbody>${sch.map(x => `<tr><td>${FORM(x.type).icon} ${esc(FORM(x.type).name)}</td><td>${esc((FREQ.find(f => f[0] === x.f) || [])[1] || '')}</td><td>${x.last ? esc(dLong(x.last)) : '<span class="muted">Never</span>'}</td>
         <td><span class="tag ${x.st === 'over' ? 'red' : x.st === 'soon' ? 'amber' : 'green'}">${x.st === 'ok' ? (x.f === 'year' ? 'Next by ' + esc(dLong(x.due)) : '✓ Done this ' + (x.f === 'quarter' ? 'quarter' : 'month')) : x.st === 'over' ? 'Overdue' + (x.f === 'year' && x.last ? ' since ' + esc(dLong(x.due)) : '') : 'Due by ' + esc(dLong(x.due))}</span></td>
@@ -571,6 +579,7 @@ export function safetyDash(p) {
       ${over.concat(soon).map(({ r, f, row, i }) => { const txt = f.cols.filter(([, , t]) => t === 'text' || t === 'area').map(([k]) => row[k]).filter(Boolean).join(': '), late = row.due < today();
         return `<tr><td>${esc(txt)}</td><td>${esc(row.who || '')}</td><td><span class="tag ${late ? 'red' : 'amber'}">${late ? `${daysLate(row.due)} days late` : 'due ' + esc(dLong(row.due))}</span></td><td><button class="link" type="button" data-sfopen="${r.id}">${esc(FORM(r.type).name)}, ${esc(dLong(recDate(r)))}</button></td><td><button class="btn sm" type="button" data-adone="${r.id}|${f.k}|${i}">✓ Done</button></td></tr>`; }).join('')}</tbody></table></div></div>` : ''}
     ${tr.length ? `<div class="card" id="sd_train"><h3 style="margin-top:0">Training & tickets expiring or due</h3><ul class="tclist">${tr.map(x => `<li><b>${esc(pnm(x.pid))}</b>: ${esc(x.what)} <span class="tag ${x.late ? 'red' : 'amber'}">${x.c ? (x.late ? 'expired ' : 'expires ') : (x.late ? 'was due ' : 'due ')}${esc(dLong(x.date))}</span> <button class="link small" type="button" data-prof="${x.pid}">Open profile</button></li>`).join('')}</ul></div>` : ''}
+    ${crewNew.length ? `<div class="card" id="sd_crewinc"><h3 style="margin-top:0">New incident reports from crews</h3><p class="small muted" style="margin-top:0">Open each one and finish the office sections.</p><ul class="tclist">${crewNew.map(r => `<li><button class="link" type="button" data-sfopen="${r.id}"><b>${esc(r.title || 'Incident')}</b></button> <span class="small muted">${esc(dLong(recDate(r)))}${r.data.itime ? ' ' + esc(t12s(r.data.itime)) : ''} · from ${esc(r.byName || r.data.rep || '')}${r.data.treat && r.data.treat !== 'No treatment needed' ? ' · ' + esc(r.data.treat) : ''}</span></li>`).join('')}</ul></div>` : ''}
     ${flagged.length ? `<div class="card" id="sd_inc"><h3 style="margin-top:0">Incidents: WCB reports</h3><ul class="tclist">${flagged.map(r => `<li><button class="link" type="button" data-sfopen="${r.id}">${esc(r.title || 'Incident')}, ${esc(dLong(recDate(r)))}</button> <span class="tag ${incFlag(r.data).includes('overdue') ? 'red' : 'amber'}">${esc(incFlag(r.data))}</span> <span class="small muted">due by ${esc(fmtAt(incAt(r.data) + 72 * 36e5))}</span></li>`).join('')}</ul></div>` : ''}
     ${sigs.length ? `<div class="card" id="sd_sigs"><h3 style="margin-top:0">Haven’t signed the safety meeting within 24 hours</h3><p class="small muted" style="margin-top:0">They also see a red “Overdue: please sign” message on their crew app, and their phone buzzes when they open it.</p><ul class="tclist">
       ${sigs.map(({ r, a, at }) => { const pp = X.people().find(x => x.id === a.pid), sl = smsLink(pp, `Hi ${a.name.split(' ')[0]}, please sign the safety meeting from ${dLong(recDate(r))} in your HL app. Thanks!`);
@@ -745,4 +754,4 @@ function printProfile(x, m) {
   w.document.close();
 }
 // Red badge on the Safety dashboard tab: follow-ups past due + signatures over 24 h + pre-use defects not fixed.
-export const safetyAlerts = () => SF.list.reduce((a, r) => a + actionsOf(r).filter(x => x.row.due && x.row.due < today()).length, 0) + lateSigs().length + schedRows().filter(x => x.st === 'over').length + trainingDue().filter(x => x.late).length + SF.list.filter(r => r.type === 'incident' && incFlag(r.data || {}) === 'WCB report overdue').length;
+export const safetyAlerts = () => SF.list.reduce((a, r) => a + actionsOf(r).filter(x => x.row.due && x.row.due < today()).length, 0) + lateSigs().length + schedRows().filter(x => x.st === 'over').length + trainingDue().filter(x => x.late).length + SF.list.filter(r => r.type === 'incident' && ['WCB report overdue', 'New from crew: office to finish'].includes(incFlag(r.data || {}))).length;
