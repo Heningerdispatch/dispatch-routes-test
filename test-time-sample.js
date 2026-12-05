@@ -9,7 +9,7 @@ const YARD = { lat: 51.01185, lon: -114.06036, acc: 12 };
 
 export function addSample() {
   const S = JSON.parse(localStorage.getItem(KEY) || '{"docs":{},"users":{}}'), D = S.docs;
-  for (const k of Object.keys(D)) if (/^(punches|leave|leavereq|tsheets|shifts|devices|selfies)\//.test(k) || /^(visits|events)\/smp/.test(k)) delete D[k];
+  for (const k of Object.keys(D)) if (/^(punches|leave|leavereq|tsheets|shifts|devices|selfies|faces)\//.test(k) || /^(visits|events)\/smp/.test(k)) delete D[k];
   let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647, jit = (m) => Math.round((rnd() - 0.5) * 2 * m);
   const people = Object.entries(D).filter(([k, p]) => k.startsWith('people/') && p.active !== false).map(([k, p]) => ({ id: k.slice(7), ...p }));
   const crew = people.filter(p => p.role !== 'admin').slice(0, 10), office = people.filter(p => p.role === 'admin');
@@ -20,7 +20,7 @@ export function addSample() {
   for (const p of office) D['people/' + p.id].time = { pay: 'salary', ot: 'none', sched: null, bankStart: 0, bankAsOf: '' };
   for (const p of crew) D['people/' + p.id].time = { pay: 'hourly', ot: p === shop || p === banker ? 'bank' : 'pay', sched: p === shop || p === day ? { days: [1, 2, 3, 4, 5], start: '07:00' } : null, bankStart: p === shop ? 6 : 0, bankAsOf: p === shop ? '2026-11-03' : '' };
   const ops = office.find(p => /art/i.test(p.name)) || office[0], fin = office.find(p => /dianna/i.test(p.name)) || office[0], owner = office.find(p => /jody/i.test(p.name));
-  D['meta/time'] = { radius: 250, early: 15, yards: [], opsBy: ops ? [ops.id] : [], finBy: [fin, owner].filter(Boolean).map(p => p.id), anchor: '2026-12-02' };
+  D['meta/time'] = { radius: 250, early: 15, yards: [], opsBy: ops ? [ops.id] : [], finBy: [fin, owner].filter(Boolean).map(p => p.id), anchor: '2026-12-02', users: crew.map(p => p.id) };
 
   const now = Date.now(), snow = ['2026-11-07', '2026-11-08', '2026-11-12', '2026-11-19', '2026-11-20', '2026-11-21', '2026-11-26', '2026-11-29', '2026-12-02', '2026-12-03'];
   let n = 0; const punch = (pid, inMs, outMs, extra = {}) => { if (inMs > now) return; const id = 'smp' + (++n);
