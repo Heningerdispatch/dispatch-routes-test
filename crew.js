@@ -5,6 +5,7 @@ import {
   crewEmail, pinPassword, visitIndex, registerSW, PLANS, YARD, baseOf, driveLink, PHOTO_SLOTS, shrinkPhoto, flhaCfg, flhaOk, flhaRowOk, flhaTask, flhaTasks, flhaRating, FLHA_MIN, dayTime, drawRouteMap, getWeather, wxText, evStops, machineOf, mapViewer, loadSiteMaps, siteInEffect
 } from './common.js';
 import { startClock, stopClock } from './timeclock.js';
+import { startCrewSign } from './safetyforms.js';
 import { groupsCfg, canUse } from './groups.js';
 import { startPO, crewPOs, poBadge } from './purchasing.js';
 import { startAssets } from './assets.js';
@@ -110,6 +111,7 @@ function startWatches() {
     changed: () => { const n = poBadge(); $('#poBtn').textContent = n ? `🧾 POs (${n})` : '🧾 POs'; } }));
   // Time clock: dispatched snow routes give a start time (the route's crew start time, or any time once the event is running with none set).
   S.unsubs.push(startTickets({ backend, me: myId, people: () => S.people, pname: personName, sites: () => S.sites || {} }));
+  S.unsubs.push(startCrewSign({ backend, me: myId, people: () => S.people }));   // safety meetings to sign on their own phone
   startClock({ backend, me: myId, pname: personName, person: () => S.people.find(p => p.id === myId()), sites: () => S.sites,
     starts: () => S.active.flatMap(ev => evRoutes(ev).filter(r => crewOf(ev, r).includes(myId())).map(r => { const c = callOf(ev, r.id), sites = (r.stops || []).map(x => x.siteId); return c ? { ms: c, label: r.label, sites, route: true } : { any: true, label: (ev.name || 'Snow event') + ' · ' + r.label, sites, route: true }; })) });
 }

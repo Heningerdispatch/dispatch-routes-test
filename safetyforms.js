@@ -6,7 +6,10 @@
 import { $, $$, esc, toast, errText, twoTap } from './common.js';
 
 let X = null;
-const SF = { list: [], view: 'list', draft: null, type: '', q: '', ready: false };
+const SF = { list: [], sigs: {}, view: 'list', draft: null, type: '', q: '', ready: false };
+// Signatures people gave on their own phone: sfsigs/{formId}_{personId} = { formId, pid, name, sig, at }.
+const phoneSig = (formId, a) => formId && a && a.pid ? SF.sigs[formId + '_' + a.pid] : null;
+const attSigned = (formId, a) => !!(a.sig || phoneSig(formId, a));
 const YNA = ['Yes', 'No', 'N/A'];
 const N5 = ['1', '2', '3', '4', '5'];
 
@@ -40,15 +43,16 @@ const SITEINSP = [
 const SIGROW = [['name', 'Name', 'person'], ['sig', 'Signature', 'sig']];
 
 export const SFORMS = [
-  { id: 'meeting', name: 'Safety meeting', icon: '🗣️', desc: 'Toolbox or safety meeting: who attended, what was covered, action items.', mgr: ['mgrSig'], title: d => d.loc || '', fields: [
-    { k: 'date', t: 'date', l: 'Date', def: 'today' }, { k: 'time', t: 'time', l: 'Time', def: 'now' }, { k: 'fac', t: 'person', l: 'Facilitator', def: 'me' }, { k: 'loc', t: 'site', l: 'Location', def: 'Shop' },
-    { t: 'h', l: 'Attendance sign-in', note: 'By signing below, I confirm I attended this safety meeting, understood the information, and had the opportunity to ask questions.' },
-    { k: 'att', t: 'table', l: 'Attendees', cols: [['name', 'Attendee (print)', 'person'], ['sig', 'Signature', 'sig']], min: 3, add: '+ Add attendee' },
-    { t: 'h', l: 'Meeting agenda' }, { k: 'agenda', t: 'checks', l: 'Check all that apply', opts: AGENDA, other: true },
+  { id: 'meeting', name: 'Safety meeting', icon: '🗣️', desc: 'Monthly safety meeting: who attended (they can sign on their own phone), what was covered, action items.', noStamp: true, prep: true, title: d => d.loc || '', fields: [
+    { k: 'date', t: 'date', l: 'Meeting date', def: 'today' }, { k: 'time', t: 'time', l: 'Time (optional)' }, { k: 'fac', t: 'person', l: 'Facilitator', def: 'me' }, { k: 'loc', t: 'site', l: 'Location', def: 'Shop' },
+    { t: 'h', l: 'Attendance sign-in', note: 'By signing, I confirm I attended this safety meeting, understood the information, and had the opportunity to ask questions.' },
+    { k: 'att', t: 'attend' },
+    { t: 'h', l: 'Meeting agenda' }, { k: 'agenda', t: 'checks', l: 'Check all that apply', opts: AGENDA, other: true, cols: true },
     { k: 'feedback', t: 'area', l: 'Feedback / safety concerns' },
     { k: 'actions', t: 'table', l: 'Action items', action: true, cols: [['item', 'Item', 'text'], ['who', 'Person responsible', 'person'], ['due', 'Target date', 'date']], min: 1, add: '+ Add action item' },
     { k: 'notes', t: 'area', l: 'Other notes' },
-    { t: 'h', l: 'Sign off' }, { k: 'facSig', t: 'sig', l: 'Facilitator signature' }, { k: 'mgrSig', t: 'sig', l: 'Manager signature' }] },
+    { k: 'sheet', t: 'photos', l: 'Photo of the paper sign-in sheet (if people signed on paper)' },
+    { t: 'h', l: 'Sign off' }, { k: 'facSig', t: 'sig', l: 'Facilitator signature' }] },
 
   { id: 'drill', name: 'Emergency response drill', icon: '🚨', desc: 'Drill record: scenario, what went well, improvements and who follows up.', mgr: ['mgrSig'], title: d => d.loc || '', fields: [
     { k: 'date', t: 'date', l: 'Date', def: 'today' }, { k: 'time', t: 'time', l: 'Time', def: 'now' }, { k: 'loc', t: 'site', l: 'Location', def: 'Shop' }, { k: 'led', t: 'person', l: 'Led by', def: 'me' },
@@ -169,6 +173,7 @@ function statusOf(r) {
   const def = FORM(r.type), d = r.data || {};
   if (def.log) return d.tout ? ['grey', `Out ${t12s(d.tout)}`] : ['blue', 'On site'];
   const out = [];
+  if (Array.isArray(d.att) && d.att.length) { const n = d.att.filter(a => attSigned(r.id, a)).length; if (n < d.att.length) out.push(['amber', `${n} of ${d.att.length} signed`]); }
   const miss = (def.mgr || []).filter(k => !d[k]); if (miss.length) out.push(['amber', 'Needs manager sign-off']);
   const a = actionsOf(r).length; if (a) out.push(['amber', `${a} open action${a === 1 ? '' : 's'}`]);
   const fl = def.flag && def.flag(d); if (fl) out.push(['red', fl]);
@@ -180,6 +185,7 @@ const recDate = r => (r.data && r.data[(FORM(r.type) || {}).dateKey || 'date']) 
 /* ---------- Start ---------- */
 export function initSafety(ctx) {
   X = ctx;
+  ctx.unsubs.push(ctx.backend.watchList('sfsigs', [], ss => { SF.sigs = Object.fromEntries(ss.map(x => [x.id, x])); if (ctx.tab() === 'sforms' && !(SF.view === 'edit' && SF.draft && SF.draft.dirty)) ctx.draw(); }, () => {}));
   ctx.unsubs.push(ctx.backend.watchList('sforms', [], rs => { SF.list = rs; SF.ready = true; if (ctx.tab() === 'sforms' && SF.view === 'list') ctx.draw(); }, e => { SF.ready = true; SF.err = errText(e); }));
 }
 export const safetyOpenCount = () => SF.list.reduce((a, r) => a + actionsOf(r).length, 0);
@@ -205,6 +211,8 @@ function listView(p) {
         return `<tr><td>${esc(txt)}</td><td>${esc(row.who || '')}</td><td>${row.due ? `<span class="${late ? 'tag red' : ''}">${esc(dLong(row.due))}</span>` : ''}</td><td><button class="link" type="button" data-sfopen="${r.id}">${esc(FORM(r.type).name)}${r.title ? ': ' + esc(r.title) : ''}, ${esc(dLong(recDate(r)))}</button></td>
         <td><button class="btn sm" type="button" data-adone="${r.id}|${f.k}|${i}">✓ Done</button></td></tr>`; }).join('')}</tbody></table></div>` : '<p class="muted small" style="margin:0">Nothing open. Action items from safety meetings, drills and incident investigations show here until they’re ticked done.</p>'}</div>
     ${signoff.length ? `<div class="card"><h3 style="margin-top:0">Waiting for a manager signature (${signoff.length})</h3><ul class="tclist">${signoff.map(r => `<li><button class="link" type="button" data-sfopen="${r.id}">${esc(FORM(r.type).name)}${r.title ? ': ' + esc(r.title) : ''}</button> <span class="small muted">${esc(dLong(recDate(r)))} · ${esc(r.byName || '')}</span></li>`).join('')}</ul></div>` : ''}
+    ${recs.some(r => r.type === 'meeting') ? `<div class="card"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><div><h3 style="margin:0">Safety meetings</h3><p class="small muted" style="margin:2px 0 0">${(() => { const m = recs.filter(r => r.type === 'meeting').map(recDate).sort().pop(); const thisMo = today().slice(0, 7); return m ? `Last meeting ${esc(dLong(m))}.${m.slice(0, 7) === thisMo ? ' ✓ Done this month.' : ' <b style="color:#b8323a">None yet this month.</b>'}` : ''; })()}</p></div>
+      <button class="btn sm" type="button" id="sfMtgRep">📊 Meeting report (last 12 months)</button></div></div>` : ''}
     <div class="card"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><h3 style="margin:0">Completed forms</h3>
       <div class="row" style="gap:6px"><select id="sfType"><option value="">All forms</option>${SFORMS.map(f => `<option value="${f.id}" ${SF.type === f.id ? 'selected' : ''}>${esc(f.name)}</option>`).join('')}</select><input id="sfQ" placeholder="Search" value="${esc(SF.q)}" style="width:160px"></div></div>
       ${rows.length ? `<div class="tscroll"><table class="t"><thead><tr><th>Date</th><th>Form</th><th>About</th><th>Filled in by</th><th>Status</th><th></th></tr></thead><tbody>
@@ -220,6 +228,7 @@ function listView(p) {
     const arr = JSON.parse(JSON.stringify(r.data[k] || [])); arr[+i] = { ...arr[+i], done: today(), doneBy: meName() };
     try { await X.backend.update('sforms/' + id, { data: { ...r.data, [k]: arr }, upd: Date.now(), updBy: X.me() }); toast('Marked done'); } catch (e) { toast(errText(e), 'bad'); }
   });
+  const mr = $('#sfMtgRep', p); if (mr) mr.onclick = () => printMeetingReport();
   const ty = $('#sfType', p); if (ty) ty.onchange = () => { SF.type = ty.value; X.draw(); };
   const qi = $('#sfQ', p); if (qi) qi.oninput = () => { SF.q = qi.value; clearTimeout(SF.qt); SF.qt = setTimeout(() => { qi.blur(); X.draw(); setTimeout(() => { const n = $('#sfQ'); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }, 0); }, 500); };
 }
@@ -251,11 +260,20 @@ function fieldHTML(f, d) {
       return `<div class="sff"><label class="f" for="${id}">${esc(f.l)}</label><input id="${id}" data-p="${f.k}" ${f.t === 'date' ? 'type="date"' : f.t === 'time' ? 'type="time"' : ''} ${LIST[f.t] ? `list="${LIST[f.t]}"` : ''} value="${esc(v || '')}"></div>`;
     case 'area': return `<div class="sff wide"><label class="f" for="${id}">${esc(f.l)}</label><textarea id="${id}" data-p="${f.k}" rows="${f.rows || 3}">${esc(v || '')}</textarea></div>`;
     case 'radio': return `<div class="sff wide"><span class="f">${esc(f.l)}</span><div class="sfopts">${f.opts.map(o => `<label><input type="radio" name="${id}" data-p="${f.k}" value="${esc(o)}" ${v === o ? 'checked' : ''} ${f.redraw ? 'data-rd="1"' : ''}> ${esc(o)}</label>`).join('')}${v ? `<button class="link small" type="button" data-clr="${f.k}">clear</button>` : ''}</div></div>`;
-    case 'checks': { const arr = v || []; return `<div class="sff wide"><span class="f">${esc(f.l)}</span><div class="sfopts">${f.opts.concat(f.other ? ['Other'] : []).map(o => `<label><input type="checkbox" data-pc="${f.k}" value="${esc(o)}" ${arr.includes(o) ? 'checked' : ''} ${f.redraw || (f.other && o === 'Other') ? 'data-rd="1"' : ''}> ${esc(o)}</label>`).join('')}</div>
+    case 'checks': { const arr = v || []; return `<div class="sff wide"><span class="f">${esc(f.l)}</span><div class="sfopts${f.cols ? ' cols' : ''}">${f.opts.concat(f.other ? ['Other'] : []).map(o => `<label><input type="checkbox" data-pc="${f.k}" value="${esc(o)}" ${arr.includes(o) ? 'checked' : ''} ${f.redraw || (f.other && o === 'Other') ? 'data-rd="1"' : ''}> ${esc(o)}</label>`).join('')}</div>
       ${f.other && arr.includes('Other') ? `<input data-p="${f.k}Other" placeholder="Other: describe" value="${esc(d[f.k + 'Other'] || '')}" style="margin-top:4px">` : ''}</div>`; }
     case 'sig': case 'sketch': return `<div class="sff ${f.t === 'sketch' ? 'wide' : ''}"><span class="f">${esc(f.l)}</span>${f.t === 'sig' ? sigBox(f.k, v, f.l) : `<div class="sfsig sketch">${v ? `<img src="${v}" alt="">` : '<span class="muted small">Nothing drawn</span>'}<button class="btn sm" type="button" data-sig="${f.k}" data-sigl="${esc(f.l)}" data-big="1">${v ? 'Draw again' : '✏️ Draw'}</button>${v ? `<button class="link" type="button" data-sigx="${f.k}">Clear</button>` : ''}</div>`}</div>`;
     case 'photos': { const arr = v || []; return `<div class="sff wide"><span class="f">${esc(f.l)}</span><div class="sfphotos">${arr.map((src, i) => `<figure><img src="${src}" alt="Photo ${i + 1}"><button class="link small" type="button" data-phx="${f.k}.${i}">Remove</button></figure>`).join('')}
       ${arr.length < 6 ? `<label class="btn sm">📷 Add photos<input type="file" accept="image/*" multiple hidden data-ph="${f.k}"></label>` : ''}</div><p class="small muted" style="margin:2px 0 0">Up to 6. They’re shrunk to save space.</p></div>`; }
+    case 'attend': { const arr = v || [], fid = SF.draft.id, inIds = arr.map(a => a.pid).filter(Boolean);
+      const ppl = X.people().filter(x => x.active !== false && !inIds.includes(x.id)).sort((a, b) => a.name.localeCompare(b.name));
+      const rowH = (a, i) => { const ps = phoneSig(fid, a); return `<div class="sfatt"><b>${esc(a.name)}</b><div>${a.sig ? sigBox(`att.${i}.sig`, a.sig, 'Signature: ' + a.name) : ps ? `<span class="sfsig"><img src="${ps.sig}" alt="Signature"><span class="small muted">signed on their phone</span></span>`
+        : `<span class="sfsig">${a.pid ? '<span class="tag amber">📱 Waiting: they can sign on their phone</span>' : '<span class="small muted">Not signed</span>'}<button class="btn sm" type="button" data-sig="att.${i}.sig" data-sigl="${esc('Signature: ' + a.name)}">✍️ Sign here</button></span>`}</div>
+        <button class="link small" type="button" data-rowx="att.${i}" aria-label="Remove ${esc(a.name)}">✕</button></div>`; };
+      return `<div class="sff wide">${arr.length ? `<div class="sfatts">${arr.map(rowH).join('')}</div>` : '<p class="small muted">Nobody added yet.</p>'}
+        <div class="row" style="gap:6px;flex-wrap:wrap;margin-top:8px"><select data-attadd aria-label="Add a person"><option value="">+ Add an employee…</option>${ppl.map(x => `<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select>
+        <button class="btn sm" type="button" data-attall>+ Add all crew</button><input id="sfAttName" placeholder="Someone else (name)" style="width:180px"><button class="btn sm" type="button" data-attname>Add</button></div>
+        <p class="small muted" style="margin:6px 0 0">When you save, employees who haven’t signed get a “Sign the safety meeting” message at the top of their HL crew app. They read the meeting summary and sign with a finger. You can also sign for someone here, or attach a photo of a paper sign-in sheet below.</p></div>`; }
     case 'ynna': return f.sections.map(([sec, items]) => `<div class="sff wide"><h4 class="sfsub">${esc(sec)}</h4><div class="sfyn">${items.map(it => { const key = `${f.k}.${it.replace(/\./g, '')}`, cur = getP(d, key) || {};
       return `<div class="sfynrow ${cur.v === 'No' ? 'no' : ''}"><span>${esc(it)}</span><div class="seg2 sm">${YNA.map(o => `<button type="button" data-yn="${key}" data-v="${o}" aria-pressed="${cur.v === o}">${o}</button>`).join('')}</div><input data-p="${key}.c" placeholder="Comments / corrective actions" value="${esc(cur.c || '')}"></div>`; }).join('')}</div></div>`).join('');
     case 'okd': { const kinds = d[f.by] || []; if (!kinds.length) return '<p class="small muted sff wide">Tick what’s being inspected to see its checklist.</p>';
@@ -278,8 +296,8 @@ function fieldHTML(f, d) {
 function editor(p) {
   const D = SF.draft, def = FORM(D.type), d = D.data, r = D.rec;
   p.innerHTML = `${sugg()}<div class="card sfform"><div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap"><button class="btn sm" type="button" id="sfBack">‹ Safety forms</button>
-      <div class="row" style="gap:6px">${r ? `<button class="btn sm" type="button" id="sfPrint">Print</button>` : ''}${r && X.owner() ? '<button class="btn sm danger" type="button" id="sfDel">Delete</button>' : ''}</div></div>
-    <div class="sfhead"><img src="logo.png" alt=""><div><h2 style="margin:0">${def.icon} ${esc(def.name)}</h2><div class="small muted">${r ? `Filled in by ${esc(r.byName || '')}, ${esc(new Date(r.at).toLocaleString('en-CA', { dateStyle: 'medium', timeStyle: 'short' }))}${r.upd && r.upd !== r.at ? ` · last changed ${esc(new Date(r.upd).toLocaleString('en-CA', { dateStyle: 'medium', timeStyle: 'short' }))}` : ''}` : 'New · not saved yet'}</div></div></div>
+      <div class="row" style="gap:6px">${def.prep ? '<button class="btn sm" type="button" id="sfPrep" title="Agenda, sign-in lines and blank space for notes, to fill in by hand at the meeting">🖨 Print for the meeting</button>' : ''}${r ? `<button class="btn sm" type="button" id="sfPrint">Print</button>` : ''}${r && X.owner() ? '<button class="btn sm danger" type="button" id="sfDel">Delete</button>' : ''}</div></div>
+    <div class="sfhead"><img src="logo.png" alt=""><div><h2 style="margin:0">${def.icon} ${esc(def.name)}</h2><div class="small muted">${r && def.noStamp ? `Filled in by ${esc(r.byName || '')}` : r ? `Filled in by ${esc(r.byName || '')}, ${esc(new Date(r.at).toLocaleString('en-CA', { dateStyle: 'medium', timeStyle: 'short' }))}${r.upd && r.upd !== r.at ? ` · last changed ${esc(new Date(r.upd).toLocaleString('en-CA', { dateStyle: 'medium', timeStyle: 'short' }))}` : ''}` : 'New · not saved yet'}</div></div></div>
     <div class="sfgrid">${def.fields.map(f => fieldHTML(f, d)).join('')}</div>
     <div class="row sfsave"><button class="btn" type="button" id="sfCancel">Cancel</button><button class="btn primary" type="button" id="sfSave">Save</button><button class="btn" type="button" id="sfSaveP">Save & print</button></div></div>`;
   wireEditor(p);
@@ -297,6 +315,7 @@ function wireEditor(p) {
     else if (el.dataset.pc) { const arr = getP(d, el.dataset.pc) || []; const nx = el.checked ? [...new Set([...arr, el.value])] : arr.filter(x => x !== el.value); setP(d, el.dataset.pc, nx); D.dirty = true; if (el.dataset.rd) repaint(); }
     else if (el.dataset.pb) { setP(d, el.dataset.pb, el.checked); D.dirty = true; }
     else if (el.dataset.done) { const [k, i] = el.dataset.done.split('.'); d[k][+i] = { ...d[k][+i], done: el.checked ? today() : null, doneBy: el.checked ? meName() : null }; D.dirty = true; repaint(); }
+    else if ('attadd' in el.dataset && el.value) { const x = X.people().find(y => y.id === el.value); d.att = [...(d.att || []), { pid: x.id, name: x.name, sig: '' }]; D.dirty = true; repaint(); }
     else if (el.dataset.ph) addPhotos(el);
   };
   p.onclick = e => { const b = e.target.closest('button'); if (!b || !p.contains(b)) return;
@@ -305,6 +324,9 @@ function wireEditor(p) {
     else if (b.dataset.allok) { const [k, kd] = b.dataset.allok.split('|'), f = def.fields.find(x => x.k === k); (f.groups[kd] || []).forEach(it => { const key = `${k}.${(kd + ': ' + it).replace(/\./g, '')}`; if (!getP(d, key)) setP(d, key, 'OK'); }); D.dirty = true; repaint(); }
     else if (b.dataset.rowadd) { const f = def.fields.find(x => x.k === b.dataset.rowadd); d[f.k] = [...(d[f.k] || []), blankRow(f)]; D.dirty = true; repaint(); }
     else if (b.dataset.rowx) { const [k, i] = b.dataset.rowx.split('.'); d[k].splice(+i, 1); D.dirty = true; repaint(); }
+    else if ('attall' in b.dataset) { const have = (d.att || []).map(a => a.pid); const crew = X.people().filter(x => x.active !== false && !have.includes(x.id) && (['crew', 'shop'].includes(x.group) || (!x.group && x.role !== 'admin')));
+      d.att = [...(d.att || []), ...crew.map(x => ({ pid: x.id, name: x.name, sig: '' }))]; D.dirty = true; repaint(); toast(crew.length ? `Added ${crew.length}` : 'Everyone on the crew is already on the list'); }
+    else if ('attname' in b.dataset) { const n = ($('#sfAttName').value || '').trim(); if (!n) return toast('Type a name', 'bad'); d.att = [...(d.att || []), { pid: '', name: n, sig: '' }]; D.dirty = true; repaint(); }
     else if (b.dataset.clr) { d[b.dataset.clr] = ''; D.dirty = true; repaint(); }
     else if (b.dataset.sig) signPad(b.dataset.sig, b.dataset.sigl, !!b.dataset.big);
     else if (b.dataset.sigx) { setP(d, b.dataset.sigx, ''); D.dirty = true; repaint(); }
@@ -314,11 +336,13 @@ function wireEditor(p) {
   const back = () => { if (D.dirty && !confirm('Leave without saving? Your changes will be lost.')) return; leave(); };
   $('#sfBack', p).onclick = back; $('#sfCancel', p).onclick = back;
   $('#sfSave', p).onclick = () => save(false); $('#sfSaveP', p).onclick = () => save(true);
-  const pr = $('#sfPrint', p); if (pr) pr.onclick = () => printRec({ ...D.rec, data: d });
+  const pr = $('#sfPrint', p); if (pr) pr.onclick = () => printRec({ ...(D.rec || { type: D.type }), id: D.id, data: d });
+  const pp = $('#sfPrep', p); if (pp) pp.onclick = () => printRec({ ...(D.rec || { type: D.type }), id: D.id, data: d }, true);
   const del = $('#sfDel', p); if (del) twoTap(del, 'Tap again to delete', async () => { try { await X.backend.del('sforms/' + D.id); toast('Deleted'); leave(); } catch (e) { toast(errText(e), 'bad'); } });
   async function save(andPrint) {
     const now = Date.now(), title = (def.title(d) || '').slice(0, 120);
-    const rec = D.id ? { data: d, title, upd: now, updBy: X.me() } : { type: def.id, data: d, title, by: X.me(), byName: meName(), at: now, upd: now };
+    const ask = Array.isArray(d.att) ? d.att.filter(a => a.pid && !a.sig).map(a => a.pid) : [];
+    const rec = D.id ? { data: d, title, ask, upd: now, updBy: X.me() } : { type: def.id, data: d, title, ask, by: X.me(), byName: meName(), at: now, upd: now };
     const size = JSON.stringify(rec).length; if (size > 900000) return toast('Too big to save: remove a photo or two', 'bad');
     const id = D.id || X.backend.newId('sforms');
     try { await X.backend.set('sforms/' + id, rec, { merge: true }); toast('Saved'); const full = { ...(D.rec || {}), ...rec, id }; if (andPrint) printRec(full); leave(); } catch (e) { toast(errText(e), 'bad'); }
@@ -351,13 +375,14 @@ const PCSS = `body{font:11.5px/1.4 system-ui,Segoe UI,Arial;margin:0;color:#1420
   .kv{display:grid;grid-template-columns:repeat(2,1fr);gap:2px 18px}.kv div{border-bottom:1px solid #dde3e8;padding:3px 0;break-inside:avoid}.kv span{color:#4a5a68;margin-right:6px}.kv .w{grid-column:1/-1}
   table{width:100%;border-collapse:collapse;margin:4px 0}th{background:#eef3ef;text-align:left;font-weight:700;border-bottom:2px solid #2f6b3a}th,td{padding:4px 6px;border-bottom:1px solid #dde3e8;vertical-align:top}tr{break-inside:avoid}
   .sig img{height:42px}.sk img{max-height:220px;max-width:100%;border:1px solid #dde3e8}.ph img{height:150px;margin:0 6px 6px 0;border:1px solid #dde3e8}
-  .no{color:#a2410f;font-weight:700}.ok{color:#1d6b2f}.pre{white-space:pre-wrap}.chk{display:inline-block;margin-right:12px}.foot{margin-top:14px;font-size:10px;color:#6b7a87}@page{margin:12mm}@media print{.pg{padding:0}}`;
-function printRec(r) {
+  .no{color:#a2410f;font-weight:700}.ok{color:#1d6b2f}.pre{white-space:pre-wrap}.chk{display:inline-block;margin-right:12px}.foot{margin-top:14px;font-size:10px;color:#6b7a87}.opts{display:flex;flex-wrap:wrap;gap:2px 14px;margin-top:3px}.opts.c2{display:grid;grid-template-columns:1fr 1fr}
+  .line{display:inline-block;min-width:180px;border-bottom:1px solid #14202b;height:14px;vertical-align:bottom}.box{border:1px solid #9aa6b0;border-radius:4px;height:80px;margin-top:3px}table.att td{height:26px}@page{margin:12mm}@media print{.pg{padding:0}}`;
+function printRec(r, blank = false) {
   const def = FORM(r.type), d = r.data || {}, co = X.company() || {};
   const w = window.open('', '_blank'); if (!w) return toast('Allow pop-ups for this page to print', 'bad');
-  const val = v => v ? esc(v) : '<span style="color:#9aa">–</span>';
+  const val = v => v ? esc(v) : blank ? '<span class="line"></span>' : '<span style="color:#9aa">–</span>';
   const fmt = (f, v) => f.t === 'date' ? val(dLong(v)) : f.t === 'time' ? val(t12s(v)) : `<span class="pre">${val(v)}</span>`;
-  const img = (v, cls) => v ? `<span class="${cls}"><img src="${v}" alt=""></span>` : '<span style="color:#9aa">Not signed</span>';
+  const img = (v, cls) => v ? `<span class="${cls}"><img src="${v}" alt=""></span>` : blank ? '<span class="line"></span>' : '<span style="color:#9aa">Not signed</span>';
   let html = '', kv = [];
   const flush = () => { if (kv.length) { html += `<div class="kv">${kv.join('')}</div>`; kv = []; } };
   for (const f of def.fields) {
@@ -366,27 +391,100 @@ function printRec(r) {
     if (['text', 'person', 'site', 'unit', 'date', 'time'].includes(f.t)) { kv.push(`<div><span>${esc(f.l)}:</span>${fmt(f, v)}</div>`); continue; }
     if (f.t === 'sig') { kv.push(`<div class="sig"><span>${esc(f.l)}:</span>${img(v, '')}</div>`); continue; }
     if (f.t === 'radio') { kv.push(`<div><span>${esc(f.l)}:</span>${val(v)}</div>`); continue; }
-    if (f.t === 'area') { kv.push(`<div class="w"><span>${esc(f.l)}:</span><div class="pre">${val(v)}</div></div>`); continue; }
-    if (f.t === 'checks') { const arr = (v || []).map(x => x === 'Other' && d[f.k + 'Other'] ? 'Other: ' + d[f.k + 'Other'] : x); kv.push(`<div class="w"><span>${esc(f.l)}:</span>${arr.length ? arr.map(x => `<span class="chk">☑ ${esc(x)}</span>`).join('') : val('')}</div>`); continue; }
+    if (f.t === 'area') { kv.push(`<div class="w"><span>${esc(f.l)}:</span>${blank && !v ? '<div class="box"></div>' : `<div class="pre">${val(v)}</div>`}</div>`); continue; }
+    if (f.t === 'checks') { const arr = v || []; kv.push(`<div class="w"><span>${esc(f.l)}:</span><div class="opts${f.cols ? ' c2' : ''}">${f.opts.concat(f.other ? ['Other'] : []).map(o => `<span class="chk">${arr.includes(o) ? '☑' : '☐'} ${esc(o)}${o === 'Other' ? (d[f.k + 'Other'] && arr.includes(o) ? ': ' + esc(d[f.k + 'Other']) : ': <span class="line" style="min-width:140px"></span>') : ''}</span>`).join('')}</div></div>`); continue; }
     flush();
     if (f.t === 'h') html += `<h2>${esc(f.l)}</h2>${f.note ? `<p style="margin:2px 0 6px;color:#4a5a68">${esc(f.note)}</p>` : ''}`;
     else if (f.t === 'note') html += `<p><b>${esc(f.l)}</b></p>`;
     else if (f.t === 'sketch') html += v ? `<h3>${esc(f.l)}</h3><div class="sk"><img src="${v}" alt=""></div>` : '';
-    else if (f.t === 'photos') html += (v || []).length ? `<h3>${esc(f.l)}</h3><div class="ph">${v.map(s => `<img src="${s}" alt="">`).join('')}</div>` : '';
+    else if (f.t === 'attend') { const arr = v || [], n = blank ? Math.max(arr.length + 5, 15) : arr.length;
+      html += n ? `<table class="att"><thead><tr><th style="width:28px">#</th><th style="width:45%">Attendee (print)</th><th>Signature</th></tr></thead><tbody>${Array.from({ length: n }, (_, i) => { const a = arr[i], ps = a && !a.sig ? phoneSig(r.id, a) : null;
+        return `<tr><td>${i + 1}</td><td>${a ? esc(a.name) : ''}</td><td>${a && a.sig ? img(a.sig, 'sig') : ps ? `${img(ps.sig, 'sig')} <small style="color:#6b7a87">signed on phone</small>` : blank ? '' : '<span style="color:#9aa">Not signed</span>'}</td></tr>`; }).join('')}</tbody></table>` : '<p style="color:#9aa">No attendees listed</p>'; }
+    else if (f.t === 'photos') html += blank ? '' : (v || []).length ? `<h3>${esc(f.l)}</h3><div class="ph">${v.map(s => `<img src="${s}" alt="">`).join('')}</div>` : '';
     else if (f.t === 'ynna') html += f.sections.map(([sec, items]) => `<h3>${esc(sec)}</h3><table><thead><tr><th>Item</th><th style="width:60px">Answer</th><th>Comments / corrective actions</th></tr></thead><tbody>${items.map(it => { const c = getP(d, `${f.k}.${it.replace(/\./g, '')}`) || {}; return `<tr><td>${esc(it)}</td><td class="${c.v === 'No' ? 'no' : ''}">${val(c.v)}</td><td>${esc(c.c || '')}</td></tr>`; }).join('')}</tbody></table>`).join('');
     else if (f.t === 'okd') html += (d[f.by] || []).map(kd => `<h3>${esc(kd)}</h3><table><tbody>${(f.groups[kd] || []).map(it => { const c = getP(d, `${f.k}.${(kd + ': ' + it).replace(/\./g, '')}`) || ''; return `<tr><td>${esc(it)}</td><td style="width:70px" class="${c === 'Defect' ? 'no' : c === 'OK' ? 'ok' : ''}">${val(c)}</td></tr>`; }).join('')}</tbody></table>`).join('');
     else if (f.t === 'ticks') html += f.sections.map(([sec, items]) => `<h3>${esc(sec)}</h3><table><tbody>${items.map(it => { const c = getP(d, `${f.k}.${it.replace(/\./g, '')}`) || {}; return `<tr><td style="width:22px">${c.ok ? '☑' : '☐'}</td><td>${esc(it)}</td><td style="width:40%;color:#4a5a68">${esc(c.n || '')}</td></tr>`; }).join('')}</tbody></table>`).join('');
     else if (f.t === 'matrix') html += `<table><thead><tr><th></th>${f.cols.map(c => `<th style="text-align:center">${esc(c)}</th>`).join('')}<th>Notes</th></tr></thead><tbody>${f.rows.map((rw, ri) => `<tr><td>${esc(rw)}</td>${f.cols.map((c, ci) => `<td style="text-align:center">${getP(d, `${f.k}.r${ri}.c${ci}`) ? '☑' : '☐'}</td>`).join('')}<td>${esc(getP(d, `${f.k}.r${ri}.n`) || '')}</td></tr>`).join('')}</tbody></table>`;
     else if (f.t === 'fixed') html += `<table><thead><tr><th></th><th>${esc(f.col)}</th></tr></thead><tbody>${f.rows.map(rw => `<tr><td style="width:35%">${esc(rw)}</td><td>${esc(getP(d, `${f.k}.${rw.replace(/\./g, '')}`) || '')}</td></tr>`).join('')}</tbody></table>`;
-    else if (f.t === 'table') { const rows = (v || []).filter(rw => f.cols.some(([k]) => rw[k]));
+    else if (f.t === 'table') { const rows = (v || []).filter(rw => f.cols.some(([k]) => rw[k])); if (blank) while (rows.length < Math.max(5, (v || []).length)) rows.push({});
       const cell = (rw, [k, , t]) => t === 'sig' ? img(rw[k], 'sig') : t === 'date' ? esc(dLong(rw[k])) : t.startsWith('rank:') ? (([, a, b]) => esc(rankTxt(rank(rw[a], rw[b]))))(t.split(':')) : `<span class="pre">${esc(rw[k] || '')}</span>`;
-      html += `<h3>${esc(f.l)}</h3>${rows.length ? `<table><thead><tr>${f.cols.map(([, l]) => `<th>${esc(l)}</th>`).join('')}${f.action ? '<th>Completed</th>' : ''}</tr></thead><tbody>${rows.map(rw => `<tr>${f.cols.map(c => `<td>${cell(rw, c)}</td>`).join('')}${f.action ? `<td>${rw.done ? esc(dLong(rw.done)) + (rw.doneBy ? ', ' + esc(rw.doneBy) : '') : ''}</td>` : ''}</tr>`).join('')}</tbody></table>` : '<p style="color:#9aa">None</p>'}`; }
+      html += `<h3>${esc(f.l)}</h3>${rows.length ? `<table class="${blank ? 'att' : ''}"><thead><tr>${f.cols.map(([, l]) => `<th>${esc(l)}</th>`).join('')}${f.action ? '<th>Completed</th>' : ''}</tr></thead><tbody>${rows.map(rw => `<tr>${f.cols.map(c => `<td>${cell(rw, c)}</td>`).join('')}${f.action ? `<td>${rw.done ? esc(dLong(rw.done)) + (rw.doneBy ? ', ' + esc(rw.doneBy) : '') : ''}</td>` : ''}</tr>`).join('')}</tbody></table>` : '<p style="color:#9aa">None</p>'}`; }
   }
   flush();
-  const by = r.byName ? `Filled in by ${esc(r.byName)}${r.at ? ', ' + esc(new Date(r.at).toLocaleString('en-CA', { dateStyle: 'medium', timeStyle: 'short' })) : ''}` : '';
+  const by = blank ? 'Fill in by hand at the meeting, then enter it in the HL office app afterwards (Safety → Safety forms)' : def.noStamp ? (r.byName ? `Entered by ${esc(r.byName)}` : '') : r.byName ? `Filled in by ${esc(r.byName)}${r.at ? ', ' + esc(new Date(r.at).toLocaleString('en-CA', { dateStyle: 'medium', timeStyle: 'short' })) : ''}` : '';
   w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${esc(def.name)}${r.title ? ' – ' + esc(r.title) : ''}</title><style>${PCSS}</style></head><body><section class="pg">
     <header><img src="${new URL('logo.png', location.href).href}" alt=""><div><h1>${esc(def.name.toUpperCase())}</h1><div class="sub">${esc([r.title, dLong(recDate(r))].filter(Boolean).join(' · '))}</div></div>
     <div class="co"><b>${esc(co.name || 'Heninger Landscaping')}</b>${esc(co.address || '4605 1st Street SE, Calgary, AB')}<br>${esc(co.phone || '403-453-1466')}</div></header>
-    ${html}<p class="foot">${by}. Printed ${esc(new Date().toLocaleString('en-CA'))}.</p></section><script>window.onload=()=>setTimeout(()=>print(),400)<\/script></body></html>`);
+    ${html}<p class="foot">${by}${by ? '.' : ''}${def.noStamp || blank ? '' : ` Printed ${esc(new Date().toLocaleString('en-CA'))}.`}</p></section><script>window.onload=()=>setTimeout(()=>print(),400)<\/script></body></html>`);
   w.document.close();
+}
+
+// Safety meetings over the last 12 months: one row per month (red if none was held), attendance by person, open action items.
+function printMeetingReport() {
+  const co = X.company() || {}, w = window.open('', '_blank'); if (!w) return toast('Allow pop-ups for this page to print', 'bad');
+  const now = new Date(), months = Array.from({ length: 12 }, (_, i) => { const d = new Date(now.getFullYear(), now.getMonth() - i, 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; }).reverse();
+  const mtgs = SF.list.filter(r => r.type === 'meeting' && months.includes(recDate(r).slice(0, 7))).sort((a, b) => recDate(a).localeCompare(recDate(b)));
+  const moName = m => new Date(m + '-15T12:00').toLocaleDateString('en-CA', { month: 'long', year: 'numeric' });
+  const held = months.filter(m => mtgs.some(r => recDate(r).startsWith(m))).length;
+  const people = {}; mtgs.forEach(r => (r.data.att || []).forEach(a => { const k = a.pid || a.name; const p = people[k] = people[k] || { name: a.name, n: 0, signed: 0, last: '' }; p.n++; if (attSigned(r.id, a)) p.signed++; if (recDate(r) > p.last) p.last = recDate(r); }));
+  const acts = mtgs.flatMap(r => actionsOf(r).map(a => ({ r, ...a })));
+  const topics = r => (r.data.agenda || []).map(x => x === 'Other' && r.data.agendaOther ? r.data.agendaOther : x);
+  w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Safety meeting report</title><style>${PCSS}.miss td{color:#a2410f;font-weight:700;background:#fdf1ec}</style></head><body><section class="pg">
+    <header><img src="${new URL('logo.png', location.href).href}" alt=""><div><h1>SAFETY MEETING REPORT</h1><div class="sub">${esc(moName(months[0]))} to ${esc(moName(months[11]))} · ${held} of 12 months had a meeting</div></div>
+    <div class="co"><b>${esc(co.name || 'Heninger Landscaping')}</b>${esc(co.address || '4605 1st Street SE, Calgary, AB')}<br>${esc(co.phone || '403-453-1466')}</div></header>
+    <h2>Meetings by month</h2><table><thead><tr><th>Month</th><th>Date</th><th>Facilitator</th><th>Location</th><th>Attendees</th><th>Topics covered</th></tr></thead><tbody>
+    ${months.map(m => { const ms = mtgs.filter(r => recDate(r).startsWith(m)); return ms.length ? ms.map((r, i) => { const att = r.data.att || [], sg = att.filter(a => attSigned(r.id, a)).length;
+      return `<tr><td>${i ? '' : esc(moName(m))}</td><td>${esc(dLong(recDate(r)))}</td><td>${esc(r.data.fac || '')}</td><td>${esc(r.data.loc || '')}</td><td>${att.length}${sg < att.length ? ` (${sg} signed)` : ''}</td><td>${esc(topics(r).join('; '))}</td></tr>`; }).join('') : `<tr class="miss"><td>${esc(moName(m))}</td><td colspan="5">No meeting</td></tr>`; }).join('')}</tbody></table>
+    <h2>Attendance by person</h2>${Object.keys(people).length ? `<table><thead><tr><th>Name</th><th>Meetings attended</th><th>Signed</th><th>Last attended</th></tr></thead><tbody>${Object.values(people).sort((a, b) => a.name.localeCompare(b.name)).map(p => `<tr><td>${esc(p.name)}</td><td>${p.n} of ${mtgs.length}</td><td>${p.signed}</td><td>${esc(dLong(p.last))}</td></tr>`).join('')}</tbody></table>` : '<p>No attendees recorded.</p>'}
+    <h2>Open action items from meetings</h2>${acts.length ? `<table><thead><tr><th>Item</th><th>Person responsible</th><th>Target date</th><th>Meeting</th></tr></thead><tbody>${acts.map(({ r, row }) => `<tr><td>${esc(row.item || '')}</td><td>${esc(row.who || '')}</td><td>${esc(dLong(row.due))}</td><td>${esc(dLong(recDate(r)))}</td></tr>`).join('')}</tbody></table>` : '<p>None open.</p>'}
+    </section><script>window.onload=()=>setTimeout(()=>print(),400)<\/script></body></html>`);
+  w.document.close();
+}
+
+/* ---------- Crew app: sign a safety meeting on your own phone ----------
+   Shows a banner at the top of the crew app for each meeting that lists this person and that they haven't signed yet. */
+const CS = { mine: [], signed: {}, open: null, seen: null };
+export function startCrewSign(ctx) {
+  const host = document.getElementById('signbar'); if (!host) return () => {};
+  const u1 = ctx.backend.watchList('sforms', [['ask', 'array-contains', ctx.me()]], rs => { CS.mine = rs.filter(r => r.type === 'meeting'); paintCrew(ctx, host); }, () => {});
+  const u2 = ctx.backend.watchList('sfsigs', [['pid', '==', ctx.me()]], ss => { CS.signed = Object.fromEntries(ss.map(x => [x.formId, x])); paintCrew(ctx, host); }, () => {});
+  return () => { u1(); u2(); host.innerHTML = ''; };
+}
+function paintCrew(ctx, host) {
+  const todo = CS.mine.filter(r => !CS.signed[r.id]).sort((a, b) => recDate(b).localeCompare(recDate(a)));
+  const key = todo.map(r => r.id).join(',');
+  if (CS.seen !== null && todo.some(r => !CS.seen.includes(r.id))) { try { navigator.vibrate && navigator.vibrate([200, 100, 200]); } catch (e) {} }
+  CS.seen = todo.map(r => r.id); void key;
+  if (CS.open && !todo.some(r => r.id === CS.open)) CS.open = null;
+  if (!todo.length) { host.innerHTML = ''; return; }
+  const r = CS.open && todo.find(x => x.id === CS.open);
+  if (!r) {
+    host.innerHTML = `<div class="wrap">${todo.map(x => `<button type="button" class="banner info signask" data-sopen="${x.id}">✍️ <b>Sign the safety meeting</b> <span class="small">${esc(dLong(recDate(x)))}${x.data.loc ? ' · ' + esc(x.data.loc) : ''}</span> <span class="small">Tap to read and sign ›</span></button>`).join('')}</div>`;
+    $$('[data-sopen]', host).forEach(b => b.onclick = () => { CS.open = b.dataset.sopen; paintCrew(ctx, host); });
+    return;
+  }
+  const d = r.data, tp = (d.agenda || []).map(x => x === 'Other' && d.agendaOther ? d.agendaOther : x), acts = (d.actions || []).filter(a => a.item);
+  const me = (ctx.people().find(p => p.id === ctx.me()) || {}).name || '';
+  host.innerHTML = `<div class="wrap"><div class="card signcard"><h2 style="margin:0 0 4px">🗣️ Safety meeting</h2><p class="small muted" style="margin:0">${esc(dLong(recDate(r)))}${d.time ? ' · ' + esc(t12s(d.time)) : ''}${d.loc ? ' · ' + esc(d.loc) : ''}${d.fac ? ' · led by ' + esc(d.fac) : ''}</p>
+    ${tp.length ? `<h3>What we covered</h3><ul>${tp.map(t => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}
+    ${d.feedback ? `<h3>Feedback / safety concerns</h3><p style="white-space:pre-line">${esc(d.feedback)}</p>` : ''}
+    ${acts.length ? `<h3>Action items</h3><ul>${acts.map(a => `<li>${esc(a.item)}${a.who ? ` <span class="small muted">(${esc(a.who)}${a.due ? ', by ' + esc(dLong(a.due)) : ''})</span>` : ''}</li>`).join('')}</ul>` : ''}
+    ${d.notes ? `<h3>Other notes</h3><p style="white-space:pre-line">${esc(d.notes)}</p>` : ''}
+    <p class="banner info small" style="font-weight:500">By signing, I confirm I attended this safety meeting, understood the information, and had the opportunity to ask questions.</p>
+    <label class="f">Sign here, ${esc(me.split(' ')[0])}</label><canvas id="csPad" width="520" height="180" style="width:100%;aspect-ratio:520/180;border:1px solid var(--line);border-radius:8px;background:#fff;touch-action:none"></canvas>
+    <div class="row" style="gap:8px;margin-top:8px;flex-wrap:wrap"><button class="btn" type="button" id="csBack">Later</button><button class="btn" type="button" id="csClr">Clear</button><button class="btn primary" type="button" id="csSign">Sign</button></div>
+    <p class="small muted">Weren’t at this meeting? Tell the office.</p></div></div>`;
+  const c = $('#csPad', host), g = c.getContext('2d'); g.lineWidth = 2.4; g.lineCap = 'round'; g.lineJoin = 'round'; g.strokeStyle = '#14202b';
+  let on = false; const pt = e => { const b = c.getBoundingClientRect(); return [(e.clientX - b.left) * c.width / b.width, (e.clientY - b.top) * c.height / b.height]; };
+  c.onpointerdown = e => { on = true; c.setPointerCapture(e.pointerId); const [x, y] = pt(e); g.beginPath(); g.moveTo(x, y); };
+  c.onpointermove = e => { if (!on) return; const [x, y] = pt(e); g.lineTo(x, y); g.stroke(); c.dataset.ink = '1'; };
+  c.onpointerup = c.onpointercancel = () => { on = false; };
+  $('#csBack', host).onclick = () => { CS.open = null; paintCrew(ctx, host); };
+  $('#csClr', host).onclick = () => { g.clearRect(0, 0, c.width, c.height); c.dataset.ink = ''; };
+  $('#csSign', host).onclick = async () => {
+    if (!c.dataset.ink) return toast('Sign in the box first', 'bad');
+    try { await ctx.backend.set(`sfsigs/${r.id}_${ctx.me()}`, { formId: r.id, pid: ctx.me(), name: me, sig: c.toDataURL('image/png'), at: Date.now() }); toast('✓ Signed. Thanks!'); CS.open = null; window.scrollTo(0, 0); }
+    catch (e) { toast(errText(e), 'bad'); }
+  };
+  host.scrollIntoView({ block: 'start' });
 }
