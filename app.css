@@ -356,3 +356,37 @@ dialog.podlg { width: min(760px, 100vw) }
 @media (max-width: 860px) { .omain .row { flex-wrap: wrap } }
 .esec { margin: 16px 0 4px; padding-top: 10px; border-top: 1px solid var(--line); font-size: .95rem; color: var(--ink) }
 .erlist { max-height: 300px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; padding: 4px 8px; margin-top: 6px } .erow { display: flex; gap: 8px; padding: 5px 0; border-bottom: 1px solid var(--line) } .erow:last-child { border: 0 }
+/* Timesheets list */
+.tsbar { position: sticky; top: 56px; z-index: 5; display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; justify-content: space-between; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin-bottom: 10px; box-shadow: 0 2px 8px rgba(0,0,0,.05) }
+.tsprog { flex: 1; min-width: 160px; max-width: 320px } .pbar { height: 8px; background: color-mix(in srgb, var(--line) 70%, transparent); border-radius: 6px; overflow: hidden; margin-top: 4px } .pbar i { display: block; height: 100%; background: #2f9e57; border-radius: 6px }
+.xmenu { position: relative } .xmenu summary { list-style: none; cursor: pointer } .xmenu summary::-webkit-details-marker { display: none }
+.xmenu > div { position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 24px rgba(0,0,0,.15); padding: 6px; min-width: 240px; display: flex; flex-direction: column }
+.xmenu > div button { text-align: left; border: 0; background: none; padding: 9px 10px; border-radius: 6px; cursor: pointer; font: inherit; color: var(--fg) } .xmenu > div button:hover { background: color-mix(in srgb, var(--ink) 8%, transparent) }
+.tsfilt { margin: 4px 0 8px; flex-wrap: wrap }
+.seg2 { display: inline-flex; flex-wrap: wrap; gap: 4px } .seg2 button { border: 1.5px solid var(--line); background: var(--panel); color: var(--fg); border-radius: 20px; padding: 6px 12px; font-weight: 700; cursor: pointer; font-size: .88rem }
+.seg2 button span { opacity: .6; margin-left: 2px } .seg2 button[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: #fff }
+.tslist { display: flex; flex-direction: column; gap: 6px }
+.tsrow { display: grid; grid-template-columns: minmax(150px, 210px) 1fr auto auto; gap: 12px; align-items: center; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px }
+.tsrow:hover { border-color: color-mix(in srgb, var(--ink) 35%, var(--line)) }
+.tsname { display: flex; flex-direction: column; align-items: flex-start; text-align: left; border: 0; background: none; padding: 0; cursor: pointer; color: var(--fg); font: inherit } .tsname b { font-size: 1rem }
+.tschips { display: flex; flex-wrap: wrap; gap: 4px } .hchip { font-size: .8rem; padding: 3px 8px; border-radius: 12px; background: color-mix(in srgb, #3f7fbf 12%, transparent); color: var(--fg); white-space: nowrap }
+.hchip.ot { background: color-mix(in srgb, #d48a1e 18%, transparent) } .hchip.bk { background: color-mix(in srgb, #6c5ce7 15%, transparent) } .hchip.lv { background: color-mix(in srgb, #2f9e57 15%, transparent) }
+.tstot { text-align: right; line-height: 1.1 } .tstot b { display: block; font-size: 1.35rem; font-variant-numeric: tabular-nums }
+.tsact { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: flex-end }
+@media (max-width: 860px) { .tsrow { grid-template-columns: 1fr auto; } .tschips { grid-column: 1 / -1; order: 3 } .tsact { grid-column: 1 / -1; order: 4; justify-content: flex-start } .tsbar { position: static } }
+/* Timesheet side panel */
+dialog.drawer { margin: 0 0 0 auto; height: 100vh; max-height: 100vh; width: min(760px, 100vw); max-width: 100vw; border-radius: 0; border-left: 1px solid var(--line) }
+dialog.drawer[open] { animation: drawin .18s ease-out } @keyframes drawin { from { transform: translateX(40px); opacity: .6 } to { transform: none; opacity: 1 } }
+.tsnav { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px }
+.tscal { display: flex; flex-direction: column; gap: 6px; margin: 10px 0 } .tscd { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; margin-top: 2px }
+.tsday { display: flex; flex-direction: column; align-items: center; gap: 2px; border: 1px solid var(--line); background: var(--panel); border-radius: 8px; padding: 4px 2px; cursor: pointer; color: var(--fg); font: inherit }
+.tsday .dn { font-size: .7rem; color: var(--muted) } .tsday .dh { font-size: .78rem; font-weight: 700; font-variant-numeric: tabular-nums }
+.tsday .bars { display: flex; flex-direction: column-reverse; width: 60%; height: 34px; background: color-mix(in srgb, var(--line) 40%, transparent); border-radius: 3px; overflow: hidden }
+.tsday .bars i { display: block; width: 100% } .tsday .bars .r, .tskey .r { background: #3f7fbf } .tsday .bars .o, .tskey .o { background: #d48a1e } .tsday .bars .l, .tskey .l { background: #2f9e57 }
+.tsday.flag { border: 2px solid #c0392b } .tsday.hol { background: color-mix(in srgb, #d48a1e 10%, var(--panel)) } .tsday:hover { border-color: var(--ink) }
+.tskey i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; vertical-align: middle; margin-left: 6px }
+.tscards { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 6px 0 4px } .tscards > div { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; display: flex; flex-direction: column }
+.tscards b { font-size: 1.35rem; font-variant-numeric: tabular-nums } .tscards small { color: var(--muted) } .tscards .ot { border-top: 3px solid #d48a1e } .tscards .lv { border-top: 3px solid #2f9e57 } .tscards .tot { border-top: 3px solid var(--ink) } .tscards > div:first-child { border-top: 3px solid #3f7fbf }
+@media (max-width: 600px) { .tscards { grid-template-columns: repeat(2, 1fr) } }
+tr.pulse td { animation: pulse 1.4s ease-out } @keyframes pulse { 0% { background: color-mix(in srgb, #d48a1e 35%, transparent) } 100% { background: transparent } }
+@media (max-width: 860px) { .xmenu > div { right: auto; left: 0 } }
