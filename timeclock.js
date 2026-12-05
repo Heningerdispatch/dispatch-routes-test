@@ -897,6 +897,7 @@ export function empTimeHTML(x) {
     ${(dv => `<p class="small" style="margin:4px 0">📱 <b>Phone:</b> ${dv ? `${esc(dv.label || 'registered')} since ${esc(day(dv.at))}${dv.ask ? ' <span class="tag amber">asked for a new phone</span>' : ''} <button class="link small" type="button" id="ptDev">Reset</button>` : 'none yet: the first phone they sign in on becomes theirs.'}</p>`)(T.devs.find(y => y.id === x.id))}
     ${OX.owner && OX.owner() ? `<p class="small" style="margin:4px 0">🧹 <button class="link small" type="button" id="ptErase">Erase test time records…</button> <span class="muted">Jody only.</span></p>` : ''}` : ''}`;
 }
+export const timeUsersList = () => (T.cfg && T.cfg.users) || [];
 export function empTimeWire(x) {
   timeHelp($('#ptSt'), { picks: ['05:00', '06:00', '06:30', '07:00', '07:30', '08:00'] });
   const setDays = ds => $$('[data-wd]').forEach(c => { c.checked = ds.includes(+c.dataset.wd); });
