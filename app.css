@@ -355,3 +355,4 @@ dialog.podlg { width: min(760px, 100vw) }
 .oshell > * { min-width: 0 }
 @media (max-width: 860px) { .omain .row { flex-wrap: wrap } }
 .esec { margin: 16px 0 4px; padding-top: 10px; border-top: 1px solid var(--line); font-size: .95rem; color: var(--ink) }
+.erlist { max-height: 300px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; padding: 4px 8px; margin-top: 6px } .erow { display: flex; gap: 8px; padding: 5px 0; border-bottom: 1px solid var(--line) } .erow:last-child { border: 0 }

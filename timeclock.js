@@ -854,34 +854,43 @@ async function decide(kind, id) {
    For trying the time clock on yourself: removes the person's clock-ins (and their photos), leave, time-off requests and
    approved timesheets in a date range, for good. Normal mistakes should use Change times or Delete on a punch instead, which keep a record. */
 async function eraseTime(x) {
-  const today = ymd(new Date());
-  OX.dialog(`Erase time records: ${x.name}`, `<p>This permanently removes <b>${esc(x.name)}</b>’s clock-ins, timesheets, sick / vacation / holiday entries and time-off requests between these dates. It can’t be undone.</p>
-    <div class="two"><div><label class="f" for="erA">From</label><input id="erA" type="date" value="${esc(ymd(addDays(new Date(), -30)))}"></div><div><label class="f" for="erB">To</label><input id="erB" type="date" value="${today}"></div></div>
+  const today = ymd(new Date()); let F = null;
+  OX.dialog(`Erase time records: ${x.name}`, `<p>Pick the entries to remove from <b>${esc(x.name)}</b>’s records for good. It can’t be undone.</p>
+    <div class="two"><div><label class="f" for="erA">Look from</label><input id="erA" type="date" value="${esc(ymd(addDays(new Date(), -30)))}"></div><div><label class="f" for="erB">To</label><input id="erB" type="date" value="${today}"></div></div>
+    <div class="thelp" style="margin-top:8px"><button class="btn sm" type="button" id="erAll">Tick all</button><button class="btn sm" type="button" id="erNone">Untick all</button></div>
+    <div id="erL" class="erlist"><p class="muted small">Looking…</p></div>
     <label class="chk" style="margin-top:8px"><input type="checkbox" id="erD"> Also reset their phone and Face ID / face check set-up</label>
-    <div id="erN" class="small" style="margin-top:8px"></div>
     <label class="f" for="erT">Type ERASE to confirm</label><input id="erT" autocomplete="off">`,
-    [{ label: 'Cancel' }, { label: 'Erase', cls: 'danger', run: async d => {
+    [{ label: 'Cancel' }, { label: 'Erase ticked entries', cls: 'danger', run: async d => {
       if ($('#erT').value.trim().toUpperCase() !== 'ERASE') return toast('Type ERASE to confirm', 'bad');
-      const a = $('#erA').value, b = $('#erB').value; if (!a || !b || b < a) return toast('Check the dates', 'bad');
-      try {
-        const f = await found(x.id, a, b), ops = [];
-        f.punches.forEach(p => { ops.push({ op: 'delete', path: 'punches/' + p.id }); if (p.selfie) ops.push({ op: 'delete', path: 'selfies/' + p.id }); });
-        f.leave.forEach(l => ops.push({ op: 'delete', path: 'leave/' + l.id }));
-        f.lreq.forEach(r => ops.push({ op: 'delete', path: 'leavereq/' + r.id }));
-        f.ts.forEach(t => ops.push({ op: 'delete', path: 'tsheets/' + t.id }));
-        if ($('#erD').checked) ops.push({ op: 'delete', path: 'devices/' + x.id }, { op: 'delete', path: 'faces/' + x.id });
-        for (let i = 0; i < ops.length; i += 400) await OX.backend.batch(ops.slice(i, i + 400));
-        d.close(); toast(`Erased ${f.punches.length} clock-in${f.punches.length === 1 ? '' : 's'}, ${f.ts.length} timesheet${f.ts.length === 1 ? '' : 's'}, ${f.leave.length + f.lreq.length} time-off entr${f.leave.length + f.lreq.length === 1 ? 'y' : 'ies'}`);
-      } catch (e) { toast(errText(e), 'bad'); }
+      const picked = $$('[data-er]').filter(c => c.checked).map(c => c.dataset.er), ops = [];
+      picked.forEach(path => { ops.push({ op: 'delete', path }); const pu = path.startsWith('punches/') && F && F.punches.find(p => 'punches/' + p.id === path); if (pu && pu.selfie) ops.push({ op: 'delete', path: 'selfies/' + pu.id }); });
+      if ($('#erD').checked) ops.push({ op: 'delete', path: 'devices/' + x.id }, { op: 'delete', path: 'faces/' + x.id });
+      if (!ops.length) return toast('Tick at least one entry', 'bad');
+      try { for (let i = 0; i < ops.length; i += 400) await OX.backend.batch(ops.slice(i, i + 400)); d.close(); toast(`Erased ${picked.length} entr${picked.length === 1 ? 'y' : 'ies'}`); } catch (e) { toast(errText(e), 'bad'); }
     } }]);
   const found = async (pid, a, b) => {
     const A = atMid(a).getTime(), B = atMid(b).getTime() + DAY;
     const [punches, leave, lreq, ts] = await Promise.all([OX.backend.list('punches', [['personId', '==', pid]]), OX.backend.list('leave', [['personId', '==', pid]]), OX.backend.list('leavereq', [['personId', '==', pid]]), OX.backend.list('tsheets', [['personId', '==', pid]])]);
-    return { punches: punches.filter(p => p.inMs >= A && p.inMs < B), leave: leave.filter(l => l.day >= a && l.day <= b), lreq: lreq.filter(r => (r.from || '') <= b && (r.to || r.from || '') >= a),
-      ts: ts.filter(t => { const P = periodOf(atMid(String(t.period || '').slice(0, 10) || a).getTime() + 12 * HR, T.cfg.anchor); return P.days[13] >= a && P.days[0] <= b; }) };
+    return { punches: punches.filter(p => p.inMs >= A && p.inMs < B).sort((p, q) => p.inMs - q.inMs), leave: leave.filter(l => l.day >= a && l.day <= b).sort((p, q) => p.day.localeCompare(q.day)),
+      lreq: lreq.filter(r => (r.from || '') <= b && (r.to || r.from || '') >= a), ts: ts.filter(t => { const P = periodOf(atMid(String(t.period || '').slice(0, 10) || a).getTime() + 12 * HR, T.cfg.anchor); return P.days[13] >= a && P.days[0] <= b; }) };
   };
-  const count = async () => { const a = $('#erA').value, b = $('#erB').value; if (!a || !b || b < a) return; try { const f = await found(x.id, a, b); const n = $('#erN'); if (n) n.innerHTML = `Found: <b>${f.punches.length}</b> clock-ins, <b>${f.ts.length}</b> timesheets, <b>${f.leave.length}</b> sick / vacation / holiday entries, <b>${f.lreq.length}</b> time-off requests.`; } catch (e) {} };
-  $('#erA').onchange = $('#erB').onchange = count; count();
+  const row = (path, label, sub) => `<label class="chk erow"><input type="checkbox" data-er="${esc(path)}"> <span><b>${label}</b>${sub ? ` <span class="small muted">${sub}</span>` : ''}</span></label>`;
+  const draw = async () => {
+    const a = $('#erA').value, b = $('#erB').value; if (!a || !b || b < a) return;
+    try {
+      F = await found(x.id, a, b);
+      const items = [
+        ...F.punches.map(p => row('punches/' + p.id, `Clock-in ${esc(dLabel(dayKey(p.inMs)))} ${esc(t12(payIn(p)))} – ${p.outMs ? esc(t12(p.outMs)) : 'on the clock'}`, `${p.outMs ? h2(hoursOf(p)) + ' h' : ''}${p.status === 'deleted' ? ' · already deleted (hidden)' : ''}`)),
+        ...F.leave.map(l => row('leave/' + l.id, `${esc(LEAVE[l.kind] || l.kind)} ${esc(dLabel(l.day))}`, `${h2(l.hrs)} h${l.note ? ' · ' + esc(l.note) : ''}`)),
+        ...F.lreq.map(r => row('leavereq/' + r.id, `Time-off request ${esc(rangeTxt(r))}`, `${esc(ASK[r.kind] || r.kind)} · ${esc(r.status)}`)),
+        ...F.ts.map(t => row('tsheets/' + t.id, `Timesheet approval, pay period starting ${esc(dLabel(t.period))}`, t.fin ? 'approved' : 'not approved')),
+      ];
+      $('#erL').innerHTML = items.join('') || '<p class="muted small">Nothing in those dates.</p>';
+    } catch (e) { $('#erL').innerHTML = `<p class="small">${esc(errText(e))}</p>`; }
+  };
+  $('#erA').onchange = $('#erB').onchange = draw; draw();
+  $('#erAll').onclick = () => $$('[data-er]').forEach(c => { c.checked = true; }); $('#erNone').onclick = () => $$('[data-er]').forEach(c => { c.checked = false; });
 }
 /* ---------- Employee setup: the pay & time part (the office app puts it in the one Employee setup form) ----------
    No SIN and no rate of pay are kept. */
@@ -981,7 +990,10 @@ function punchForm(r, dayK) {
     ${r && (r.inAt || r.outAt || r.outReq) ? `<p class="small muted">Phone: in at ${esc(r.inAt || 'unknown place')}${r.outMs ? `, out ${r.outAt ? 'at ' + esc(r.outAt) : r.outM != null ? far(r.outM) + ' from the nearest shop or job site' : 'with no GPS'}` : ''}.${r.outReq ? ` Their note: “${esc(r.outReq.note)}”` : ''}</p>` : ''}
     <label class="f" for="pfN">Reason (kept with the record)</label><input id="pfN" placeholder="e.g. forgot to clock out, confirmed with Art">
     ${(r && r.edits || []).length ? `<p class="small muted">Changes: ${r.edits.map(e => esc(`${pn(e.by).split(' ')[0]} ${day(e.at)}: ${e.note}`)).join(' · ')}</p>` : ''}`,
-    [...(r ? [{ label: 'Delete', cls: 'danger', two: 'Tap again to delete', run: async d => {
+    [...(r && OX.owner && OX.owner() ? [{ label: 'Erase for good', cls: 'danger', two: 'Tap again to erase for good', run: async d => {
+      try { await OX.backend.batch([{ op: 'delete', path: 'punches/' + r.id }, ...(r.selfie ? [{ op: 'delete', path: 'selfies/' + r.id }] : [])]); back(d); toast('Erased for good'); } catch (e) { toast(errText(e), 'bad'); }
+    } }] : []),
+    ...(r ? [{ label: 'Delete', cls: 'danger', two: 'Tap again to delete', run: async d => {
       const note = $('#pfN').value.trim(); if (!note) return toast('Add a reason', 'bad');
       try { await OX.backend.update('punches/' + r.id, { status: 'deleted', edits: [...(r.edits || []), { by: OX.me(), at: Date.now(), note: 'Deleted: ' + note }] }); back(d); toast('Deleted'); } catch (e) { toast(errText(e), 'bad'); }
     } }] : []), { label: 'Cancel', run: back }, { label: 'Save', cls: 'primary', run: async d => {
