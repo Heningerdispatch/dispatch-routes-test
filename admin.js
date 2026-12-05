@@ -5,6 +5,7 @@ import {
   crewEmail, pinPassword, randPin, visitIndex, geoLink, metres, PLANS, lsGet, lsSet, drawRouteMap, PHOTO_SLOTS, FLHA_DEFAULT, flhaCfg, flhaOk, flhaRowOk, flhaRating, FLHA_MIN, YARD, SAND_YARD, baseOf, perLoadOf, siteQ, wxText, evStops, machineOf, mapViewer, legendHTML, loadSiteMaps, mapDocIds, siteInEffect, contractTag
 } from './common.js';
 import { initDocs, docsTab } from './safetydocs.js';
+import { inspectHTML, wireInspect } from './safetyforms.js';
 import { initSafety, safetyTab, safetyOpenCount, safetyDash, corTab, profilesTab, safetyAlerts } from './safetyforms.js';
 import { initTime, timeTab, TIME_VIEWS, empTimeHTML, empTimeWire, empTimeRead, empTimeSave, timeUsersList } from './timeclock.js';
 import { startPO, poTab, poBadge, allPOs, PO_ST } from './purchasing.js';
@@ -101,7 +102,7 @@ function start() {
   S.timeUsers = () => timeUsersList();
   initTime({ backend, unsubs: S.unsubs, editPerson: x => personForm(x), owner: () => /^jody\b/i.test(((meP() || {}).name || '').trim()),   // erase tool: Jody only
     sites: () => S.sites || {}, me: () => S.me, people: () => S.people, pname, dialog, draw, tab: () => S.tab, company: () => S.company || {} });
-  const sctx = { backend, unsubs: S.unsubs, people: () => S.people, me: () => S.me, sites: () => S.sites || {}, units: () => assetList().map(a => ({ unit: a.unit, label: assetLabel(a) })),
+  const sctx = { backend, unsubs: S.unsubs, people: () => S.people, me: () => S.me, sites: () => S.sites || {}, routes: () => (S.routes || []).filter(r => !r.archived), units: () => assetList().map(a => ({ unit: a.unit, label: assetLabel(a) })),
     dialog, draw, tab: () => S.tab, company: () => S.company || {}, owner: () => /^jody\b/i.test(((meP() || {}).name || '').trim()),
     flhaEditor: el => flhaTab(el),   // FLHA lists, shown inside Safety forms
     go: t => { S.tab = t; lsSet('dr-admin-tab', t); drawNowForce(); },
@@ -2664,13 +2665,13 @@ async function deleteSite(id) {
 function editSite(id) {
   const s = S.sites[id]; if (!s) return;
   const on = routesOfSite(id).map(x => PLANS[x.plan].short + ' ' + x.label);
-  const d = dialog('Edit site', `${on.length ? `<p class="small muted">Changes show on: ${esc(on.join(', '))}. Planned hours are set on each route.</p>` : ''}${siteFields(s, null, true)}
+  const d = dialog('Edit site', `${on.length ? `<p class="small muted">Changes show on: ${esc(on.join(', '))}. Planned hours are set on each route.</p>` : ''}${modOk('sforms') ? inspectHTML(id) : ''}${siteFields(s, null, true)}
     ${canDeleteEvents() ? '<p class="small muted">“Delete site” removes it from every route and deletes its visit history. For a duplicate, check the copy you’re keeping first.</p>' : ''}`,
     [{ label: 'Cancel' }, ...(canDeleteEvents() ? [{ label: 'Delete site', cls: 'danger', two: 'Tap again to delete it for good', run: async d => { d.close(); await deleteSite(id); } }] : []), { label: 'Save', cls: 'primary', run: async d => {
       const v = readSite(s); if (!v) return;
       try { await backend.set('sites/' + id, v.site, { merge: true }); d.close(); toast('Site saved'); } catch (e) { toast(errText(e), 'bad'); }
     } }]);
-  wirePinTools(d);
+  wirePinTools(d); if (modOk('sforms')) wireInspect(d, () => d.close());
 }
 /* Add an address that isn't on a route yet (or copy one, e.g. the same mall billed to someone else), optionally putting it on a route. */
 function newSite(copyOf) {

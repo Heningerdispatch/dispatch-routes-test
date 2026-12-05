@@ -66,7 +66,7 @@ export const SFORMS = [
 
   { id: 'site', name: 'Work site inspection', icon: '🔍', desc: 'Job site inspection: general safety, equipment, PPE, chemicals, follow-up.', title: d => d.site || d.loc || '',
     flag: d => { const n = Object.values(d.yn || {}).filter(v => v && v.v === 'No').length; return n ? `${n} item${n === 1 ? '' : 's'} marked No` : ''; }, fields: [
-    { k: 'site', t: 'site', l: 'Job site' }, { k: 'crew', t: 'text', l: 'Crew' }, { k: 'loc', t: 'text', l: 'Location' }, { k: 'date', t: 'date', l: 'Date', def: 'today' }, { k: 'time', t: 'time', l: 'Time', def: 'now' }, { k: 'insp', t: 'person', l: 'Inspector', def: 'me' },
+    { k: 'site', t: 'sitepick', l: 'Job site (from Addresses)' }, { k: 'loc', t: 'text', l: 'Location / address' }, { k: 'crewIds', t: 'people', l: 'Crew on site' }, { k: 'date', t: 'date', l: 'Date', def: 'today' }, { k: 'time', t: 'time', l: 'Time', def: 'now' }, { k: 'insp', t: 'person', l: 'Inspector', def: 'me' },
     { k: 'yn', t: 'ynna', sections: SITEINSP },
     { k: 'other', t: 'table', l: 'Other hazards', cols: [['item', 'Item', 'text'], ['v', 'Yes / No / N/A', 'yna'], ['c', 'Comments / corrective actions', 'text']], min: 1, add: '+ Add a hazard' },
     { k: 'quality', t: 'area', l: 'Quality monitoring' },
@@ -278,6 +278,13 @@ function fieldHTML(f, d) {
     case 'crewnote': return d.fromCrew ? `<div class="sff wide"><p class="banner info small" style="margin:4px 0">📱 <b>Reported from the crew app</b> by ${esc(d.rep || '')}: ${esc((d.crewTypes || []).join(', '))}${d.treat ? ' · ' + esc(d.treat) : ''}. Their part is filled in below (with their photos and marked drawings). Finish the office sections: WCB, investigation, corrective actions, then set “Office section complete” to Yes at the bottom.</p></div>` : '';
     case 'img': return v ? `<div class="sff wide"><span class="f">${esc(f.l)}</span><img src="${v}" alt="${esc(f.l)}" style="max-width:100%;max-height:330px;border:1px solid var(--line);border-radius:8px;background:#fff"></div>` : '';
     case 'incdl': { const at = incAt(d); return `<div class="sff wide"><p class="banner ${at && Date.now() > at + 72 * 36e5 && d.wcb === 'Yes' && !(d.wcbW && d.wcbE) ? 'bad' : 'info'} small" style="margin:4px 0">⏱ ${at ? `<b>Incident report due by ${esc(fmtAt(at + 24 * 36e5))}</b> (24 h). If WCB applies: worker and employer reports due by <b>${esc(fmtAt(at + 72 * 36e5))}</b> (72 h). The doctor files their own report within 48 h.` : 'Enter the incident date and time to see the 24 h and 72 h (WCB) deadlines.'}</p></div>`; }
+    case 'sitepick': { const sites = Object.entries(X.sites() || {}).map(([id, s]) => ({ id, ...s })).filter(s => s.name && !s.archived).sort((a, b) => a.name.localeCompare(b.name));
+      return `<div class="sff"><label class="f" for="${id}">${esc(f.l)}</label><select id="${id}" data-sitepick="${f.k}"><option value="">Pick an address…</option>${sites.map(s => `<option value="${esc(s.id)}" ${d[f.k + 'Id'] === s.id ? 'selected' : ''}>${esc(s.name)}${s.owner ? ' · ' + esc(s.owner) : ''}</option>`).join('')}<option value="__shop" ${d[f.k] === 'Shop / yard' ? 'selected' : ''}>Shop / yard</option></select>
+        ${d[f.k] && !d[f.k + 'Id'] && d[f.k] !== 'Shop / yard' ? `<div class="small muted">Typed: ${esc(d[f.k])}</div>` : ''}</div>`; }
+    case 'people': { const ids = v || [], ppl = X.people().filter(x => x.active !== false).sort((a, b) => a.name.localeCompare(b.name)), routes = (X.routes ? X.routes() : []).filter(r => (r.members || []).length);
+      return `<div class="sff wide"><span class="f">${esc(f.l)}</span><div class="chips">${ids.map(pid => `<button type="button" class="chip" aria-pressed="true" data-pplx="${f.k}|${pid}" title="Remove">${esc(pnm(pid) || pid)} ✕</button>`).join('') || '<span class="small muted">Nobody added yet.</span>'}</div>
+        <div class="row" style="gap:6px;flex-wrap:wrap;margin-top:6px"><select data-ppladd="${f.k}" style="width:auto"><option value="">+ Add an employee…</option>${ppl.filter(x => !ids.includes(x.id)).map(x => `<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select>
+          ${routes.length ? `<select data-pplroute="${f.k}" style="width:auto"><option value="">+ Add a route’s crew…</option>${routes.map(r => `<option value="${esc(r.id)}">${esc(r.label)}${r.crewLabel ? ' (' + esc(r.crewLabel) + ')' : ''}</option>`).join('')}</select>` : ''}</div></div>`; }
     case 'text': case 'person': case 'site': case 'unit': case 'date': case 'time':
       return `<div class="sff"><label class="f" for="${id}">${esc(f.l)}</label><input id="${id}" data-p="${f.k}" ${f.t === 'date' ? 'type="date"' : f.t === 'time' ? 'type="time"' : ''} ${LIST[f.t] ? `list="${LIST[f.t]}"` : ''} value="${esc(v || '')}"></div>`;
     case 'area': return `<div class="sff wide"><label class="f" for="${id}">${esc(f.l)}</label><textarea id="${id}" data-p="${f.k}" rows="${f.rows || 3}">${esc(v || '')}</textarea></div>`;
@@ -337,6 +344,14 @@ function wireEditor(p) {
     else if (el.dataset.pc) { const arr = getP(d, el.dataset.pc) || []; const nx = el.checked ? [...new Set([...arr, el.value])] : arr.filter(x => x !== el.value); setP(d, el.dataset.pc, nx); D.dirty = true; if (el.dataset.rd) repaint(); }
     else if (el.dataset.pb) { setP(d, el.dataset.pb, el.checked); D.dirty = true; }
     else if (el.dataset.done) { const [k, i] = el.dataset.done.split('.'); d[k][+i] = { ...d[k][+i], done: el.checked ? today() : null, doneBy: el.checked ? meName() : null }; D.dirty = true; repaint(); }
+    else if (el.dataset.sitepick) { const k = el.dataset.sitepick, st = (X.sites() || {})[el.value];
+      if (el.value === '__shop') { d[k] = 'Shop / yard'; d[k + 'Id'] = ''; d.loc = d.loc || '4605 1 Street SE, Calgary'; }
+      else if (st) { d[k] = st.name; d[k + 'Id'] = el.value; d.loc = (st.addresses || [])[0] || st.addr || d.loc || '';
+        const rs = (X.routes ? X.routes() : []).filter(r => (r.stops || []).some(x => x.siteId === el.value)), crew = [...new Set(rs.flatMap(r => r.members || []))];
+        if (crew.length && !(d.crewIds || []).length) d.crewIds = crew;   // the crews whose routes include this site }
+      else { d[k] = ''; d[k + 'Id'] = ''; } D.dirty = true; repaint(); }
+    else if (el.dataset.ppladd && el.value) { const k = el.dataset.ppladd; d[k] = [...new Set([...(d[k] || []), el.value])]; D.dirty = true; repaint(); }
+    else if (el.dataset.pplroute && el.value) { const k = el.dataset.pplroute, r = (X.routes ? X.routes() : []).find(x => x.id === el.value); d[k] = [...new Set([...(d[k] || []), ...((r && r.members) || [])])]; D.dirty = true; repaint(); }
     else if ('attadd' in el.dataset && el.value) { const x = X.people().find(y => y.id === el.value); d.att = [...(d.att || []), { pid: x.id, name: x.name, sig: '' }]; D.dirty = true; repaint(); }
     else if (el.dataset.ph) addPhotos(el);
     else if (D.type === 'incident' && ['date', 'itime'].includes(el.dataset.p)) repaint();   // refresh the 24 h / 72 h deadlines
@@ -347,6 +362,7 @@ function wireEditor(p) {
     else if (b.dataset.allok) { const [k, kd] = b.dataset.allok.split('|'), f = def.fields.find(x => x.k === k); (f.groups[kd] || []).forEach(it => { const key = `${k}.${(kd + ': ' + it).replace(/\./g, '')}`; if (!getP(d, key)) setP(d, key, 'OK'); }); D.dirty = true; repaint(); }
     else if (b.dataset.rowadd) { const f = def.fields.find(x => x.k === b.dataset.rowadd); d[f.k] = [...(d[f.k] || []), blankRow(f)]; D.dirty = true; repaint(); }
     else if (b.dataset.rowx) { const [k, i] = b.dataset.rowx.split('.'); d[k].splice(+i, 1); D.dirty = true; repaint(); }
+    else if (b.dataset.pplx) { const [k, pid] = b.dataset.pplx.split('|'); d[k] = (d[k] || []).filter(x => x !== pid); D.dirty = true; repaint(); }
     else if ('attall' in b.dataset) { const have = (d.att || []).map(a => a.pid); const crew = X.people().filter(x => x.active !== false && !have.includes(x.id) && (['crew', 'shop'].includes(x.group) || (!x.group && x.role !== 'admin')));
       d.att = [...(d.att || []), ...crew.map(x => ({ pid: x.id, name: x.name, sig: '' }))]; D.dirty = true; repaint(); toast(crew.length ? `Added ${crew.length}` : 'Everyone on the crew is already on the list'); }
     else if ('attname' in b.dataset) { const n = ($('#sfAttName').value || '').trim(); if (!n) return toast('Type a name', 'bad'); d.att = [...(d.att || []), { pid: '', name: n, sig: '' }]; D.dirty = true; repaint(); }
@@ -413,6 +429,8 @@ function printRec(r, blank = false) {
     if (!shown(f, d)) continue;
     const v = f.k ? d[f.k] : null;
     if (['text', 'person', 'site', 'unit', 'date', 'time'].includes(f.t)) { kv.push(`<div><span>${esc(f.l)}:</span>${fmt(f, v)}</div>`); continue; }
+    if (f.t === 'sitepick') { kv.push(`<div><span>${esc(f.l.replace(/ \(from Addresses\)/, ''))}:</span>${val(v)}</div>`); continue; }
+    if (f.t === 'people') { kv.push(`<div class="w"><span>${esc(f.l)}:</span>${val((v || []).map(pnm).filter(Boolean).join(', '))}</div>`); continue; }
     if (f.t === 'sig') { kv.push(`<div class="sig"><span>${esc(f.l)}:</span>${img(v, '')}</div>`); continue; }
     if (f.t === 'radio') { kv.push(`<div><span>${esc(f.l)}:</span>${val(v)}</div>`); continue; }
     if (f.t === 'area') { kv.push(`<div class="w"><span>${esc(f.l)}:</span>${blank && !v ? '<div class="box"></div>' : `<div class="pre">${val(v)}</div>`}</div>`); continue; }
@@ -677,6 +695,7 @@ const mine = (pid, name) => {
   const recs = SF.list.filter(r => FORM(r.type));
   return {
     orient: recs.filter(r => r.type === 'orient' && is(r.data.worker)),
+    insp: recs.filter(r => r.type === 'site' && ((r.data.crewIds || []).includes(pid) || is(r.data.insp))),
     meets: recs.filter(r => r.type === 'meeting' && (r.data.att || []).some(a => a.pid === pid || is(a.name))),
     inc: recs.filter(r => r.type === 'incident' && [...(r.data.invl || []), ...(r.data.invSig || [])].some(a => is(a.name))),
     acts: recs.flatMap(r => actionsOf(r).filter(a => is(a.row.who)).map(a => ({ r, ...a }))),
@@ -707,6 +726,7 @@ function profile(p, x) {
       <div class="sff"><h3 class="sfh">🎓 Orientation & training</h3>${m.orient.length ? `<ul class="tclist">${m.orient.map(r => li(r, ` <span class="small muted">${esc(r.data.ttype || '')}${(r.data.season || []).length ? ' · ' + esc(r.data.season.join(', ')) : ''}${r.data.wSig ? ' · signed' : ' · <b style="color:#c96a12">not signed</b>'}</span>`)).join('')}</ul>` : '<p class="small"><span class="tag amber">No orientation on file</span></p>'}</div>
       <div class="sff"><h3 class="sfh">🪪 Training, tickets & certificates</h3>${m.certs.length ? `<ul class="tclist">${m.certs.map(c => `<li><b>${esc(c.kind)}</b>${c.no ? ` <span class="small muted">#${esc(c.no)}</span>` : ''} ${c.expires ? `<span class="tag ${c.expires < today() ? 'red' : c.expires <= addDaysK(today(), 30) ? 'amber' : 'green'}">${c.expires < today() ? 'expired' : 'expires'} ${esc(dLong(c.expires))}</span>` : '<span class="small muted">no expiry</span>'} <button class="link small" type="button" data-cert="${c.id}">Edit</button>${c.photo ? ` <button class="link small" type="button" data-certimg="${c.id}">Photo</button>` : ''}</li>`).join('')}</ul>` : '<p class="small muted">None added yet.</p>'}<button class="btn sm" type="button" data-cert="">+ Add training, a ticket or certificate</button></div>
       <div class="sff"><h3 class="sfh">🗣️ Safety meetings (${m.meets.length})</h3>${m.meets.length ? `<ul class="tclist">${m.meets.sort((a, b) => recDate(b).localeCompare(recDate(a))).slice(0, 12).map(r => { const a = (r.data.att || []).find(a => a.pid === x.id || a.name === x.name); return li(r, a && attSigned(r.id, a) ? ' <span class="tag green">signed</span>' : ' <span class="tag amber">not signed</span>'); }).join('')}</ul>` : '<p class="small muted">None yet.</p>'}</div>
+      <div class="sff"><h3 class="sfh">🔍 Work site inspections (${m.insp.length})</h3>${m.insp.length ? `<ul class="tclist">${m.insp.sort((a, b) => recDate(b).localeCompare(recDate(a))).slice(0, 10).map(r => li(r, (r.data.crewIds || []).includes(x.id) ? ' <span class="small muted">on the crew</span>' : ' <span class="small muted">inspector</span>')).join('')}</ul>` : '<p class="small muted">None.</p>'}</div>
       <div class="sff"><h3 class="sfh">⚠️ Incidents (${m.inc.length})</h3>${m.inc.length ? `<ul class="tclist">${m.inc.map(r => li(r)).join('')}</ul>` : '<p class="small muted">None.</p>'}</div>
       <div class="sff"><h3 class="sfh">📌 Open action items (${m.acts.length})</h3>${m.acts.length ? `<ul class="tclist">${m.acts.map(({ r, f, row }) => `<li>${esc(f.cols.filter(([, , t]) => t === 'text' || t === 'area').map(([k]) => row[k]).filter(Boolean).join(': '))} ${row.due ? `<span class="tag ${row.due < today() ? 'red' : 'grey'}">${esc(dLong(row.due))}</span>` : ''} <button class="link small" type="button" data-sfopen="${r.id}">${esc(FORM(r.type).name)}</button></li>`).join('')}</ul>` : '<p class="small muted">None.</p>'}</div>
       <div class="sff"><h3 class="sfh">📝 Safety training quiz</h3>${(q => q ? `<p class="small"><span class="tag green">Passed</span> ${esc(dLong(new Date(q.at).toISOString().slice(0, 10)))} · ${q.first} of ${q.total} on the first try${q.tries > 1 ? `, ${q.tries} tries` : ''}</p>` : '<p class="small muted">Not taken yet.</p>')(lastPass(x.id))}
@@ -755,3 +775,16 @@ function printProfile(x, m) {
 }
 // Red badge on the Safety dashboard tab: follow-ups past due + signatures over 24 h + pre-use defects not fixed.
 export const safetyAlerts = () => SF.list.reduce((a, r) => a + actionsOf(r).filter(x => x.row.due && x.row.due < today()).length, 0) + lateSigs().length + schedRows().filter(x => x.st === 'over').length + trainingDue().filter(x => x.late).length + SF.list.filter(r => r.type === 'incident' && ['WCB report overdue', 'New from crew: office to finish'].includes(incFlag(r.data || {}))).length;
+// Addresses → edit a site: its work site inspections, and a button to start one with the site and its route crews filled in.
+export const inspectionsFor = siteId => SF.list.filter(r => r.type === 'site' && r.data && r.data.siteId === siteId).sort((a, b) => recDate(b).localeCompare(recDate(a)));
+export function inspectHTML(siteId) {
+  const l = inspectionsFor(siteId);
+  return `<div class="banner info small" style="font-weight:500">🔍 <b>Work site inspections:</b> ${l.length ? l.slice(0, 4).map(r => { const no = Object.values(r.data.yn || {}).filter(v => v && v.v === 'No').length; return `<button class="link small" type="button" data-sfinsp="${r.id}">${esc(dLong(recDate(r)))}${no ? ` (${no} No)` : ' ✓'}</button>`; }).join(' · ') : 'none yet.'} <button class="btn sm" type="button" data-sfinspnew="${esc(siteId)}">+ Inspect this site</button></div>`;
+}
+export function wireInspect(el, close) {
+  $$('[data-sfinsp]', el).forEach(b => b.onclick = () => { const r = SF.list.find(x => x.id === b.dataset.sfinsp); if (!r) return; close(); SF.draft = { id: r.id, type: r.type, data: JSON.parse(JSON.stringify(r.data)), rec: r }; SF.view = 'edit'; X.go('sforms'); });
+  $$('[data-sfinspnew]', el).forEach(b => b.onclick = () => { const id = b.dataset.sfinspnew, st = (X.sites() || {})[id] || {}, d = newData(FORM('site'));
+    d.site = st.name || ''; d.siteId = id; d.loc = (st.addresses || [])[0] || '';
+    d.crewIds = [...new Set((X.routes ? X.routes() : []).filter(r => (r.stops || []).some(x => x.siteId === id)).flatMap(r => r.members || []))];
+    close(); SF.draft = { id: null, type: 'site', data: d }; SF.view = 'edit'; window.scrollTo(0, 0); X.go('sforms'); });
+}
