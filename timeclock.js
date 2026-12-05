@@ -3,12 +3,12 @@
 import { $, $$, esc, t12, day, toast, errText, getGeo, metres, YARD, parseLatLon, twoTap , timeHelp } from './common.js';
 
 /* ---------- Settings and dates ---------- */
-export const TIME_DEFAULT = { radius: 250, early: 15, otRule: 'period88', warnHrs: 78, maxHrs: 88, dayWarn: 7, callNum: '403-453-1466', notice: 14, routeSites: false, qb: { reg: 'Hourly Rate', ot: 'Overtime Rate', stat: 'Stat Holiday Worked', statPay: 'Stat Holiday Pay', sick: 'Sick Hourly', vac: 'Vacation Hourly', bank: 'Banked Time Off', payout: 'Banked Time Paid Out' }, phoneLock: true, unlock: true, selfie: true, face: false, faceMax: 0.55, shareMin: 10, users: [], yards: [], opsBy: [], finBy: [], anchor: '2026-12-02' };
+export const TIME_DEFAULT = { radius: 250, early: 15, otRule: 'period88', warnHrs: 78, maxHrs: 88, dayWarn: 7, callNum: '403-453-1466', notice: 14, routeSites: false, qb: { reg: 'Hourly Rate', ot: 'Overtime Rate', stat: 'Stat Holiday Worked', statPay: 'Stat Holiday Pay', sick: 'Sick Hourly', vac: 'Vacation Hourly', bank: 'Banked Time Off', payout: 'Banked Time Paid Out' }, phoneLock: true, unlock: true, selfie: true, face: false, faceMax: 0.55, shareMin: 10, round: 15, users: [], yards: [], opsBy: [], finBy: [], anchor: '2026-12-02' };
 // Settings saved before the 8 a day / 88 a pay period rule kept the old 70 / 80 warnings: move those to 78 / 88.
-export const timeCfg = m => { const c = { ...TIME_DEFAULT, ...(m || {}) }; if (m && !m.otRule && +m.warnHrs === 70 && +m.maxHrs === 80) { c.warnHrs = 78; c.maxHrs = 88; } OTR.rule = c.otRule; return c; };
+export const timeCfg = m => { const c = { ...TIME_DEFAULT, ...(m || {}) }; if (m && !m.otRule && +m.warnHrs === 70 && +m.maxHrs === 80) { c.warnHrs = 78; c.maxHrs = 88; } OTR.rule = c.otRule; OTR.round = +c.round || 0; return c; };
 // Overtime rule in use: 'period88' = over 8 a day or over 88 in the 2-week pay period (needs a written 2-week averaging arrangement);
 // 'week44' = Alberta's standard over 8 a day or over 44 a week. Whichever gives more overtime hours is paid.
-const OTR = { rule: 'period88' };
+const OTR = { rule: 'period88', round: 15 };
 export const otTxt = () => OTR.rule === 'week44' ? 'over 8 hrs a day or 44 a week' : 'over 8 hrs a day or 88 in the pay period';
 const HR = 3600e3, DAY = 864e5;
 const pad = n => String(n).padStart(2, '0');
@@ -53,7 +53,9 @@ const pending = p => (!!(p.req && p.req.ok == null) || !!(p.outReq && p.outReq.o
 const outPending = p => !!(p.outReq && p.outReq.ok == null) && p.status !== 'deleted';
 const counted = p => p.status === 'closed' && !(p.req && p.req.ok !== true) && !outPending(p) && p.outMs;
 const payIn = p => p.payIn || p.inMs;
-const hoursOf = p => Math.max(0, (p.outMs - payIn(p)) / HR);
+// Each finished shift is rounded once to the nearest OTR.round minutes (15 = quarter hour; 0 = exact). Punch times stay exact.
+const rnd = h => OTR.round ? Math.round(h * 60 / OTR.round) * OTR.round / 60 : h;
+const hoursOf = p => Math.max(0, rnd((p.outMs - payIn(p)) / HR));
 const WHY = { nouv: 'didn’t confirm with Face ID / fingerprint', face: 'face didn’t match their reference', noface: 'no face found in the photo', phone: 'not their registered phone', shared: 'someone else clocked in on this phone just before', noselfie: 'no selfie', far: 'not at the shop or their start site', outfar: 'clocked out away from the shop or a job site', outnogps: 'clocked out with no GPS location', early: 'too early for their start time', nogps: 'no GPS location', nosched: 'no start time scheduled' };
 
 // One person's timesheet for one pay period: overtime is the greater of hours over 8 a day or over 88 in the pay period (or 44 a week; see OTR).
@@ -810,6 +812,7 @@ function settingsHTML() {
   const box = (name, list) => ad.map(a => `<label class="chk"><input type="checkbox" data-${name}="${a.id}" ${list.includes(a.id) ? 'checked' : ''}> ${esc(a.name)}</label>`).join(' ');
   return `<div class="two"><div><label class="f" for="tsR">Clock-in distance (metres from the shop or a site)</label><input id="tsR" type="number" min="50" max="2000" value="${c.radius}"></div>
     <div><label class="f" for="tsE">Earliest clock-in (minutes before start)</label><input id="tsE" type="number" min="0" max="120" value="${c.early}"></div></div>
+    <label class="f" for="tsRD">Round each shift to</label><select id="tsRD">${[[15, 'Nearest quarter hour (0.25)'], [30, 'Nearest half hour (0.50)'], [0, 'Exact minutes']].map(([v, l]) => `<option value="${v}" ${+c.round === v ? 'selected' : ''}>${l}</option>`).join('')}</select><p class="small muted" style="margin:2px 0 8px">Clock-in and clock-out times are kept exactly as punched. The shift length is rounded once, and those hours are used for overtime, banked time, reports and QuickBooks.</p>
     <label class="f" for="tsOT">Overtime rule</label><select id="tsOT"><option value="period88" ${c.otRule !== 'week44' ? 'selected' : ''}>Over 8 hrs a day or over 88 hrs in the 2-week pay period</option><option value="week44" ${c.otRule === 'week44' ? 'selected' : ''}>Over 8 hrs a day or over 44 hrs a week (Alberta standard)</option></select>
     <p class="small muted" style="margin:2px 0 0">Whichever gives more overtime is paid. The 88-hour rule needs a written 2-week averaging arrangement with each employee (or group).</p>
     <div class="two"><div><label class="f" for="tsDW">Turn orange when someone on the clock reaches (hours today)</label><input id="tsDW" type="number" min="1" max="12" step="0.5" value="${c.dayWarn}"></div><div><p class="small muted" style="margin-top:26px">Red at 8 hours today: daily overtime has started.</p></div></div>
@@ -850,7 +853,7 @@ function wireSettings() {
       if (!name || !ll) return toast(`Can’t read “${line}”. Use: Name | 51.04, -114.01`, 'bad');
       yards.push({ name, lat: ll.lat, lon: ll.lon });
     }
-    const data = { radius: Math.max(50, +$('#tsR').value || 250), early: Math.max(0, +$('#tsE').value || 0), otRule: $('#tsOT').value, dayWarn: +$('#tsDW').value || 7, warnHrs: +$('#tsW').value || 78, maxHrs: +$('#tsX').value || 88, callNum: $('#tsC').value.trim(), notice: Math.max(0, +$('#tsN').value || 0), routeSites: $('#tsRS').checked, phoneLock: $('#tsPL').checked, selfie: $('#tsSF').checked, face: $('#tsFC').checked, unlock: $('#tsUV').checked, users: $$('[data-tu]').filter(x => x.checked).map(x => x.value), ...(canReopen() ? { reopenBy: $$('[data-ro]').filter(x => x.checked).map(x => x.value) } : {}), qb: Object.fromEntries($$('[data-qb]').map(x => [x.dataset.qb, x.value.trim()])), shareMin: Math.max(1, +$('#tsSM').value || 10), yards,
+    const data = { radius: Math.max(50, +$('#tsR').value || 250), early: Math.max(0, +$('#tsE').value || 0), otRule: $('#tsOT').value, round: +$('#tsRD').value, dayWarn: +$('#tsDW').value || 7, warnHrs: +$('#tsW').value || 78, maxHrs: +$('#tsX').value || 88, callNum: $('#tsC').value.trim(), notice: Math.max(0, +$('#tsN').value || 0), routeSites: $('#tsRS').checked, phoneLock: $('#tsPL').checked, selfie: $('#tsSF').checked, face: $('#tsFC').checked, unlock: $('#tsUV').checked, users: $$('[data-tu]').filter(x => x.checked).map(x => x.value), ...(canReopen() ? { reopenBy: $$('[data-ro]').filter(x => x.checked).map(x => x.value) } : {}), qb: Object.fromEntries($$('[data-qb]').map(x => [x.dataset.qb, x.value.trim()])), shareMin: Math.max(1, +$('#tsSM').value || 10), yards,
       opsBy: $$('[data-ops]').filter(x => x.checked).map(x => x.dataset.ops), finBy: $$('[data-fin]').filter(x => x.checked).map(x => x.dataset.fin), anchor: T.cfg.anchor };
     try { await OX.backend.set('meta/time', data, { merge: true }); toast('Saved'); } catch (e) { toast(errText(e), 'bad'); }
   };
