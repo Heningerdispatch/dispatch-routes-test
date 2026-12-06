@@ -6,7 +6,7 @@ import {
 } from './common.js';
 import { initDocs, docsTab } from './safetydocs.js';
 import { inspectHTML, wireInspect } from './safetyforms.js';
-import { initAudit, auditTab } from './coraudit.js';
+import { initAudit, auditTab, auditNote } from './coraudit.js';
 import { initSafety, safetyTab, safetyOpenCount, safetyDash, corTab, profilesTab, safetyAlerts } from './safetyforms.js';
 import { initTime, timeTab, TIME_VIEWS, empTimeHTML, empTimeWire, empTimeRead, empTimeSave, timeUsersList } from './timeclock.js';
 import { startPO, poTab, poBadge, allPOs, PO_ST } from './purchasing.js';
@@ -113,6 +113,7 @@ function start() {
   sctx.fleetStats = async (from, to) => { const lo = dayMs(from), hi = nextDay(to), act = assetList().filter(a => a.active !== false && a.status !== 'Sold / retired'), ws = allWOs();
     const fin = ws.filter(w => w.work && w.work.at >= lo && w.work.at < hi);
     return { assets: act.length, withSvc: act.filter(a => a.svcNext || a.svcNextHrs || a.svcNextKm).length, done: fin.length, sched: fin.filter(w => w.kind === 'scheduled').length, open: ws.filter(w => !['done', 'closed', 'cancelled'].includes(w.status)).length }; };
+  sctx.auditNote = auditNote;
   initSafety(sctx); initDocs(sctx); initAudit(sctx);
   setInterval(() => { if (S.tab === 'dash' || S.tab.startsWith('time')) draw(); }, 60000);
 }
