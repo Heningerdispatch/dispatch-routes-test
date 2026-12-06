@@ -419,8 +419,12 @@ const PCSS = `body{font:11.5px/1.4 system-ui,Segoe UI,Arial;margin:0;color:#1420
   .no{color:#a2410f;font-weight:700}.ok{color:#1d6b2f}.pre{white-space:pre-wrap}.chk{display:inline-block;margin-right:12px}.foot{margin-top:14px;font-size:10px;color:#6b7a87}.opts{display:flex;flex-wrap:wrap;gap:2px 14px;margin-top:3px}.opts.c2{display:grid;grid-template-columns:1fr 1fr}
   .line{display:inline-block;min-width:180px;border-bottom:1px solid #14202b;height:14px;vertical-align:bottom}.box{border:1px solid #9aa6b0;border-radius:4px;height:80px;margin-top:3px}table.att td{height:26px}@page{margin:0}@media print{.pg{padding:14mm 14mm 12mm}}`;   // margin 0 hides the browser's own date/time and web address on the printout
 function printRec(r, blank = false) {
-  const def = FORM(r.type), d = r.data || {}, co = X.company() || {};
   const w = window.open('', '_blank'); if (!w) return toast('Allow pop-ups for this page to print', 'bad');
+  w.document.write(recDoc(r, blank)); w.document.close();
+}
+// The whole printable page for one form (also saved as a copy for the COR auditor).
+export function recDoc(r, blank = false) {
+  const def = FORM(r.type), d = r.data || {}, co = X.company() || {};
   const val = v => v ? esc(v) : blank ? '<span class="line"></span>' : '<span style="color:#9aa">–</span>';
   const fmt = (f, v) => f.t === 'date' ? val(dLong(v)) : f.t === 'time' ? val(t12s(v)) : `<span class="pre">${val(v)}</span>`;
   const img = (v, cls) => v ? `<span class="${cls}"><img src="${v}" alt=""></span>` : blank ? '<span class="line"></span>' : '<span style="color:#9aa">Not signed</span>';
@@ -459,11 +463,10 @@ function printRec(r, blank = false) {
   }
   flush();
   const by = blank ? 'Fill in by hand at the meeting, then enter it in the HL office app afterwards (Safety → Safety forms)' : r.byName ? `Entered by ${esc(r.byName)}` : '';
-  w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${esc(def.name)}${r.title ? ' – ' + esc(r.title) : ''}</title><style>${PCSS}</style></head><body><section class="pg">
+  return (`<!doctype html><html><head><meta charset="utf-8"><title>${esc(def.name)}${r.title ? ' – ' + esc(r.title) : ''}</title><style>${PCSS}</style></head><body><section class="pg">
     <header><img src="${new URL('logo.png', location.href).href}" alt=""><div><h1>${esc(def.name.toUpperCase())}</h1><div class="sub">${esc([r.title, dLong(recDate(r))].filter(Boolean).join(' · '))}</div></div>
     <div class="co"><b>${esc(co.name || 'Heninger Landscaping')}</b>${esc(co.address || '4605 1st Street SE, Calgary, AB')}<br>${esc(co.phone || '403-453-1466')}</div></header>
     ${html}<p class="foot">${by}${by ? '.' : ''}</p></section><script>window.onload=()=>setTimeout(()=>print(),400)<\/script></body></html>`);
-  w.document.close();
 }
 
 // Safety meetings over the last 12 months: one row per month (red if none was held), attendance by person, open action items.
@@ -798,6 +801,16 @@ export function auditSafety(from, to) {
     quiz: quizState.results.filter(q => q.passed && inR(new Date(q.at).toISOString().slice(0, 10))).length,
     actions: recs.flatMap(r => actionsOf(r)).length,
     open: (r) => { SF.draft = { id: r.id, type: r.type, data: JSON.parse(JSON.stringify(r.data || {})), rec: r }; SF.view = 'edit'; window.scrollTo(0, 0); X.go('sforms'); },
-    title: r => `${FORM(r.type).name}${r.title ? ': ' + r.title : ''}, ${dLong(recDate(r))}`, date: recDate };
+    title: r => `${FORM(r.type).name}${r.title ? ': ' + r.title : ''}, ${dLong(recDate(r))}`, date: recDate, doc: r => recDoc(r) };
 }
 export const RENEW_KINDS = RENEW;
+// Training & tickets for everyone active, as one printable page (a copy for the COR auditor).
+export function trainingDoc() {
+  const co = X.company() || {}, ppl = X.people().filter(p => p.active !== false).sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+  const rows = ppl.map(p => { const cs = SF.certs.filter(c => c.pid === p.id).sort((a, b) => (a.kind || '').localeCompare(b.kind || ''));
+    return `<tr><td><b>${esc(p.name)}</b>${hscRole(p.id) ? '<br><small>' + esc(hscRole(p.id)) + '</small>' : ''}${(p.time || {}).hired ? '<br><small>Hired ' + esc(dLong(p.time.hired)) + '</small>' : ''}</td><td>${cs.length ? cs.map(c => `${esc(c.kind)}${c.issued ? ' · ' + esc(dLong(c.issued)) : ''}${c.expires ? ` · <span class="${c.expires < today() ? 'no' : ''}">expires ${esc(dLong(c.expires))}</span>` : ''}`).join('<br>') : '<span style="color:#9aa">None on file</span>'}</td>
+      <td>${(() => { const q = lastPass(p.id); return q ? 'Passed ' + esc(dLong(new Date(q.at).toISOString().slice(0, 10))) : ''; })()}</td></tr>`; }).join('');
+  return `<!doctype html><html><head><meta charset="utf-8"><title>Training records</title><style>${PCSS}</style></head><body><section class="pg">
+    <header><img src="${new URL('logo.png', location.href).href}" alt=""><div><h1>TRAINING &amp; TICKETS</h1><div class="sub">Active employees · ${esc(dLong(today()))}</div></div><div class="co"><b>${esc(co.name || 'Heninger Landscaping')}</b>${esc(co.address || '4605 1st Street SE, Calgary, AB')}<br>${esc(co.phone || '403-453-1466')}</div></header>
+    <table><thead><tr><th style="width:28%">Employee</th><th>Training, tickets &amp; certificates</th><th style="width:16%">Safety quiz</th></tr></thead><tbody>${rows}</tbody></table></section></body></html>`;
+}

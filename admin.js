@@ -32,6 +32,7 @@ backend.onAuth(async user => {
   if (!user) return loginView();
   try { S.ident = await backend.get('uids/' + user.uid); } catch (e) { S.ident = null; }
   if (S.ident && S.ident.role === 'admin' && S.ident.active !== false) return start();
+  if (S.ident && S.ident.role === 'auditor') return import('./auditview.js').then(m => m.startAuditor(app, backend, S.ident)).catch(e => { app.innerHTML = `<div class="card"><p>${esc(errText(e))}</p></div>`; });
   // Signed in, but this login isn't linked to an office admin. Show what an admin needs to link it; the owner's very first setup lives behind a fold.
   app.innerHTML = `<div class="card" style="margin-top:20px"><h2>This login isn’t linked to the office yet</h2>
     <p>You’re signed in as <b>${esc(user.email || '')}</b>, but this login isn’t set up as an office admin.</p>
