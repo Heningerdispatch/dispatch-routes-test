@@ -7,7 +7,7 @@ import { assetList, assetByUnit, assetLabel } from './assets.js';
 import { MAINT, maintFor, PREUSE, preuseFor, RATINGS } from './checklists.js';
 import { allPOs, newPO, openPO } from './purchasing.js';
 import { header, printDoc } from './printkit.js';
-import { CATS } from './assets.js';
+import { CATS, assetPapers } from './assets.js';
 
 const DAY = 864e5;
 export const WO_ST = { new: ['New', 'amber'], progress: ['In progress', 'blue'], parts: ['Waiting for parts', 'amber'], done: ['Done – office to check', 'green'], closed: ['Closed', 'grey'], cancelled: ['Cancelled', 'grey'] };
@@ -76,11 +76,13 @@ export function equipMenu() {
   dlg('Equipment', `<div class="acts" style="display:grid;gap:8px">
       <button class="btn primary full" id="eqPre" type="button">✅ Pre-use inspection</button>
       <button class="btn full" id="eqRep" type="button">⚠️ Report a problem / request a repair</button>
+      ${canShop() ? '<button class="btn full" id="eqPap" type="button">📷 Unit photos, insurance & registration</button>' : ''}
       <button class="btn full" id="eqList" type="button">🔧 ${canShop() ? `Work orders (${shopOpen.length} open)` : `My reports (${myOpen.length} open)`}</button></div>
     ${mineToday.length ? `<p class="small">Today you inspected: ${mineToday.map(p => `<b>${esc(p.unit)}</b>${p.fails && p.fails.length ? ' ⚠️' : ' ✓'}`).join(', ')}</p>` : '<p class="small muted">Do a pre-use inspection on each unit before you use it.</p>'}`, [{ label: 'Close' }]);
   $('#eqPre').onclick = () => preuseForm();
   $('#eqRep').onclick = () => reportForm();
   $('#eqList').onclick = () => crewList();
+  const pp = $('#eqPap'); if (pp) pp.onclick = () => assetPapers();
 }
 
 /* ---------- Pre-use inspection ---------- */

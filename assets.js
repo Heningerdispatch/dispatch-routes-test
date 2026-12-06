@@ -277,7 +277,7 @@ function docsCard(a, ed) {
   const row = (k) => { const [f, l] = DOCK[k], has = !!a[f], pdf = /pdf/.test(a[f + 'Type'] || '');
     return `<div class="asdoc"><b>${l}</b>${k === 'pink' ? ` <span class="small ${a.insExp && a.insExp < new Date().toISOString().slice(0, 10) ? 'red' : 'muted'}">${a.insExp ? 'expires ' + esc(day(ymdMs(a.insExp))) : ''}</span>` : k === 'reg' && a.regExp ? ` <span class="small muted">expires ${esc(day(ymdMs(a.regExp)))}</span>` : ''}
       <div class="row" style="gap:6px;flex-wrap:wrap;margin-top:4px">${has ? `<button class="btn sm" type="button" data-dview="${k}">${pdf ? '📄' : '🖼'} View</button>` : '<span class="small muted">None on file</span>'}
-      ${ed ? `<label class="btn sm">${has ? 'Replace' : '+ Upload'}<input type="file" accept="image/*${k === 'photo' ? '' : ',application/pdf'}" hidden data-dup="${k}"></label>${has ? `<button class="link small" type="button" data-ddel="${k}">Remove</button>` : ''}` : ''}</div>
+      ${ed ? `<label class="btn sm primary">📷 ${has ? 'Retake' : 'Take photo'}<input type="file" accept="image/*" capture="environment" hidden data-dup="${k}"></label><label class="btn sm">${has ? 'Replace' : 'Upload'}<input type="file" accept="image/*${k === 'photo' ? '' : ',application/pdf'}" hidden data-dup="${k}"></label>${has ? `<button class="link small" type="button" data-ddel="${k}">Remove</button>` : ''}` : ''}</div>
       ${k === 'pink' && ed ? `<label class="small muted" style="display:flex;gap:6px;align-items:center;margin-top:4px">Insurance expiry <input type="date" data-insexp value="${esc(a.insExp || '')}" style="width:auto"></label>` : ''}</div>`; };
   return `<div class="asdocs"><div class="asphoto" id="asPhoto">${a.photoId ? '<span class="small muted">Loading photo…</span>' : `<span class="small muted">No photo</span>`}</div>
     <div>${row('photo')}${isVehicle(a) ? row('pink') + row('reg') : '<p class="small muted" style="margin:6px 0 0">Insurance and registration uploads are for vehicles and trailers (or any unit with a licence plate).</p>'}</div></div>`;
@@ -354,4 +354,18 @@ async function printCards(list, hist, docs) {
   w.document.open();
   w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${esc(list.length === 1 ? 'Asset ' + list[0].unit : 'Asset cards')}</title><style>${(await import('./printkit.js')).PCSS}</style></head><body>${pages.join('')}<script>window.onload=()=>setTimeout(()=>print(),600)<\/script></body></html>`);
   w.document.close();
+}
+
+// Crew app (shop foreman and anyone who can edit assets): pick a unit, then take its photo, pink card and registration with the phone.
+export function assetPapers() {
+  const L = A.list.filter(a => a.active !== false), ed = canEdit();
+  if (!ed) return toast('Only people who look after equipment can add these', 'bad');
+  const d = dlg('Unit photos & papers', `<p class="small muted" style="margin-top:0">Pick a unit, then take its photo, insurance pink card and registration with your phone. Lay papers flat in good light.</p>
+    <input id="apU" list="apUL" placeholder="Unit #, e.g. HV-021" autocapitalize="characters" autocomplete="off"><datalist id="apUL">${L.map(a => `<option value="${esc(a.unit)}">${esc(assetLabel(a))}</option>`).join('')}</datalist>
+    <div id="apBody" style="margin-top:8px"></div>`, [{ label: 'Close' }]);
+  const show = () => { const u = $('#apU', d).value.trim().toUpperCase(), a = A.list.find(x => x.unit === u), b = $('#apBody', d);
+    if (!a) { b.innerHTML = u ? '<p class="small muted">No unit with that number.</p>' : ''; return; }
+    b.innerHTML = `<b>${esc(a.unit)}</b> · ${esc(assetLabel(a))}${docsCard(a, true)}`; wireDocs(b, a, true); };
+  $('#apU', d).oninput = show;
+  A.view = () => { const cur = $('#apU', d) && $('#apU', d).value; if (cur) show(); };   // refresh after a save
 }
