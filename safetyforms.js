@@ -3,7 +3,7 @@
 // incident & investigation report, formal hazard assessment. Office only for now.
 // Each completed form is one doc in `sforms`: { type, data, title, date, by, at, upd, updBy }.
 // Signatures and sketches are small PNGs kept in the record; photos are shrunk JPEGs (a record must stay under ~900 KB).
-import { $, $$, esc, toast, errText, twoTap } from './common.js';
+import { $, $$, esc, toast, errText, twoTap, retainNote } from './common.js';
 import { docTodo, certsDue, hscRole, loadPdfjs } from './safetydocs.js';
 import { watchQuiz, quizPending, lastPass, sendQuiz, quizState } from './quiz.js';
 import { QUIZ } from './quizdata.js';
@@ -380,7 +380,7 @@ function wireEditor(p) {
   $('#sfSave', p).onclick = () => save(false); $('#sfSaveP', p).onclick = () => save(true);
   const pr = $('#sfPrint', p); if (pr) pr.onclick = () => printRec({ ...(D.rec || { type: D.type }), id: D.id, data: d });
   const pp = $('#sfPrep', p); if (pp) pp.onclick = () => printRec({ ...(D.rec || { type: D.type }), id: D.id, data: d }, true);
-  const del = $('#sfDel', p); if (del) twoTap(del, 'Tap again to delete', async () => { try { await X.backend.del('sforms/' + D.id); toast('Deleted'); leave(); } catch (e) { toast(errText(e), 'bad'); } });
+  const del = $('#sfDel', p); if (del) twoTap(del, (n => n ? 'Tap again to delete. ' + n : 'Tap again to delete')(retainNote(D.type, (D.data || {})[(FORM(D.type) || {}).dateKey || 'date'])), async () => { try { await X.backend.del('sforms/' + D.id); toast('Deleted'); leave(); } catch (e) { toast(errText(e), 'bad'); } });
   async function save(andPrint) {
     const now = Date.now(), title = (def.title(d) || '').slice(0, 120);
     const ask = Array.isArray(d.att) ? d.att.filter(a => a.pid && !a.sig).map(a => a.pid) : [];
@@ -590,13 +590,14 @@ export function safetyDash(p) {
   const qz = quizPending(), docs = docTodo(X.people());
   const onsite = recs.filter(r => r.type === 'visitor' && !r.data.tout);
   const ytd = today().slice(0, 4) + '-01-01', mo = today().slice(0, 7), sM = corLocal(mo + '-01', today()), sY = corLocal(ytd, today());
-  const an = X.auditNote ? X.auditNote() : null, onb = X.onb ? X.onb.dash() : [];
+  const an = X.auditNote ? X.auditNote() : null, onb = X.onb ? X.onb.dash() : [], pn = X.planNote ? X.planNote() : '';
   const tile = (n, l, c, go) => `<button type="button" class="sdtile ${c}" ${go ? `data-sdgo="${go}"` : ''}><b>${n}</b><span>${l}</span></button>`;
   p.innerHTML = `<div class="card"><h2 style="margin-top:0">Safety dashboard</h2>
     <div class="sdtiles">${tile(over.length, 'Follow-ups past due', over.length ? 'red' : 'green', 'over')}${tile(schOver.length, 'Scheduled safety items overdue', schOver.length ? 'red' : sch.some(x => x.st === 'soon') ? 'amber' : 'green', 'sched')}
       ${tile(tr.length, 'Training & tickets expiring or due', tr.some(x => x.late) ? 'red' : tr.length ? 'amber' : 'green', 'train')}${tile(sigs.length, 'Meeting signatures over 24 h', sigs.length ? 'red' : 'green', 'sigs')}
       ${crewNew.length ? tile(crewNew.length, 'New incident reports from crews', 'red', 'crewinc') : ''}${flagged.length ? tile(flagged.length, 'Incidents with WCB reports due', 'red', 'inc') : ''}${certsDue().length ? tile(certsDue().length, 'Company certificates expiring', certsDue().some(d => d.expires < today()) ? 'red' : 'amber', 'docs') : ''}${tile(docs.length, 'Documents not read & signed', docs.length ? 'amber' : 'green', 'docs')}${qz.length ? tile(qz.length, 'Safety quiz not passed yet', 'amber', 'quiz') : ''}${onsite.length ? tile(onsite.length, 'Visitors on site', 'blue', '') : ''}${onb.length ? tile(onb.length, `New hire${onb.length > 1 ? 's' : ''} onboarding (${onb.reduce((a, o) => a + o.left, 0)} items open)`, 'blue', 'onb') : ''}</div>
-      ${an ? `<div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:10px;padding:10px;border-radius:8px;border:1.5px solid ${an.red ? '#b8323a' : '#2f6b3a'};background:${an.red ? '#fdf1ec' : '#eef3ef'}"><span>📋 ${an.html}</span><button class="btn sm" type="button" data-sdgo="audit">COR audit ›</button></div>` : ''}</div>
+      ${an ? `<div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:10px;padding:10px;border-radius:8px;border:1.5px solid ${an.red ? '#b8323a' : '#2f6b3a'};background:${an.red ? '#fdf1ec' : '#eef3ef'}"><span>📋 ${an.html}</span><button class="btn sm" type="button" data-sdgo="audit">COR audit ›</button></div>` : ''}
+      ${pn ? `<div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:10px;padding:10px;border-radius:8px;border:1.5px solid #c96a12;background:#fff5ea"><span>📈 ${esc(pn)}</span><button class="btn sm" type="button" data-sdgo="plan">Action plan ›</button></div>` : ''}</div>
     <div class="card" id="sd_sched"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:6px"><h3 style="margin:0">Safety schedule</h3><button class="btn sm" type="button" id="sdSchedEdit">Change schedule</button></div>
       <div class="tscroll" style="margin-top:8px"><table class="t"><thead><tr><th>What</th><th>How often</th><th>Last done</th><th>Next due</th><th></th></tr></thead><tbody>${sch.map(x => `<tr><td>${FORM(x.type).icon} ${esc(FORM(x.type).name)}</td><td>${esc((FREQ.find(f => f[0] === x.f) || [])[1] || '')}</td><td>${x.last ? esc(dLong(x.last)) : '<span class="muted">Never</span>'}</td>
         <td><span class="tag ${x.st === 'over' ? 'red' : x.st === 'soon' ? 'amber' : 'green'}">${x.st === 'ok' ? (x.f === 'year' ? 'Next by ' + esc(dLong(x.due)) : '✓ Done this ' + (x.f === 'quarter' ? 'quarter' : 'month')) : x.st === 'over' ? 'Overdue' + (x.f === 'year' && x.last ? ' since ' + esc(dLong(x.due)) : '') : 'Due by ' + esc(dLong(x.due))}</span></td>
@@ -617,7 +618,7 @@ export function safetyDash(p) {
       <p class="small muted" style="margin:6px 0 0">FLHA counts from the crew app and Nektar are on the COR stats page.</p></div>`;
   wireCommon(p);
   $$('[data-sdgo]', p).forEach(b => b.onclick = () => { const g = b.dataset.sdgo;
-    if (g === 'cor') return X.go('scor'); if (g === 'audit') return X.go('saudit'); if (g === 'onb') { const o = onb[0]; if (o) { SF.prof = o.pid; X.go('speople'); } return; } if (g === 'docs') return X.go('sdocs');
+    if (g === 'cor') return X.go('scor'); if (g === 'audit') return X.go('saudit'); if (g === 'plan') return X.go('simp'); if (g === 'onb') { const o = onb[0]; if (o) { SF.prof = o.pid; X.go('speople'); } return; } if (g === 'docs') return X.go('sdocs');
     const el = $('#sd_' + g, p); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
   $$('[data-sdnew]', p).forEach(b => b.onclick = () => { SF.draft = { id: null, type: b.dataset.sdnew, data: newData(FORM(b.dataset.sdnew)) }; SF.view = 'edit'; window.scrollTo(0, 0); X.go('sforms'); });
   $('#sdSchedEdit', p).onclick = () => { const sc = schedOf();
@@ -827,7 +828,7 @@ function certForm(x, c) {
     <label class="f">Photos of the card, ticket or licence (front and back)</label><div id="cePv" class="row" style="gap:8px;flex-wrap:wrap;align-items:center"></div>
     <div class="row" style="gap:6px;flex-wrap:wrap;margin-top:6px"><label class="btn sm">📷 Take a photo<input type="file" accept="image/*" capture="environment" hidden id="ceCam"></label><label class="btn sm">⬆️ Upload photo or PDF<input type="file" accept="image/*,application/pdf,.pdf" multiple hidden id="ceUp"></label></div>
     <p class="small muted" style="margin:4px 0 0">Kept in the office only (crews can’t see them). PDFs are saved as pictures of their first two pages.</p>`,
-    [...(c ? [{ label: 'Delete', cls: 'danger', two: 'Tap again to delete', run: async dd => { try { await X.backend.del('sfcerts/' + c.id); dd.close(); toast('Deleted'); } catch (e) { toast(errText(e), 'bad'); } } }] : []),
+    [...(c ? [{ label: 'Delete', cls: 'danger', two: 'Tap again to delete. ' + retainNote('cert'), run: async dd => { try { await X.backend.del('sfcerts/' + c.id); dd.close(); toast('Deleted'); } catch (e) { toast(errText(e), 'bad'); } } }] : []),
      { label: 'Cancel' }, { label: 'Save', cls: 'primary', run: async dd => {
       const kind = $('#ceK').value.trim(); if (!kind) return toast('Say what it is', 'bad'); if (pics.join('').length > 880000) return toast('The pictures are too big together. Remove one.', 'bad');
       const data = { pid: x.id, kind, no: $('#ceN').value.trim(), by: $('#ceB').value.trim(), issued: $('#ceI').value, expires: $('#ceE').value, pics, photo: pics[0] || '', upd: Date.now(), updBy: X.me() };
@@ -957,3 +958,21 @@ export function onbFacts(pid) {
   return { lic: cs.some(c => /driver.s licence/i.test(c.kind || '')), abs: cs.some(c => /abstract/i.test(c.kind || '')), pin: !!x.pinUid,
     orient: SF.list.some(r => r.type === 'orient' && (r.data.worker || '').trim().toLowerCase() === nm), quiz: !!lastPass(pid), docs: !docTodo(X.people()).some(t => t.p.id === pid) };
 }
+// Annual trend analysis (HSE administration policy, COR audit 10.2): numbers by month and season, incidents by type, cause, place and unit.
+export function trendData(year, ext) {
+  const from = year + '-01-01', to = year + '-12-31', ms = Array.from({ length: 12 }, (_, i) => `${year}-${String(i + 1).padStart(2, '0')}`);
+  const byM = ms.map(m => corLocal(m + '-01', monthEnd(m), ext)), tot = corLocal(from, to, ext);
+  const inc = SF.list.filter(r => r.type === 'incident' && recDate(r) >= from && recDate(r) <= to);
+  const count = (arr) => { const o = {}; arr.forEach(v => { if (v) o[v] = (o[v] || 0) + 1; }); return Object.entries(o).sort((a, b) => b[1] - a[1]); };
+  const season = k => { const m = +k.slice(5, 7); return m === 12 || m <= 3 ? 'Winter (Dec–Mar)' : m <= 5 ? 'Spring (Apr–May)' : m <= 9 ? 'Summer (Jun–Sep)' : 'Fall (Oct–Nov)'; };
+  const site = SF.list.filter(r => r.type === 'site' && recDate(r) >= from && recDate(r) <= to);
+  const noItems = site.flatMap(r => Object.entries(r.data || {}).filter(([, v]) => v && typeof v === 'object').flatMap(([, v]) => Object.entries(v).filter(([, c]) => c && (c === 'No' || c.v === 'No' || c.a === 'No')).map(([k]) => k)));
+  const ppl = X.people().filter(p => p.active !== false), cur = SF.certs.filter(c => !c.expires || c.expires >= today());
+  return { year, ms, byM, tot, inc: inc.length,
+    cls: count(inc.flatMap(r => r.data.cls || [])), types: count(inc.flatMap(r => r.data.itype || [])), causes: count(inc.flatMap(r => r.data.cause || [])),
+    seasons: count(inc.map(r => season(recDate(r)))), places: count(inc.map(r => r.data.iloc || '')).slice(0, 8), units: count(inc.map(r => r.data.cvUnit || '')).slice(0, 8),
+    siteNo: count(noItems).slice(0, 8),
+    train: { ppl: ppl.length, fa: new Set(cur.filter(c => /first aid/i.test(c.kind)).map(c => c.pid)).size, whmis: new Set(cur.filter(c => /whmis/i.test(c.kind)).map(c => c.pid)).size,
+      orient: ppl.filter(p => SF.list.some(r => r.type === 'orient' && (r.data.worker || '').trim().toLowerCase() === (p.name || '').trim().toLowerCase())).length, quiz: ppl.filter(p => lastPass(p.id)).length } };
+}
+export const COR_LISTS = () => ({ COR_INC, COR_ACT });

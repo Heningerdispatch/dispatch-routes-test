@@ -105,8 +105,8 @@ export const ACSA_Q = [
   {"n": "9.8", "m": "O", "pts": 15, "q": "Are the recommended corrective actions implemented?", "lv": "", "ev": ["f:incident"]},
   {"n": "9.9", "m": "I", "pts": 10, "q": "Are the results of investigations communicated?", "lv": "worker, supervisor, manager", "ev": ["f:meeting"]},
   {"n": "10.1", "m": "O", "pts": 15, "q": "Is health and safety information readily available to employees?", "lv": "", "ev": ["a:docs", "a:contacts"]},
-  {"n": "10.2", "m": "D", "pts": 10, "q": "Does the company analyze health and safety records/statistics to identify potential trends on an annual basis?", "lv": "", "ev": ["a:cor"]},
-  {"n": "10.3", "m": "D", "pts": 10, "q": "Does the company have a system in place that requires an annual HSMS evaluation or action plan to support continuous improvement?", "lv": "", "ev": []},
+  {"n": "10.2", "m": "D", "pts": 10, "q": "Does the company analyze health and safety records/statistics to identify potential trends on an annual basis?", "lv": "", "ev": ["a:cor", "a:trend"]},
+  {"n": "10.3", "m": "D", "pts": 10, "q": "Does the company have a system in place that requires an annual HSMS evaluation or action plan to support continuous improvement?", "lv": "", "ev": ["a:plan"]},
   {"n": "10.4", "m": "I", "pts": 10, "q": "Have the results of a previous COR (or SECOR) audit been communicated to employees?", "lv": "all levels", "ev": ["f:meeting"]},
-  {"n": "10.5", "m": "D", "pts": 10, "q": "Was an action plan developed to address the previous COR (or SECOR) audit findings?", "lv": "", "ev": []},
-  {"n": "10.6", "m": "D", "pts": 10, "q": "Was the action plan implemented?", "lv": "", "ev": []}];
+  {"n": "10.5", "m": "D", "pts": 10, "q": "Was an action plan developed to address the previous COR (or SECOR) audit findings?", "lv": "", "ev": ["a:plan"]},
+  {"n": "10.6", "m": "D", "pts": 10, "q": "Was the action plan implemented?", "lv": "", "ev": ["a:plan"]}];

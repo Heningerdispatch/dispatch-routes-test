@@ -73,6 +73,8 @@ function autoLine(tok, S, D, E) {
     case 'actions': return act('go:sdash', `✅ Corrective / action items: ${S.local.caOpen || 0} raised, ${S.local.caDone || 0} completed in this period`);
     case 'near': return act('go:scor', `⚠️ Near misses reported: ${S.local.near || 0} · incident reports: ${S.local.inc || 0}`);
     case 'cor': return act('go:scor', '📊 COR stats page: monthly safety numbers, print or spreadsheet');
+    case 'trend': return act('go:simp', '📈 Annual safety trend report (Safety → Action plan)');
+    case 'plan': { const ps = X.planStats ? X.planStats(new Date().getFullYear()) : null; return act('go:simp', ps ? `📋 ${ps.year} HSE evaluation and action plan: ${ps.done} of ${ps.n} actions done · ${ps.ck} quarterly check-in${ps.ck === 1 ? '' : 's'}${ps.eval ? ' · evaluated ' + dLong(ps.eval) : ''}` : '📋 HSE evaluation and action plan: not started yet'); }
     case 'flha': { const c = E && E.c; if (!c) return act('go:flha', '🦺 FLHAs: loading…'); const vis = c.visits.length, fl = c.visits.filter(x => x.flha).length, nk = c.nlog.filter(x => x.kind === 'flha').length;
       const pp = S.paper.reduce((a, x) => a + (+x.flha || 0), 0);
       return act('go:flha', `🦺 FLHAs: ${fl} of ${vis} site visits in the HL crew app${vis ? ` (${Math.round(fl / vis * 100)}%)` : ''} · ${nk} in Nektar${pp ? ` · ${pp} on paper` : ''}`); }
@@ -337,13 +339,14 @@ export function auditNote() {
 async function publishPack(quiet) {
   const [from, to] = range(), S = auditSafety(from, to), D = auditDocs(), d = A.doc, man = manualDoc();
   let E = A.ext; if (!E) { const [c, f] = await Promise.all([X.corData ? X.corData(from, to).catch(() => null) : null, X.fleetStats ? X.fleetStats(from, to).catch(() => null) : null]); E = { c, f }; }
-  const files = new Set(), forms = new Map(); let training = false;
+  const files = new Set(), forms = new Map(), snaps = new Set(); let training = false;
   const fileItem = (o, fid) => { if (fid) files.add(fid); return o; };
   const itemsOf = (x, autos) => { const hide = x.hide || [], out = [];
     (autos || []).filter(t => !hide.includes(t)).forEach(t => { const l = autoLine(t, S, D, E); if (!l) return; const [k, v] = t.split(':');
       if (k === 'm') out.push(man ? fileItem({ k: 'page', txt: l.txt, p: +v, fileId: man.fileId, ftype: man.ftype || 'application/pdf', title: man.title }, man.fileId) : { k: 'text', txt: l.txt });
       else if (k === 'f') { const l2 = (S.byType[v] || []).slice().sort((a, b) => S.date(b).localeCompare(S.date(a))); l2.forEach(r => forms.set(r.id, r)); out.push({ k: 'forms', txt: l.txt, ids: l2.map(r => ({ id: r.id, t: S.title(r) })) }); }
       else if (v === 'flha') { out.push({ k: 'text', txt: l.txt }); S.paper.forEach(x => (x.files || []).forEach(f => out.push(fileItem({ k: 'file', txt: `📎 Paper records, ${x.m}: ${f.name}`, fileId: f.fileId, ftype: f.ftype, title: f.name }, f.fileId)))); }
+      else if (v === 'plan' || v === 'trend') { snaps.add(v); out.push({ k: 'snap', txt: l.txt, id: v, t: l.txt }); }
       else if (v === 'certs' || v === 'firstaid') { training = true; out.push({ k: 'snap', txt: l.txt, id: 'training', t: 'Training & tickets records' }); }
       else out.push({ k: 'text', txt: l.txt }); });
     (x.ev || []).filter(it => it.aud !== false).forEach(it => {
@@ -361,6 +364,7 @@ async function publishPack(quiet) {
     const old = (await X.backend.get('audpack/main').catch(() => null)) || {}, keep = [...forms.keys()].concat(training ? ['training'] : []);
     let i = 0; for (const [id, r] of forms) { await X.backend.set('audforms/' + id, { t: S.title(r), html: S.doc(r).replace(/<script>[\s\S]*?<\/script>/, ''), at: Date.now() }); i++; }
     if (training) await X.backend.set('audforms/training', { t: 'Training & tickets records', html: trainingDoc(), at: Date.now() });
+    if (snaps.size && X.planCopies) for (const c of await X.planCopies()) if (snaps.has(c.id)) { await X.backend.set('audforms/' + c.id, { t: c.t, html: c.html, at: Date.now() }); keep.push(c.id); }
     for (const id of (old.forms || [])) if (!keep.includes(id)) await X.backend.del('audforms/' + id).catch(() => {});
     const co = X.company() || {};
     await X.backend.set('audpack/main', { co: { name: co.name || 'Heninger Landscaping', address: co.address || '', phone: co.phone || '' }, type: d.type || 'cert', from, to, elements: ELEMENTS, qs, files: [...files], forms: keep, at: Date.now() });
