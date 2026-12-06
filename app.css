@@ -473,3 +473,4 @@ table.cor td:first-child { min-width: 260px } table.t td.n, table.t th.n { text-
 tr.asgrp th { background: color-mix(in srgb, var(--accent) 8%, var(--panel)); text-align: left; font-size: .9rem; padding-top: 10px }
 .imgroups details { border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; margin: 6px 0 } .imgroups summary { cursor: pointer; display: flex; align-items: center; flex-wrap: wrap; gap: 4px }
 .imgroups table { margin-top: 6px }
+.asbulk[hidden] { display: none }
