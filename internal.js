@@ -75,7 +75,7 @@ export function iaTab(p, back) {
 }
 function setup(d) {
   const y = d ? d.year : new Date().getFullYear(), ppl = X.people().filter(x => x.active !== false).sort((a, b) => a.name.localeCompare(b.name));
-  const defAud = ppl.filter(x => /dianna|jody|danny/i.test(x.name)).map(x => x.id);
+  const defAud = ppl.filter(x => /jody|danny/i.test(x.name)).map(x => x.id);
   const yearAgo = `${y - 1}${today().slice(4)}`;
   X.dialog(d ? 'Audit details' : `Start the ${y} internal audit`, `<div class="two"><label>Type<select id="iaT"><option value="maint" ${(d ? d.type : 'maint') !== 'cert' ? 'selected' : ''}>Maintenance year (need 60%)</option><option value="cert" ${d && d.type === 'cert' ? 'selected' : ''}>Certification standard (80%, no element under 50%)</option></select></label>
       <label>Certificate # of the lead auditor<input id="iaC" value="${esc((d && d.certNo) || '')}"></label></div>
