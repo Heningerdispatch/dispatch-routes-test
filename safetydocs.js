@@ -77,7 +77,7 @@ export function docsTab(p) {
   const X = D.ctx, ppl = X.people().filter(x => x.active !== false);
   const byCat = DOC_CATS.filter(c => c !== 'Company certificates').map(c => [c, D.list.filter(d => (d.cat || 'Other') === c).sort((a, b) => a.title.localeCompare(b.title))]).filter(([, l]) => l.length);
   p.innerHTML = `<div class="card"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><div><h2 style="margin:0">Safety documents</h2><p class="small muted" style="margin:2px 0 0">Everything here is on the HL crew app too (📘 button). Files are kept in the company database, so only people signed in to the apps can open them.</p></div>
-      <div class="row" style="gap:6px;flex-wrap:wrap"><label class="btn">+ SDS sheets (pick many PDFs)<input type="file" id="sdSds" accept="application/pdf,.pdf" multiple hidden></label><button class="btn primary" type="button" id="sdAdd">+ Add a document</button></div></div></div>
+      <div class="row" style="gap:6px;flex-wrap:wrap"><label class="btn">+ SDS sheets (pick many PDFs)<input type="file" id="sdSds" accept="application/pdf,.pdf" multiple hidden></label><button class="btn primary" type="button" id="sdAdd">+ Add a document</button></div></div>
     ${infoCards(X)}
     ${byCat.length ? byCat.map(([c, l]) => `<div class="card"><h3 style="margin-top:0">${esc(c)}</h3><div class="tscroll"><table class="t"><thead><tr><th>Document</th><th>Version</th><th>Read & sign</th><th></th></tr></thead><tbody>
       ${l.map(d => { const need = ppl.filter(x => mustSign(d, x)), done = need.filter(x => signedBy(d, x.id));
