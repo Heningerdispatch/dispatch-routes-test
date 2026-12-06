@@ -11,7 +11,7 @@ import { startCrewQuiz } from './quiz.js';
 import { startCrewOnboard } from './onboarding.js';
 import { startLock } from './applock.js';
 import { crewIncident } from './crewincident.js';
-import { groupsCfg, canUse } from './groups.js';
+import { groupsCfg, canUse, groupOf, isOwner } from './groups.js';
 import { startPO, crewPOs, poBadge } from './purchasing.js';
 import { startAssets } from './assets.js';
 import { startTickets, canEditTickets, recentTickets } from './ticketedit.js';
@@ -109,7 +109,7 @@ function startWatches() {
   S.unsubs.push(backend.watchList('sites', [], ss => { S.sites = Object.fromEntries(ss.map(s => [s.id, s])); got.sites = true; if (ready()) render(); }, fail));
   S.flha = flhaCfg(null);
   S.unsubs.push(backend.watch('meta/flha', d => { S.flha = flhaCfg(d); }, () => {}));
-  S.gmeta = null; S.unsubs.push(backend.watch('meta/groups', d => { S.gmeta = d; crewMods(); }, () => {}));
+  S.gmeta = null; S.unsubs.push(backend.watch('meta/groups', d => { S.gmeta = d; crewMods(); if (ready()) render(); }, () => {}));
   S.unsubs.push(startAssets({ backend, me: myId, people: () => S.people, pname: personName, wos: wosFor, openWO, newWO: newWOForm, report: reportForm, preuse: preuseForm, printBlank: () => {} }));
   S.unsubs.push(startWO({ backend, app: 'crew', me: myId, people: () => S.people, pname: personName }));
   S.unsubs.push(startPO({ backend, app: 'crew', me: myId, people: () => S.people, sites: () => S.sites, pname: personName,
@@ -466,6 +466,11 @@ function crewMods() {
 }
 function render() {
   crewMods();
+  const meX = S.people.find(p => p.id === myId());
+  if (meX && !isOwner(meX) && groupOf(groupsCfg(S.gmeta), meX).crew === false) {   // their group has the crew app switched off (Admin → Groups & access)
+    app.innerHTML = `<div class="card" style="margin-top:24px"><h2>Crew app not turned on</h2><p>The crew app isn’t turned on for your group. Ask the office if you need it.</p><button class="btn" id="out" type="button">Sign out</button></div>`;
+    $('#out').onclick = () => backend.signOut(); return;
+  }
   clearInterval(tick); tick = null;
   if (preview) { if (S.routes.some(r => r.id === preview && viewable(r))) return showPreview(); preview = null; }
   if (!S.active.length) {
