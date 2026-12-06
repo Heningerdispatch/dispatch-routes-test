@@ -590,12 +590,12 @@ export function safetyDash(p) {
   const qz = quizPending(), docs = docTodo(X.people());
   const onsite = recs.filter(r => r.type === 'visitor' && !r.data.tout);
   const ytd = today().slice(0, 4) + '-01-01', mo = today().slice(0, 7), sM = corLocal(mo + '-01', today()), sY = corLocal(ytd, today());
-  const an = X.auditNote ? X.auditNote() : null;
+  const an = X.auditNote ? X.auditNote() : null, onb = X.onb ? X.onb.dash() : [];
   const tile = (n, l, c, go) => `<button type="button" class="sdtile ${c}" ${go ? `data-sdgo="${go}"` : ''}><b>${n}</b><span>${l}</span></button>`;
   p.innerHTML = `<div class="card"><h2 style="margin-top:0">Safety dashboard</h2>
     <div class="sdtiles">${tile(over.length, 'Follow-ups past due', over.length ? 'red' : 'green', 'over')}${tile(schOver.length, 'Scheduled safety items overdue', schOver.length ? 'red' : sch.some(x => x.st === 'soon') ? 'amber' : 'green', 'sched')}
       ${tile(tr.length, 'Training & tickets expiring or due', tr.some(x => x.late) ? 'red' : tr.length ? 'amber' : 'green', 'train')}${tile(sigs.length, 'Meeting signatures over 24 h', sigs.length ? 'red' : 'green', 'sigs')}
-      ${crewNew.length ? tile(crewNew.length, 'New incident reports from crews', 'red', 'crewinc') : ''}${flagged.length ? tile(flagged.length, 'Incidents with WCB reports due', 'red', 'inc') : ''}${certsDue().length ? tile(certsDue().length, 'Company certificates expiring', certsDue().some(d => d.expires < today()) ? 'red' : 'amber', 'docs') : ''}${tile(docs.length, 'Documents not read & signed', docs.length ? 'amber' : 'green', 'docs')}${qz.length ? tile(qz.length, 'Safety quiz not passed yet', 'amber', 'quiz') : ''}${onsite.length ? tile(onsite.length, 'Visitors on site', 'blue', '') : ''}</div>
+      ${crewNew.length ? tile(crewNew.length, 'New incident reports from crews', 'red', 'crewinc') : ''}${flagged.length ? tile(flagged.length, 'Incidents with WCB reports due', 'red', 'inc') : ''}${certsDue().length ? tile(certsDue().length, 'Company certificates expiring', certsDue().some(d => d.expires < today()) ? 'red' : 'amber', 'docs') : ''}${tile(docs.length, 'Documents not read & signed', docs.length ? 'amber' : 'green', 'docs')}${qz.length ? tile(qz.length, 'Safety quiz not passed yet', 'amber', 'quiz') : ''}${onsite.length ? tile(onsite.length, 'Visitors on site', 'blue', '') : ''}${onb.length ? tile(onb.length, `New hire${onb.length > 1 ? 's' : ''} onboarding (${onb.reduce((a, o) => a + o.left, 0)} items open)`, 'blue', 'onb') : ''}</div>
       ${an ? `<div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:10px;padding:10px;border-radius:8px;border:1.5px solid ${an.red ? '#b8323a' : '#2f6b3a'};background:${an.red ? '#fdf1ec' : '#eef3ef'}"><span>📋 ${an.html}</span><button class="btn sm" type="button" data-sdgo="audit">COR audit ›</button></div>` : ''}</div>
     <div class="card" id="sd_sched"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:6px"><h3 style="margin:0">Safety schedule</h3><button class="btn sm" type="button" id="sdSchedEdit">Change schedule</button></div>
       <div class="tscroll" style="margin-top:8px"><table class="t"><thead><tr><th>What</th><th>How often</th><th>Last done</th><th>Next due</th><th></th></tr></thead><tbody>${sch.map(x => `<tr><td>${FORM(x.type).icon} ${esc(FORM(x.type).name)}</td><td>${esc((FREQ.find(f => f[0] === x.f) || [])[1] || '')}</td><td>${x.last ? esc(dLong(x.last)) : '<span class="muted">Never</span>'}</td>
@@ -617,7 +617,7 @@ export function safetyDash(p) {
       <p class="small muted" style="margin:6px 0 0">FLHA counts from the crew app and Nektar are on the COR stats page.</p></div>`;
   wireCommon(p);
   $$('[data-sdgo]', p).forEach(b => b.onclick = () => { const g = b.dataset.sdgo;
-    if (g === 'cor') return X.go('scor'); if (g === 'audit') return X.go('saudit'); if (g === 'docs') return X.go('sdocs');
+    if (g === 'cor') return X.go('scor'); if (g === 'audit') return X.go('saudit'); if (g === 'onb') { const o = onb[0]; if (o) { SF.prof = o.pid; X.go('speople'); } return; } if (g === 'docs') return X.go('sdocs');
     const el = $('#sd_' + g, p); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
   $$('[data-sdnew]', p).forEach(b => b.onclick = () => { SF.draft = { id: null, type: b.dataset.sdnew, data: newData(FORM(b.dataset.sdnew)) }; SF.view = 'edit'; window.scrollTo(0, 0); X.go('sforms'); });
   $('#sdSchedEdit', p).onclick = () => { const sc = schedOf();
@@ -777,6 +777,7 @@ const mine = (pid, name) => {
 export function profilesTab(p) {
   const ppl = X.people().filter(x => x.active !== false).sort((a, b) => a.name.localeCompare(b.name));
   const x = SF.prof && X.people().find(y => y.id === SF.prof);
+  if (X.onb && X.onb.viewing()) return X.onb.render(p);
   if (x) return profile(p, x);
   if (SF.matrix) return matrixView(p);
   const y12 = addMonths(today().slice(0, 7), -11) + '-01';
@@ -784,7 +785,8 @@ export function profilesTab(p) {
     <div class="row" style="gap:8px;flex-wrap:wrap"><input id="spQ" placeholder="Search a name" value="${esc(SF.pq || '')}" style="max-width:240px"><button class="btn sm" type="button" id="spQuizAll">📝 Send the safety quiz to all crew</button><button class="btn sm primary" type="button" id="spMatrix">📊 Training matrix</button></div>
     <div class="tscroll" style="margin-top:8px"><table class="t"><thead><tr><th>Employee</th><th>Orientation</th><th>Training & tickets</th><th>Safety meetings (12 months)</th><th>Incidents</th><th>Open action items</th></tr></thead><tbody>
     ${ppl.filter(x => !SF.pq || x.name.toLowerCase().includes(SF.pq.toLowerCase())).map(x => { const m = mine(x.id, x.name), o = m.orient.map(recDate).sort().pop(), exp = m.certs.filter(c => c.expires && c.expires <= addDaysK(today(), 30));
-      return `<tr><td><button class="link" type="button" data-prof="${x.id}"><b>${esc(x.name)}</b></button>${hscRole(x.id) ? ` <span class="tag blue" title="${esc(hscRole(x.id))}">👷 ${/Representative/.test(hscRole(x.id)) ? 'H&S Rep' : 'H&S Committee'}</span>` : ''}${x.position ? `<div class="small muted">${esc(x.position)}</div>` : ''}</td>
+      const ob = X.onb && X.onb.count(x.id);
+      return `<tr><td><button class="link" type="button" data-prof="${x.id}"><b>${esc(x.name)}</b></button>${ob && !ob.done ? ` <span class="tag amber" title="New hire onboarding">👋 ${ob.total - ob.left}/${ob.total}</span>` : ''}${hscRole(x.id) ? ` <span class="tag blue" title="${esc(hscRole(x.id))}">👷 ${/Representative/.test(hscRole(x.id)) ? 'H&S Rep' : 'H&S Committee'}</span>` : ''}${x.position ? `<div class="small muted">${esc(x.position)}</div>` : ''}</td>
         <td>${o ? esc(dLong(o)) : '<span class="tag amber">None on file</span>'}</td><td>${m.certs.length}${exp.length ? ` <span class="tag ${exp.some(c => c.expires < today()) ? 'red' : 'amber'}">${exp.length} expiring</span>` : ''}</td>
         <td>${m.meets.filter(r => recDate(r) >= y12).length}</td><td>${m.inc.length || ''}</td><td>${m.acts.length ? `<span class="tag ${m.acts.some(a => a.row.due && a.row.due < today()) ? 'red' : 'amber'}">${m.acts.length}</span>` : ''}</td></tr>`; }).join('')}</tbody></table></div></div>`;
   wireCommon(p);
@@ -795,7 +797,7 @@ export function profilesTab(p) {
 function profile(p, x) {
   const m = mine(x.id, x.name), t = x.time || {};
   const li = (r, extra = '') => `<li><button class="link" type="button" data-sfopen="${r.id}">${esc(dLong(recDate(r)))}${r.title && r.type !== 'orient' ? ' · ' + esc(r.title) : ''}</button>${extra}</li>`;
-  p.innerHTML = `<div class="card"><div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap"><button class="btn sm" type="button" id="spBack">‹ All employees</button><div class="row" style="gap:6px"><button class="btn sm" type="button" id="spOrient">+ Start an orientation</button><button class="btn sm" type="button" id="spPrint">Print profile</button></div></div>
+  p.innerHTML = `<div class="card"><div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap"><button class="btn sm" type="button" id="spBack">‹ All employees</button><div class="row" style="gap:6px">${X.onb ? `<button class="btn sm" type="button" id="spOnb">🧾 ${X.onb.count(x.id) ? 'Onboarding' : 'Start onboarding'}</button>` : ''}<button class="btn sm" type="button" id="spOrient">+ Start an orientation</button><button class="btn sm" type="button" id="spPrint">Print profile</button></div></div>
     <div class="sfhead"><img src="logo.png" alt=""><div><h2 style="margin:0">${esc(x.name)}${hscRole(x.id) ? ` <span class="tag blue">👷 ${esc(hscRole(x.id))}</span>` : ''}</h2><div class="small muted">${esc([x.position, t.hired ? 'hired ' + dLong(t.hired) : '', x.phone].filter(Boolean).join(' · '))}</div></div></div>
     <div class="sfgrid">
       <div class="sff"><h3 class="sfh">🎓 Orientation & training</h3>${m.orient.length ? `<ul class="tclist">${m.orient.map(r => li(r, ` <span class="small muted">${esc(r.data.ttype || '')}${(r.data.season || []).length ? ' · ' + esc(r.data.season.join(', ')) : ''}${r.data.wSig ? ' · signed' : ' · <b style="color:#c96a12">not signed</b>'}</span>`)).join('')}</ul>` : '<p class="small"><span class="tag amber">No orientation on file</span></p>'}</div>
@@ -809,6 +811,7 @@ function profile(p, x) {
     </div></div>`;
   wireCommon(p);
   $('#spBack', p).onclick = () => { SF.prof = null; X.draw(); };
+  const ob = $('#spOnb', p); if (ob) ob.onclick = () => X.onb.start(x);
   $('#spOrient', p).onclick = () => { const d = newData(FORM('orient')); d.worker = x.name; d.sdate = t.hired || ''; SF.draft = { id: null, type: 'orient', data: d }; SF.view = 'edit'; window.scrollTo(0, 0); X.go('sforms'); };
   $('#spPrint', p).onclick = () => printProfile(x, m);
   $('#spQuiz', p).onclick = () => sendQuiz(X, [x]);
@@ -946,4 +949,11 @@ export function matrixDoc() {
     <header><img src="${new URL('logo.png', location.href).href}" alt=""><div><h1>TRAINING RECORDS MATRIX</h1><div class="sub">Active employees · ${esc(dLong(today()))} · first date / ↻ latest refresh / expiry</div></div><div class="co"><b>${esc(co.name || 'Heninger Landscaping')}</b>${esc(co.address || '4605 1st Street SE, Calgary, AB')}<br>${esc(co.phone || '403-453-1466')}</div></header>
     <table><thead><tr><th>Employee</th>${MX_COLS.map(([l]) => `<th>${esc(l)}</th>`).join('')}<th>Safety quiz</th></tr></thead><tbody>${ppl.map(x => `<tr><td><b>${esc(x.name)}</b>${x.position ? '<br>' + esc(x.position) : ''}</td>${MX_COLS.map(([, re]) => `<td>${cellP(mxCell(x, re))}</td>`).join('')}<td>${(q => q ? esc(dS(new Date(q.at).toISOString().slice(0, 10))) : '')(lastPass(x.id))}</td></tr>`).join('')}</tbody></table>
     <h2>Supervisor training</h2><table><thead><tr><th>Supervisor</th>${SUP_COLS.map(([l]) => `<th>${esc(l)}</th>`).join('')}</tr></thead><tbody>${sup.map(x => `<tr><td><b>${esc(x.name)}</b>${x.position ? '<br>' + esc(x.position) : ''}</td>${SUP_COLS.map(([, re]) => { const c = mxCell(x, re); return `<td>${c.n ? esc(dS(c.ref || c.ini) || '✓') : '<span style="color:#a2410f">Not on file</span>'}</td>`; }).join('')}</tr>`).join('')}</tbody></table></section></body></html>`;
+}
+
+// Facts the onboarding checklist ticks on its own.
+export function onbFacts(pid) {
+  const x = X.people().find(p => p.id === pid) || {}, cs = SF.certs.filter(c => c.pid === pid), nm = (x.name || '').trim().toLowerCase();
+  return { lic: cs.some(c => /driver.s licence/i.test(c.kind || '')), abs: cs.some(c => /abstract/i.test(c.kind || '')), pin: !!x.pinUid,
+    orient: SF.list.some(r => r.type === 'orient' && (r.data.worker || '').trim().toLowerCase() === nm), quiz: !!lastPass(pid), docs: !docTodo(X.people()).some(t => t.p.id === pid) };
 }

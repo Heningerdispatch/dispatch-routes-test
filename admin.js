@@ -8,6 +8,8 @@ import { initDocs, docsTab, openDoc } from './safetydocs.js';
 import { putFile, delFile } from './filestore.js';
 import { inspectHTML, wireInspect } from './safetyforms.js';
 import { initAudit, auditTab, auditNote } from './coraudit.js';
+import { initOnboard, onbRender, onbViewing, onbCount, onbDash, startOnboard } from './onboarding.js';
+import { onbFacts } from './safetyforms.js';
 import { initSafety, safetyTab, safetyOpenCount, safetyDash, corTab, profilesTab, safetyAlerts } from './safetyforms.js';
 import { initTime, timeTab, TIME_VIEWS, empTimeHTML, empTimeWire, empTimeRead, empTimeSave, timeUsersList } from './timeclock.js';
 import { startPO, poTab, poBadge, allPOs, PO_ST } from './purchasing.js';
@@ -118,7 +120,8 @@ function start() {
   sctx.putFile = async f => { const fid = backend.newId('sfiles'), r = await putFile(backend, fid, f); return { fileId: fid, parts: r.parts, name: f.name || 'scan', ftype: f.type || 'application/pdf', at: Date.now() }; };
   sctx.delFile = f => delFile(backend, f.fileId, f.parts);
   sctx.openFile = f => openDoc({ title: f.name, fileId: f.fileId, ftype: f.ftype });
-  initSafety(sctx); initDocs(sctx); initAudit(sctx);
+  sctx.facts = onbFacts; sctx.onb = { viewing: onbViewing, render: onbRender, count: onbCount, dash: onbDash, start: x => startOnboard(x).catch(e => toast(errText(e), 'bad')) };
+  initSafety(sctx); initDocs(sctx); initAudit(sctx); initOnboard(sctx);
   setInterval(() => { if (S.tab === 'dash' || S.tab.startsWith('time')) draw(); }, 60000);
 }
 const running = () => S.events.filter(e => e.active === true).sort((a, b) => (a.startMs || 0) - (b.startMs || 0));
