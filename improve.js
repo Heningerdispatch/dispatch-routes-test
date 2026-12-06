@@ -120,3 +120,9 @@ export async function auditCopies() {
   if (e) out.push({ id: 'trend', t: `${ty} safety trend report`, html: `<!doctype html><html><head><meta charset="utf-8"><style>${(await import('./printkit.js')).PCSS}</style></head><body><section class="pg">${trendHTML(trendData(ty, e))}</section></body></html>` });
   return out;
 }
+// Add an action to a year's plan (used by internal audit findings).
+export async function addPlanAction(year, act) {
+  const cur = P.docs[year] || await X.backend.get('coraudit/plan-' + year).catch(() => null) || { year, actions: [], checkins: {}, eval: {} };
+  const d = { ...cur, year, actions: [...(cur.actions || []), { id: nid(), st: 'open', ...act }], upd: Date.now() }; P.docs[year] = d;
+  await X.backend.set('coraudit/plan-' + year, d);
+}
