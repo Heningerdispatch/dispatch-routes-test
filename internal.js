@@ -50,12 +50,13 @@ export function scoreQ(d, q) {
   return { pts, pct, info };
 }
 export function results(d) {
-  const els = ELEMENTS.map((name, i) => { let avail = 0, got = 0, done = 0, n = 0;
-    ACSA_Q.filter(q => +q.n.split('.')[0] === i + 1).forEach(q => { n++; const s = scoreQ(d, q); if (s.na) { done++; return; } avail += q.pts; if (s.pts != null) { got += s.pts; done++; } });
-    return { i, name, avail, got, pct: avail ? got / avail * 100 : 0, done, n }; });
+  const els = ELEMENTS.map((name, i) => { let avail = 0, got = 0, done = 0, n = 0, sav = 0;
+    ACSA_Q.filter(q => +q.n.split('.')[0] === i + 1).forEach(q => { n++; const s = scoreQ(d, q); if (s.na) { done++; return; } avail += q.pts; if (s.pts != null) { got += s.pts; done++; sav += q.pts; } });
+    return { i, name, avail, got, sav, pct: avail ? got / avail * 100 : 0, done, n }; });
+  const sav = els.reduce((a, e) => a + e.sav, 0);
   const avail = els.reduce((a, e) => a + e.avail, 0), got = els.reduce((a, e) => a + e.got, 0), pct = avail ? got / avail * 100 : 0, need = d.type === 'cert' ? 80 : 60;
   const low = els.filter(e => e.pct < 50), done = els.reduce((a, e) => a + e.done, 0);
-  return { els, avail, got, pct, need, low, done, pass: pct >= need && (d.type !== 'cert' || !low.length) };
+  return { els, avail, got, pct, sav, soFar: sav ? got / sav * 100 : 0, need, low, done, pass: pct >= need && (d.type !== 'cert' || !low.length) };
 }
 const prevOf = d => Object.values(I.list).filter(x => x.year < d.year).sort((a, b) => b.year - a.year)[0] || null;
 
@@ -99,7 +100,7 @@ function iaView(p) {
     <h2 style="margin:8px 0 2px">${d.year} internal COR audit ${fin ? '<span class="tag green">Final</span>' : '<span class="tag amber">In progress</span>'}</h2>
     <p class="small muted" style="margin:0">${d.type === 'cert' ? 'Certification standard' : 'Maintenance year'} · auditors: ${esc((d.auditors || []).map(pname).join(', '))}${d.lead ? ` (lead: ${esc(pname(d.lead))}${d.certNo ? ', cert ' + esc(d.certNo) : ''})` : ''} · ${esc(dLong(d.start))}${d.end ? ' – ' + esc(dLong(d.end)) : ''} · records ${esc(dLong(d.from))} to ${esc(dLong(d.to))}</p>
     <div class="sdtiles" style="margin-top:10px"><div class="sdtile ${r.done < ACSA_Q.length ? 'amber' : 'green'}"><b>${r.done}/${ACSA_Q.length}</b><span>Questions scored</span></div>
-      <div class="sdtile ${!r.done ? '' : r.pass ? 'green' : 'red'}"><b>${r.done ? r.pct.toFixed(1) + '%' : '–'}</b><span>Score so far (need ${r.need}%${d.type === 'cert' ? ', no element under 50%' : ''})</span></div>
+      <div class="sdtile ${!r.done ? '' : r.soFar >= r.need ? 'green' : 'red'}"><b>${r.done ? r.soFar.toFixed(1) + '%' : '–'}</b><span>On the questions scored so far (need ${r.need}%${d.type === 'cert' ? ', no element under 50%' : ''})</span></div>
       <div class="sdtile"><b>${r.got}/${r.avail}</b><span>Points</span></div>${prev ? `<div class="sdtile"><b>${results(prev).pct.toFixed(1)}%</b><span>${prev.year} audit</span></div>` : ''}</div>
     <div class="row" style="gap:4px;margin-top:10px;flex-wrap:wrap">${tabs.map(([k, l]) => `<button class="btn sm ${I.sub === k ? 'primary' : ''}" type="button" data-iasub="${k}">${l}</button>`).join('')}</div></div>
   <div id="iaBody"></div>`;
