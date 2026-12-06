@@ -13,7 +13,7 @@ import { header, printDoc } from './printkit.js';
 
 let X = null;
 const A = { doc: null, ready: false, open: {}, sel: '', f: 'all', s: '', ext: null, extKey: '', busy: false };
-const ST = { '': ['Not started', ''], work: ['Needs work', 'amber'], ready: ['Ready', 'green'], na: ['N/A', 'blue'] };
+const ST = { '': ['Not started', 'grey'], work: ['Needs work', 'amber'], ready: ['Ready', 'green'], na: ['N/A', 'blue'] };
 const METH = { D: 'Documentation', I: 'Interview', O: 'Observation' };
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const dLong = k => k ? new Date(k + 'T12:00').toLocaleDateString('en-CA', { month: 'short', day: 'numeric', year: 'numeric' }) : '';
@@ -124,7 +124,7 @@ export function auditTab(p) {
 function evHTML(n, x, S, D, E, autos) {
   const hide = x.hide || [], au = (autos || []).filter(t => !hide.includes(t)).map(t => [t, autoLine(t, S, D, E)]).filter(([, l]) => l);
   return `<ul class="auev">${au.map(([t, l]) => `<li><button class="link" type="button" data-auact="${esc(l.a)}">${esc(l.txt)}</button> <span class="small muted">(from the app)</span> <button class="link small" type="button" data-auhide="${esc(n)}|${esc(t)}" title="Remove">✕</button></li>`).join('')}
-    ${(x.ev || []).map(it => `<li>${ICON[it.k]} ${it.k === 'note' ? `<span class="pre">${esc(it.t)}</span>` : `<button class="link" type="button" data-auopen="${esc(n)}|${it.id}">${esc(itemText(it, D, S))}</button>`}${it.aud === false ? ' <span class="tag">office only</span>' : ''}
+    ${(x.ev || []).map(it => `<li>${ICON[it.k]} ${it.k === 'note' ? `<span class="pre">${esc(it.t)}</span>` : `<button class="link" type="button" data-auopen="${esc(n)}|${it.id}">${esc(itemText(it, D, S))}</button>`}${it.aud === false ? ' <span class="tag amber">office only</span>' : ''}
       <button class="link small" type="button" data-auvis="${esc(n)}|${it.id}" title="Show to the auditor or keep in the office">${it.aud === false ? 'show to auditor' : 'keep office only'}</button> <button class="link small" type="button" data-audel="${esc(n)}|${it.id}" title="Remove">✕</button></li>`).join('')}
     ${!au.length && !(x.ev || []).length ? '<li class="muted">Nothing attached yet.</li>' : ''}</ul>
     <div class="row" style="gap:4px;flex-wrap:wrap"><button class="btn sm" type="button" data-auadd="${esc(n)}|doc">+ Document</button><button class="btn sm" type="button" data-auadd="${esc(n)}|page">+ Manual page</button><button class="btn sm" type="button" data-auadd="${esc(n)}|form">+ Safety form</button>
@@ -134,7 +134,7 @@ function evHTML(n, x, S, D, E, autos) {
 function qRow(q, S, D, E) {
   const x = A.doc.q[q.n] || {}, st = x.na ? 'na' : x.st || '', open = A.sel === q.n, sc = scoreOf(q.n);
   return `<div class="auq ${open ? 'on' : ''}"><button type="button" class="auqh" data-ausel="${q.n}"><b>${q.n}</b><span>${esc(q.q)}</span>
-      <span class="auqm"><span class="tag">${METH[q.m]}</span> <span class="tag ${ST[st][1]}">${ST[st][0]}</span> <span class="small muted">${sc != null ? sc + '/' : ''}${q.pts} pts</span></span></button>
+      <span class="auqm"><span class="tag grey">${METH[q.m]}</span> <span class="tag ${ST[st][1]}">${ST[st][0]}</span> <span class="small muted">${sc != null ? sc + '/' : ''}${q.pts} pts</span></span></button>
     ${open ? `<div class="auqb">${q.lv ? `<p class="small" style="margin:0 0 6px"><b>Auditor interviews:</b> ${esc(q.lv)}. They ask staff this in person, so make sure people know the answer.</p>` : q.m === 'O' ? '<p class="small" style="margin:0 0 6px"><b>Observation:</b> the auditor checks this on site or in the shop.</p>' : ''}
       <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center"><label class="small">Status <select data-aust="${q.n}" style="width:auto">${Object.entries(ST).filter(([k]) => k !== 'na').map(([k, [l]]) => `<option value="${k}" ${x.st === k && !x.na ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
         <label class="small">Practice score <input type="number" min="0" max="${q.pts}" step="1" data-ausc="${q.n}" value="${x.score ?? ''}" style="width:70px" ${x.na ? 'disabled' : ''}> / ${q.pts}</label>
@@ -144,7 +144,7 @@ function qRow(q, S, D, E) {
 }
 function cRow(c, S, D) {
   const open = A.sel === c.id;
-  return `<div class="auq ${open ? 'on' : ''}"><button type="button" class="auqh" data-ausel="${c.id}"><b>＋</b><span>${esc(c.t)}</span><span class="auqm"><span class="tag">Our item</span> <span class="tag ${ST[c.st || ''][1]}">${ST[c.st || ''][0]}</span></span></button>
+  return `<div class="auq ${open ? 'on' : ''}"><button type="button" class="auqh" data-ausel="${c.id}"><b>＋</b><span>${esc(c.t)}</span><span class="auqm"><span class="tag grey">Our item</span> <span class="tag ${ST[c.st || ''][1]}">${ST[c.st || ''][0]}</span></span></button>
     ${open ? `<div class="auqb"><div class="row" style="gap:8px;flex-wrap:wrap;align-items:center"><label class="small">Status <select data-aust="${c.id}" style="width:auto">${Object.entries(ST).filter(([k]) => k !== 'na').map(([k, [l]]) => `<option value="${k}" ${(c.st || '') === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
       <button class="link small" type="button" data-aucren="${c.id}">Rename</button><button class="link small" type="button" data-aucdel="${c.id}" style="color:#b8323a">Delete this item</button></div>
       <label class="small" style="display:block;margin-top:6px">Notes<textarea data-aunote="${c.id}" rows="2">${esc(c.note || '')}</textarea></label>
