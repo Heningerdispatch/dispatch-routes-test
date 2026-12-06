@@ -81,7 +81,8 @@ async function cardFor(last4, holder) {
   const nice = (holder || '').toLowerCase().replace(/\b\w/g, x => x.toUpperCase());
   if (!c) { c = { id: nid(), name: nice || 'Card ' + last4, last4 }; list.push(c); await X.backend.set('meta/purchasing', { cards: list }, { merge: true }); }
   if (!(A.set.cardAcct || {})[c.id]) { const cc = glList().filter(a => /credit card/i.test(a.type || '') && /:/.test(a.name)), last = (holder || c.name || '').trim().split(/\s+/).pop() || '';
-    const g = cc.find(a => a.name.includes(last4)) || (last ? cc.find(a => a.name.toLowerCase().includes(last.toLowerCase())) : null);
+    const first = ((holder || c.name || '').trim()[0] || '').toLowerCase(), byLast = last ? cc.filter(a => a.name.toLowerCase().includes(last.toLowerCase())) : [];
+    const g = cc.find(a => a.name.includes(last4)) || byLast.find(a => a.name.split(':').pop().trim().toLowerCase().startsWith(first)) || (byLast.length === 1 ? byLast[0] : null);
     if (g) await saveSet({ cardAcct: { ...(A.set.cardAcct || {}), [c.id]: g.name } }); }
   return c;
 }
@@ -153,8 +154,11 @@ async function readPdf(f, from, to) {
   const per = whole.match(/Statement from\s+([A-Za-z]{3}\s+\d{1,2},?\s+\d{4})\s+to\s+([A-Za-z]{3}\s+\d{1,2},?\s+\d{4})/i);
   from = (per && toK(per[1])) || from; to = (per && toK(per[2])) || to;
   const an = whole.match(/Account Number:?\s*([\dX*\s-]{8,})/i), last4 = an ? (an[1].replace(/\D/g, '').slice(-4)) : '';
-  let holder = ''; const ai = rowsAll.findIndex(r => /^\d+\s+\d*\w*\s*(ST|STREET|AVE|AVENUE|RD|ROAD|DR|DRIVE|SE|SW|NE|NW)\b/i.test(r.map(x => x[1]).join(' ').trim()) || /^\d+ .*(STREET|AVENUE|SOUTHEAST|SOUTHWEST)/i.test(r.map(x => x[1]).join(' ').trim()));
-  if (ai > 0) { const ax = rowsAll[ai][0][0]; for (let k = ai - 1; k >= Math.max(0, ai - 4) && !holder; k--) { const prev = rowsAll[k].filter(x => Math.abs(x[0] - ax) < 40).map(x => x[1]).join(' ').trim(); if (/^[A-Za-z .'-]{3,40}$/.test(prev)) holder = prev; } }
+  // Cardholder: the name in the mailing address block (above the company name and street, left column).
+  let holder = ''; const pi = rowsAll.findIndex(r => /\b[A-Z]\d[A-Z]\s?\d[A-Z]\d\b/.test(r.map(x => x[1]).join(' ')));
+  if (pi > 0) { const px = rowsAll[pi].find(x => /[A-Z]\d[A-Z]/.test(x[1]) || /\b(AB|BC|SK|ON)\b/.test(x[1]))?.[0] ?? rowsAll[pi][0][0];
+    for (let k = pi - 1; k >= Math.max(0, pi - 6); k--) { const t2 = rowsAll[k].filter(x => Math.abs(x[0] - px) < 60).map(x => x[1]).join(' ').trim();
+      if (!t2 || /^\d/.test(t2) || /heninger|landscap|\binc\b|\bltd\b|canada/i.test(t2)) continue; if (/^[A-Za-z .'-]{3,40}$/.test(t2) && !/www|contact|website/i.test(t2)) { holder = t2; break; } } }
   const yEnd = to ? +to.slice(0, 4) : new Date().getFullYear(), mEnd = to ? +to.slice(5, 7) : 12;
   const mkDate = (mo, d) => { const y = mo > mEnd ? yEnd - 1 : yEnd; return `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`; };
   const lines = [];
