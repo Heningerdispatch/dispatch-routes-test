@@ -962,7 +962,7 @@ export function onbFacts(pid) {
 export function trendData(year, ext) {
   const from = year + '-01-01', to = year + '-12-31', ms = Array.from({ length: 12 }, (_, i) => `${year}-${String(i + 1).padStart(2, '0')}`);
   const byM = ms.map(m => corLocal(m + '-01', monthEnd(m), ext)), tot = corLocal(from, to, ext);
-  const inc = SF.list.filter(r => r.type === 'incident' && recDate(r) >= from && recDate(r) <= to);
+  const inc = SF.list.filter(r => r.type === 'incident' && recDate(r) >= from && recDate(r) <= to && !((r.data.cls || []).length === 1 && /^Hazard report/.test(r.data.cls[0])));
   const count = (arr) => { const o = {}; arr.forEach(v => { if (v) o[v] = (o[v] || 0) + 1; }); return Object.entries(o).sort((a, b) => b[1] - a[1]); };
   const season = k => { const m = +k.slice(5, 7); return m === 12 || m <= 3 ? 'Winter (Dec–Mar)' : m <= 5 ? 'Spring (Apr–May)' : m <= 9 ? 'Summer (Jun–Sep)' : 'Fall (Oct–Nov)'; };
   const site = SF.list.filter(r => r.type === 'site' && recDate(r) >= from && recDate(r) <= to);

@@ -26,7 +26,7 @@ const SECS = [
   ['Payroll setup (kept with payroll, not in the app)', [['payform', 'Employee Information and Payroll Setup form received'], ['td1', 'Federal and Alberta TD1 forms received'], ['deposit', 'Direct deposit document received and payroll set up'], ['paymail', 'Personal email confirmed and pay statement instructions reviewed']]],
   ['On the employee’s phone', [['emp', 'Contact details and emergency contacts', (o) => !!(o.emp && (o.emp.emerg || []).some(e => e.name))],
     ['ack', 'Employee acknowledgements signed', (o) => !!(o.ack && o.ack.sig)],
-    ['propSig', 'Company property record signed', (o) => !(o.prop || []).some(r => r.item) ? 'na' : !!(o.propAck && o.propAck.sig && o.propAck.ver === (o.propVer || 1))],
+    ['propSig', 'Company property record signed', (o) => !(o.prop || []).some(r => r.item && (r.qty || r.issued)) ? 'na' : !!(o.propAck && o.propAck.sig && o.propAck.ver === (o.propVer || 1))],
     ['ppeSig', 'Deduction authorization signed', (o) => !(o.ppe || []).some(r => r.item && +r.cost) ? 'na' : !!(o.ppeAck && o.ppeAck.sig && o.ppeAck.ver === (o.ppeVer || 1))]]],
   ['Driving (where it applies)', [['lic', 'Driver’s licence checked: class, validity, restrictions (add it with a photo under Training & tickets)', (o, f) => f.lic || undefined], ['abs', 'Driver abstract received and reviewed (add it under Training & tickets)', (o, f) => f.abs || undefined],
     ['absCon', 'Driver abstract consent for Heninger signed (registry request)'], ['insCon', 'Insurance abstract consent signed and sent to the insurance contact']]],
