@@ -74,7 +74,8 @@ function autoLine(tok, S, D, E) {
     case 'near': return act('go:scor', `⚠️ Near misses reported: ${S.local.near || 0} · incident reports: ${S.local.inc || 0}`);
     case 'cor': return act('go:scor', '📊 COR stats page: monthly safety numbers, print or spreadsheet');
     case 'flha': { const c = E && E.c; if (!c) return act('go:flha', '🦺 FLHAs: loading…'); const vis = c.visits.length, fl = c.visits.filter(x => x.flha).length, nk = c.nlog.filter(x => x.kind === 'flha').length;
-      return act('go:flha', `🦺 FLHAs: ${fl} of ${vis} site visits in the HL crew app${vis ? ` (${Math.round(fl / vis * 100)}%)` : ''} · ${nk} in Nektar`); }
+      const pp = S.paper.reduce((a, x) => a + (+x.flha || 0), 0);
+      return act('go:flha', `🦺 FLHAs: ${fl} of ${vis} site visits in the HL crew app${vis ? ` (${Math.round(fl / vis * 100)}%)` : ''} · ${nk} in Nektar${pp ? ` · ${pp} on paper` : ''}`); }
     case 'preuse': { const c = E && E.c; if (!c) return act('go:pre', '🚜 Pre-use inspections: loading…'); const d = c.preuse.filter(x => x.def), fx = d.filter(x => x.fixed).length;
       return act('go:pre', `🚜 Pre-use inspections: ${c.preuse.length} · ${d.length} with defects, ${fx} fixed through a work order`); }
     case 'assets': { const f = E && E.f; return act('go:assets', f ? `🚚 Units on the asset list: ${f.assets} · with a service schedule: ${f.withSvc}` : '🚚 Asset list: loading…'); }
@@ -342,6 +343,7 @@ async function publishPack(quiet) {
     (autos || []).filter(t => !hide.includes(t)).forEach(t => { const l = autoLine(t, S, D, E); if (!l) return; const [k, v] = t.split(':');
       if (k === 'm') out.push(man ? fileItem({ k: 'page', txt: l.txt, p: +v, fileId: man.fileId, ftype: man.ftype || 'application/pdf', title: man.title }, man.fileId) : { k: 'text', txt: l.txt });
       else if (k === 'f') { const l2 = (S.byType[v] || []).slice().sort((a, b) => S.date(b).localeCompare(S.date(a))); l2.forEach(r => forms.set(r.id, r)); out.push({ k: 'forms', txt: l.txt, ids: l2.map(r => ({ id: r.id, t: S.title(r) })) }); }
+      else if (v === 'flha') { out.push({ k: 'text', txt: l.txt }); S.paper.forEach(x => (x.files || []).forEach(f => out.push(fileItem({ k: 'file', txt: `📎 Paper records, ${x.m}: ${f.name}`, fileId: f.fileId, ftype: f.ftype, title: f.name }, f.fileId)))); }
       else if (v === 'certs' || v === 'firstaid') { training = true; out.push({ k: 'snap', txt: l.txt, id: 'training', t: 'Training & tickets records' }); }
       else out.push({ k: 'text', txt: l.txt }); });
     (x.ev || []).filter(it => it.aud !== false).forEach(it => {

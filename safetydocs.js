@@ -133,7 +133,7 @@ function docForm(d) {
 
 /* ---------- PDF viewer (office and crew) ---------- */
 let pdfjsP = null;
-function loadPdfjs() {
+export function loadPdfjs() {
   if (!pdfjsP) pdfjsP = new Promise((res, rej) => { if (window.pdfjsLib) return res(window.pdfjsLib); const s = document.createElement('script'); s.src = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';
     s.onload = () => { window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js'; res(window.pdfjsLib); }; s.onerror = () => { pdfjsP = null; rej(new Error('Couldn’t load the document viewer. Check the connection.')); }; document.head.appendChild(s); });
   return pdfjsP;
