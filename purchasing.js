@@ -8,8 +8,9 @@ import { loadPdfjs } from './safetydocs.js';
 import { header as pkHeader, printDoc as pkPrint, printWin } from './printkit.js';
 
 // Job costs (pick a job site with these) first, then shop & overhead. Old POs may still say "Subcontractor".
-export const JOB_CATS = ['Job materials', 'Job sub-contractor', 'Job equipment rental', 'Job trucking & delivery', 'Job disposal & dump fees', 'Job permits & locates'];
-export const SHOP_CATS = ['Parts & repairs', 'Fuel', 'Salt, sand & ice melt', 'Shop supplies', 'Small tools', 'Equipment rental', 'Safety & PPE', 'Office', 'Other'];
+export const JOB_CATS = ['Materials - Summer', 'Materials - Winter', 'Sub-Contractor - Summer', 'Sub-Contractor - Winter'];
+const seasonMat = () => { const m = new Date().getMonth(); return m >= 10 || m <= 2 ? 'Materials - Winter' : 'Materials - Summer'; };   // Nov–Mar winter
+export const SHOP_CATS = ['Parts & repairs', 'Fuel', 'Shop supplies', 'Small tools', 'Safety & PPE', 'Office', 'Other'];
 export const PO_CATS = [...JOB_CATS, ...SHOP_CATS];
 export const catOpts = (sel, blank) => `${blank ? `<option value="">${blank}</option>` : ''}<optgroup label="For a job site">${JOB_CATS.map(c => `<option ${c === sel ? 'selected' : ''}>${esc(c)}</option>`).join('')}</optgroup><optgroup label="Shop & overhead">${SHOP_CATS.map(c => `<option ${c === sel ? 'selected' : ''}>${esc(c)}</option>`).join('')}</optgroup>${sel && !PO_CATS.includes(sel) ? `<option selected>${esc(sel)}</option>` : ''}`;
 const GST_MODES = [['in', 'Amount includes GST'], ['plus', 'Add GST on top (5%)'], ['none', 'No GST']];
@@ -147,7 +148,7 @@ function poForm(po, pre) {
   const showJ = () => { const v = $('#pfJs').value, s = sites.find(x => x.id === v); $('#pfJc').innerHTML = s ? (s.jobCode ? `Job code <b>${esc(s.jobCode)}</b>` : '<span class="muted">This site has no job code yet (set it under Addresses).</span>') : ''; };
   const showC = () => { const j = $('#pfJs').value, c = $('#pfC').value; $('#pfCm').textContent = JOB_CATS.includes(c) && (!j || j === '__shop') ? 'Pick the job site above so this goes to the right job.' : ''; };
   toggle('#pfVs', '#pfV'); toggle('#pfJs', '#pfJ'); showJ(); showC();
-  $('#pfJs').addEventListener('change', () => { const j = $('#pfJs').value, c = $('#pfC'); if (j && j !== '__shop' && !JOB_CATS.includes(c.value)) c.value = 'Job materials'; showC(); });
+  $('#pfJs').addEventListener('change', () => { const j = $('#pfJs').value, c = $('#pfC'); if (j && j !== '__shop' && !JOB_CATS.includes(c.value)) c.value = seasonMat(); showC(); });
   $('#pfC').onchange = showC;
   const read = () => ({ amt: $('#pfA').value === '' ? '' : Math.round(+$('#pfA').value * 100) / 100, gstMode: $('#pfGm').value });
   const calc = () => {
