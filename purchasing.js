@@ -398,7 +398,7 @@ function printReport(o) {
   const rows = X.pos.filter(p => live(p) && inR(p) && (!key || key(p) === o.v)).sort((a, b) => a.at - b.at), spend = rows.reduce((s, p) => s + finalAmt(p), 0);
   const tax = rows.reduce((s, p) => s + poTotals(p).tax, 0), dl = k => new Date(k + 'T12:00').toLocaleDateString('en-CA', { month: 'short', day: 'numeric', year: 'numeric' });
   const title = o.k === 'job' ? 'Job cost: purchases' : o.k === 'unit' ? 'Unit purchases' : o.k === 'vendor' ? 'Vendor purchases' : o.k === 'cat' ? 'Purchases by category' : 'Purchasing report';
-  const sumT = (l, list) => `<h2>${esc(l)}</h2><table><thead><tr><th>${esc(l.replace(/^By /, ''))}</th><th class="n">POs</th><th class="n">Amount</th><th class="n">Share</th></tr></thead><tbody>${list.map(([k, v]) => `<tr><td>${esc(k)}</td><td class="n">${v.n}</td><td class="n">${money(v.amt)}</td><td class="n">${spend ? Math.round(v.amt / spend * 100) : 0}%</td></tr>`).join('')}</tbody></table>`;
+  const sumT = (l, list) => `<h2>${esc(l)}</h2><table><thead><tr><th>${esc((x => x[0].toUpperCase() + x.slice(1))(l.replace(/^By /, '')))}</th><th class="n">POs</th><th class="n">Amount</th><th class="n">Share</th></tr></thead><tbody>${list.map(([k, v]) => `<tr><td>${esc(k)}</td><td class="n">${v.n}</td><td class="n">${money(v.amt)}</td><td class="n">${spend ? Math.round(v.amt / spend * 100) : 0}%</td></tr>`).join('')}</tbody></table>`;
   const st = Object.entries(PO_ST).map(([k, [l]]) => [l, rows.filter(p => p.status === k)]).filter(([, l]) => l.length);
   const fix = FLAGS.map(([k, l, f]) => [l, rows.filter(f)]).filter(([, l]) => l.length);
   const body = `${pkHeader(title, `${o.v ? esc(o.v) + ' · ' : ''}${esc(dl(o.from))} to ${esc(dl(o.to))}`, CX.company ? CX.company() : {})}
