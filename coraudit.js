@@ -284,7 +284,7 @@ function accessCard() {
 function wireAccess(p) {
   const au = () => (A.doc.auditors = A.doc.auditors || []);
   $('#auPack', p).onclick = () => publishPack();
-  $('#auNew', p).onclick = () => { const d0 = A.doc.audEnd ? new Date(A.doc.audEnd + 'T12:00') : new Date(Date.now() + 30 * 864e5); if (A.doc.audEnd) d0.setDate(d0.getDate() + 7);
+  $('#auNew', p).onclick = () => { const d0 = A.doc.audEnd ? new Date(A.doc.audEnd + 'T12:00') : new Date(Date.now() + 30 * 864e5); if (A.doc.audEnd) d0.setDate(d0.getDate() + 7); if (d0.getTime() < Date.now()) d0.setTime(Date.now() + 30 * 864e5);
     const def = kOf(d0.getTime()), pw = 'HL-' + String(Math.floor(1000 + Math.random() * 9000)) + '-' + Array.from({ length: 4 }, () => 'abcdefghjkmnpqrstuvwxyz'[Math.floor(Math.random() * 23)]).join('');
     X.dialog('Add an external auditor', `<label>Name and company<input id="aaN" placeholder="e.g. Pat Smith, ABC Safety Audits" value="${esc(A.doc.auditor || '')}"></label><label>Their email (this is their sign-in name)<input id="aaE" type="email" autocomplete="off"></label>
       <label>Password you’ll give them<input id="aaP" value="${pw}" autocomplete="off"></label><label>Access until<input id="aaU" type="date" value="${def}"></label>
