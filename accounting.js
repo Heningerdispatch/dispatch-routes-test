@@ -152,9 +152,9 @@ async function readPdf(f, from, to) {
   const toK = s2 => { const m = s2.match(/([A-Za-z]{3})\w*\.?\s+(\d{1,2}),?\s+(\d{4})/); return m && MON[m[1].toLowerCase()] ? `${m[3]}-${String(MON[m[1].toLowerCase()]).padStart(2, '0')}-${m[2].padStart(2, '0')}` : ''; };
   const per = whole.match(/Statement from\s+([A-Za-z]{3}\s+\d{1,2},?\s+\d{4})\s+to\s+([A-Za-z]{3}\s+\d{1,2},?\s+\d{4})/i);
   from = (per && toK(per[1])) || from; to = (per && toK(per[2])) || to;
-  const an = whole.match(/Account Number:?\s*[\dX*\s-]*?(\d{4})\b/i), last4 = an ? an[1] : '';
+  const an = whole.match(/Account Number:?\s*([\dX*\s-]{8,})/i), last4 = an ? (an[1].replace(/\D/g, '').slice(-4)) : '';
   let holder = ''; const ai = rowsAll.findIndex(r => /^\d+\s+\d*\w*\s*(ST|STREET|AVE|AVENUE|RD|ROAD|DR|DRIVE|SE|SW|NE|NW)\b/i.test(r.map(x => x[1]).join(' ').trim()) || /^\d+ .*(STREET|AVENUE|SOUTHEAST|SOUTHWEST)/i.test(r.map(x => x[1]).join(' ').trim()));
-  if (ai > 0) { const ax = rowsAll[ai][0][0], prev = rowsAll[ai - 1].filter(x => Math.abs(x[0] - ax) < 40).map(x => x[1]).join(' ').trim(); if (/^[A-Za-z .'-]{3,40}$/.test(prev)) holder = prev; }
+  if (ai > 0) { const ax = rowsAll[ai][0][0]; for (let k = ai - 1; k >= Math.max(0, ai - 4) && !holder; k--) { const prev = rowsAll[k].filter(x => Math.abs(x[0] - ax) < 40).map(x => x[1]).join(' ').trim(); if (/^[A-Za-z .'-]{3,40}$/.test(prev)) holder = prev; } }
   const yEnd = to ? +to.slice(0, 4) : new Date().getFullYear(), mEnd = to ? +to.slice(5, 7) : 12;
   const mkDate = (mo, d) => { const y = mo > mEnd ? yEnd - 1 : yEnd; return `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`; };
   const lines = [];
