@@ -312,8 +312,8 @@ function settings(B) {
       if (iN >= 0) { rows.slice(1).forEach(r => { if ((r[iN] || '').trim()) out.push({ name: r[iN].trim(), type: iT >= 0 ? (r[iT] || '').trim() : '', num: iU >= 0 ? (r[iU] || '').trim() : '' }); }); return out; } }
     txt.split(/\r?\n/).map(l => l.trim()).filter(Boolean).forEach(l => { const m = l.match(/^(\d{3,6})\s*[-·:]?\s*(.+)$/); out.push(m ? { num: m[1], name: m[2].trim(), type: '' } : { name: l, type: '', num: '' }); }); return out; };
   const setGl = raw => { if (!raw.length) return toast('No accounts found in that', 'bad');
-    // QuickBooks listing names look like "6000 · Repair & Maintenance" and sub-accounts "2030 · Credit Card Payable:...J. Williscroft".
-    const l = raw.map(a => { const m = String(a.name).match(/^([\d.]+)\s*·\s*(.*)$/); return { num: a.num || (m ? m[1] : ''), name: (m ? m[2] : a.name).replace(/:\.{3}/g, ':').trim(), type: a.type || '' }; }).filter(a => a.name);
+    // QuickBooks listing names look like "6000 · Repair & Maintenance"; the number is dropped. Sub-account names are kept exactly as QuickBooks has them ("Credit Card Payable:...A. Koch 6563").
+    const l = raw.map(a => { const m = String(a.name).match(/^([\d.]+)\s*·\s*(.*)$/); return { num: a.num || (m ? m[1] : ''), name: (m ? m[2] : a.name).trim(), type: a.type || '' }; }).filter(a => a.name);
     const find = re => (l.find(a => re.test(a.name)) || {}).name || '', gc = { ...(A.set.glCat || {}) };
     const pre = { 'Parts & repairs': /^repair/i, 'Fuel': /fuel expense - cogs/i, 'Salt, sand & ice melt': /direct material - snow/i, 'Shop supplies': /^shop supplies/i, 'Small tools': /small tools/i, 'Equipment rental': /equipment rental - cogs/i, 'Subcontractor': /^subcontractor expense/i, 'Safety & PPE': /health & safety/i, 'Office': /^office expense/i };
     Object.entries(pre).forEach(([c, re]) => { if (!gc[c]) { const a = l.filter(codable).find(x => re.test(x.name)); if (a) gc[c] = a.name; } });
