@@ -778,15 +778,17 @@ export function profilesTab(p) {
   const ppl = X.people().filter(x => x.active !== false).sort((a, b) => a.name.localeCompare(b.name));
   const x = SF.prof && X.people().find(y => y.id === SF.prof);
   if (x) return profile(p, x);
+  if (SF.matrix) return matrixView(p);
   const y12 = addMonths(today().slice(0, 7), -11) + '-01';
   p.innerHTML = `<div class="card"><h2 style="margin-top:0">Employee safety profiles</h2><p class="small muted" style="margin-top:0">Each employee’s safety record in one place: orientation, tickets and certificates, safety meetings, incidents. Click a name to open their profile.</p>
-    <div class="row" style="gap:8px;flex-wrap:wrap"><input id="spQ" placeholder="Search a name" value="${esc(SF.pq || '')}" style="max-width:240px"><button class="btn sm" type="button" id="spQuizAll">📝 Send the safety quiz to all crew</button></div>
+    <div class="row" style="gap:8px;flex-wrap:wrap"><input id="spQ" placeholder="Search a name" value="${esc(SF.pq || '')}" style="max-width:240px"><button class="btn sm" type="button" id="spQuizAll">📝 Send the safety quiz to all crew</button><button class="btn sm primary" type="button" id="spMatrix">📊 Training matrix</button></div>
     <div class="tscroll" style="margin-top:8px"><table class="t"><thead><tr><th>Employee</th><th>Orientation</th><th>Training & tickets</th><th>Safety meetings (12 months)</th><th>Incidents</th><th>Open action items</th></tr></thead><tbody>
     ${ppl.filter(x => !SF.pq || x.name.toLowerCase().includes(SF.pq.toLowerCase())).map(x => { const m = mine(x.id, x.name), o = m.orient.map(recDate).sort().pop(), exp = m.certs.filter(c => c.expires && c.expires <= addDaysK(today(), 30));
       return `<tr><td><button class="link" type="button" data-prof="${x.id}"><b>${esc(x.name)}</b></button>${hscRole(x.id) ? ` <span class="tag blue" title="${esc(hscRole(x.id))}">👷 ${/Representative/.test(hscRole(x.id)) ? 'H&S Rep' : 'H&S Committee'}</span>` : ''}${x.position ? `<div class="small muted">${esc(x.position)}</div>` : ''}</td>
         <td>${o ? esc(dLong(o)) : '<span class="tag amber">None on file</span>'}</td><td>${m.certs.length}${exp.length ? ` <span class="tag ${exp.some(c => c.expires < today()) ? 'red' : 'amber'}">${exp.length} expiring</span>` : ''}</td>
         <td>${m.meets.filter(r => recDate(r) >= y12).length}</td><td>${m.inc.length || ''}</td><td>${m.acts.length ? `<span class="tag ${m.acts.some(a => a.row.due && a.row.due < today()) ? 'red' : 'amber'}">${m.acts.length}</span>` : ''}</td></tr>`; }).join('')}</tbody></table></div></div>`;
   wireCommon(p);
+  $('#spMatrix', p).onclick = () => { SF.matrix = true; X.draw(); };
   $('#spQuizAll', p).onclick = () => { const crew = ppl.filter(x => ['crew', 'shop'].includes(x.group) || (!x.group && x.role !== 'admin')); if (!crew.length) return toast('No crew found', 'bad'); if (confirm(`Send the ${QUIZ.length}-question safety quiz to ${crew.length} crew members?`)) sendQuiz(X, crew); };
   const q = $('#spQ', p); q.oninput = () => { SF.pq = q.value; clearTimeout(SF.pqt); SF.pqt = setTimeout(() => { X.draw(); setTimeout(() => { const n = $('#spQ'); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }, 0); }, 400); };
 }
@@ -891,7 +893,8 @@ export function auditSafety(from, to) {
 }
 export const RENEW_KINDS = RENEW;
 // Training & tickets for everyone active, as one printable page (a copy for the COR auditor).
-export function trainingDoc() {
+export function trainingDoc() { return matrixDoc(); }
+function trainingDocOld() {
   const co = X.company() || {}, ppl = X.people().filter(p => p.active !== false).sort((a, b) => (a.name || '').localeCompare(b.name || ''));
   const rows = ppl.map(p => { const cs = SF.certs.filter(c => c.pid === p.id).sort((a, b) => (a.kind || '').localeCompare(b.kind || ''));
     return `<tr><td><b>${esc(p.name)}</b>${hscRole(p.id) ? '<br><small>' + esc(hscRole(p.id)) + '</small>' : ''}${(p.time || {}).hired ? '<br><small>Hired ' + esc(dLong(p.time.hired)) + '</small>' : ''}</td><td>${cs.length ? cs.map(c => `${esc(c.kind)}${c.issued ? ' · ' + esc(dLong(c.issued)) : ''}${c.expires ? ` · <span class="${c.expires < today() ? 'no' : ''}">expires ${esc(dLong(c.expires))}</span>` : ''}`).join('<br>') : '<span style="color:#9aa">None on file</span>'}</td>
@@ -899,4 +902,48 @@ export function trainingDoc() {
   return `<!doctype html><html><head><meta charset="utf-8"><title>Training records</title><style>${PCSS}</style></head><body><section class="pg">
     <header><img src="${new URL('logo.png', location.href).href}" alt=""><div><h1>TRAINING &amp; TICKETS</h1><div class="sub">Active employees · ${esc(dLong(today()))}</div></div><div class="co"><b>${esc(co.name || 'Heninger Landscaping')}</b>${esc(co.address || '4605 1st Street SE, Calgary, AB')}<br>${esc(co.phone || '403-453-1466')}</div></header>
     <table><thead><tr><th style="width:28%">Employee</th><th>Training, tickets &amp; certificates</th><th style="width:16%">Safety quiz</th></tr></thead><tbody>${rows}</tbody></table></section></body></html>`;
+}
+
+/* ---------- Training matrix ----------
+   Built from each person's certificates and orientation forms, laid out like the office's Training Records Matrix:
+   initial date, latest refresh and expiry for each kind of training; and a second table for supervisors' leadership training. */
+const MX_COLS = [['Orientation', null], ['Equipment training', /equipment training|skid steer|forklift|loader|excavator|chainsaw|operator/i], ['WHMIS', /whmis/i], ['First Aid', /first aid/i],
+  ['Ground Disturbance', /ground disturbance/i], ['Task specific training', /task specific|fall protection|traffic control|flagger|pesticide|h2s|harassment/i], ['Driver’s licence', /driver.s licence/i], ['Driver’s abstract', /abstract/i]];
+const SUP_COLS = [['Formal hazard assessment training', /formal hazard assessment training/i], ['Inspection training', /inspection training/i], ['Investigation training', /investigation training/i]];
+const isSup = x => /foreman|supervisor|manager|lead|coordinator/i.test(x.position || '') || x.role === 'admin' || ['owner', 'office', 'ops', 'shop'].includes(x.group);
+function mxCell(x, re) {
+  if (!re) { const o = SF.list.filter(r => r.type === 'orient' && (r.data.worker || '').trim().toLowerCase() === (x.name || '').trim().toLowerCase()).map(recDate).filter(Boolean).sort(), rc = SF.certs.filter(c => c.pid === x.id && /orientation refresher/i.test(c.kind));
+    const ini = o[0] || '', ref = [...o.slice(1), ...rc.map(c => c.issued)].filter(Boolean).sort().pop() || '', exp = rc.map(c => c.expires).filter(Boolean).sort().pop() || '';
+    return { ini, ref, exp, n: o.length + rc.length }; }
+  const cs = SF.certs.filter(c => c.pid === x.id && re.test(c.kind || '')), is = cs.map(c => c.issued).filter(Boolean).sort();
+  return { ini: is[0] || '', ref: is.length > 1 ? is[is.length - 1] : '', exp: cs.map(c => c.expires).filter(Boolean).sort().pop() || '', n: cs.length, kinds: [...new Set(cs.map(c => c.kind))] };
+}
+const dS = k => k ? new Date(k + 'T12:00').toLocaleDateString('en-CA', { month: 'short', day: 'numeric', year: '2-digit' }) : '';
+function matrixData() {
+  const ppl = X.people().filter(x => x.active !== false).sort((a, b) => a.name.localeCompare(b.name)), t = today(), soon = addDaysK(t, 30);
+  const st = c => !c.n ? 'none' : c.exp && c.exp < t ? 'red' : c.exp && c.exp <= soon ? 'amber' : 'ok';
+  return { ppl, sup: ppl.filter(isSup), st };
+}
+function matrixView(p) {
+  const { ppl, sup, st } = matrixData();
+  const cellHTML = c => c.n ? `<div class="mx ${st(c)}"><span>${esc(dS(c.ini) || '✓')}</span>${c.ref ? `<span>↻ ${esc(dS(c.ref))}</span>` : ''}${c.exp ? `<span>⏳ ${esc(dS(c.exp))}</span>` : ''}</div>` : '<span class="muted">–</span>';
+  p.innerHTML = `<div class="card"><div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap"><button class="btn sm" type="button" id="mxBack">‹ All employees</button><button class="btn sm" type="button" id="mxPrint">🖨 Print matrix</button></div>
+    <h2 style="margin:8px 0 2px">Training matrix</h2><p class="small muted" style="margin:0 0 8px">From each person’s training, tickets and certificates and their orientation forms. Each box: first date · ↻ latest refresh · ⏳ expiry. <span class="tag red">expired</span> <span class="tag amber">expires within 30 days</span>. Click a name to add or update.</p>
+    <div class="tscroll"><table class="t mxt"><thead><tr><th>Employee</th>${MX_COLS.map(([l]) => `<th>${esc(l)}</th>`).join('')}</tr></thead><tbody>
+      ${ppl.map(x => `<tr><td><button class="link" type="button" data-prof="${x.id}"><b>${esc(x.name)}</b></button>${x.position ? `<div class="small muted">${esc(x.position)}</div>` : ''}</td>${MX_COLS.map(([, re]) => `<td>${cellHTML(mxCell(x, re))}</td>`).join('')}</tr>`).join('')}</tbody></table></div></div>
+    <div class="card"><h3 style="margin-top:0">Supervisor training</h3><p class="small muted" style="margin-top:0">Training to lead formal hazard assessments, inspections and investigations (COR audit questions 4.14 to 4.16). Shows managers, supervisors, foremen and office staff. Add it on their profile as “Formal Hazard Assessment Training (leading)”, “Inspection Training (leading)” or “Investigation Training (leading)”.</p>
+    <div class="tscroll"><table class="t mxt"><thead><tr><th>Supervisor</th>${SUP_COLS.map(([l]) => `<th>${esc(l)}</th>`).join('')}</tr></thead><tbody>
+      ${sup.map(x => `<tr><td><button class="link" type="button" data-prof="${x.id}"><b>${esc(x.name)}</b></button>${x.position ? `<div class="small muted">${esc(x.position)}</div>` : ''}</td>${SUP_COLS.map(([, re]) => { const c = mxCell(x, re); return `<td>${c.n ? `<span class="tag green">✓</span> ${esc(dS(c.ref || c.ini))}` : '<span class="tag amber">Not on file</span>'}</td>`; }).join('')}</tr>`).join('') || '<tr><td colspan="4" class="muted">No supervisors found. Set each person’s position in People.</td></tr>'}</tbody></table></div></div>`;
+  wireCommon(p);
+  $('#mxBack', p).onclick = () => { SF.matrix = false; X.draw(); };
+  $('#mxPrint', p).onclick = () => { const w = window.open('', '_blank'); if (!w) return toast('Allow pop-ups for this page to print', 'bad'); w.document.write(matrixDoc() + '<script>window.onload=()=>setTimeout(()=>print(),400)<\/script>'); w.document.close(); };
+}
+// Printable matrix (also the auditor's copy of the training records).
+export function matrixDoc() {
+  const { ppl, sup, st } = matrixData(), co = X.company() || {};
+  const cellP = c => c.n ? `<span style="${st(c) === 'red' ? 'color:#a2410f;font-weight:700' : st(c) === 'amber' ? 'color:#b06010' : ''}">${esc(dS(c.ini) || '✓')}${c.ref ? '<br>↻ ' + esc(dS(c.ref)) : ''}${c.exp ? '<br>exp ' + esc(dS(c.exp)) : ''}</span>` : '';
+  return `<!doctype html><html><head><meta charset="utf-8"><title>Training records matrix</title><style>${PCSS}td,th{font-size:10px}@page{size:letter landscape;margin:0}</style></head><body><section class="pg">
+    <header><img src="${new URL('logo.png', location.href).href}" alt=""><div><h1>TRAINING RECORDS MATRIX</h1><div class="sub">Active employees · ${esc(dLong(today()))} · first date / ↻ latest refresh / expiry</div></div><div class="co"><b>${esc(co.name || 'Heninger Landscaping')}</b>${esc(co.address || '4605 1st Street SE, Calgary, AB')}<br>${esc(co.phone || '403-453-1466')}</div></header>
+    <table><thead><tr><th>Employee</th>${MX_COLS.map(([l]) => `<th>${esc(l)}</th>`).join('')}<th>Safety quiz</th></tr></thead><tbody>${ppl.map(x => `<tr><td><b>${esc(x.name)}</b>${x.position ? '<br>' + esc(x.position) : ''}</td>${MX_COLS.map(([, re]) => `<td>${cellP(mxCell(x, re))}</td>`).join('')}<td>${(q => q ? esc(dS(new Date(q.at).toISOString().slice(0, 10))) : '')(lastPass(x.id))}</td></tr>`).join('')}</tbody></table>
+    <h2>Supervisor training</h2><table><thead><tr><th>Supervisor</th>${SUP_COLS.map(([l]) => `<th>${esc(l)}</th>`).join('')}</tr></thead><tbody>${sup.map(x => `<tr><td><b>${esc(x.name)}</b>${x.position ? '<br>' + esc(x.position) : ''}</td>${SUP_COLS.map(([, re]) => { const c = mxCell(x, re); return `<td>${c.n ? esc(dS(c.ref || c.ini) || '✓') : '<span style="color:#a2410f">Not on file</span>'}</td>`; }).join('')}</tr>`).join('')}</tbody></table></section></body></html>`;
 }
