@@ -16,7 +16,11 @@ export const poTotals = po => { const sub = (po.lines || []).reduce((s, l) => s 
 const finalAmt = po => po.recv && po.recv.amount != null ? +po.recv.amount : poTotals(po).total;
 const stTag = po => { const [l, c] = PO_ST[po.status] || [po.status, 'grey']; return `<span class="tag ${c}">${esc(l)}</span>`; };
 
-const X = { pos: [], vendors: [], gcfg: groupsCfg(null), unsubs: [], filter: 'open', q: '' };
+const X = { pos: [], vendors: [], gcfg: groupsCfg(null), unsubs: [], filter: 'open', q: '', pm: {} };
+// How a PO is paid: on account (the vendor bills us) or one of the company credit cards (meta/purchasing.cards: [{ id, name, last4 }]).
+export const payTxt = po => po.pay === 'card' ? `Credit card${po.cardName ? ': ' + po.cardName : ''}` : po.pay === 'account' ? 'On account' : '';
+export const poCards = () => (X.pm.cards || []);
+export const poCanBooks = () => !!(CX && myGroup().poBooks);
 let CX = null;
 const me = () => CX.me();
 const mePerson = () => CX.people().find(p => p.id === me()) || {};
@@ -26,11 +30,13 @@ const posFor = () => { resub(); return myGroup().poAll ? X.pos : X.pos.filter(p 
 // Waiting for me: over the requester's own limit, within mine, and not my own request.
 const waitingForMe = () => X.pos.filter(p => p.status === 'pending' && p.by !== me() && canApprove(X.gcfg, mePerson(), poTotals(p).total));
 export const allPOs = () => X.pos;
+export const setPOStatus = (po, st, what, extra) => setSt(po, st, what, extra);
 export const poBadge = () => { resub(); return waitingForMe().length; };
 
 export function startPO(ctx) {
   stopPO(); CX = ctx; const be = ctx.backend, fail = () => {};
   X.unsubs.push(be.watch('meta/groups', d => { X.gcfg = groupsCfg(d); resub(); ctx.changed && ctx.changed(); }, () => resub()));
+  X.unsubs.push(be.watch('meta/purchasing', d => { X.pm = d || {}; }, () => {}));
   X.unsubs.push(be.watchList('vendors', [], vs => { X.vendors = vs.sort((a, b) => a.name.localeCompare(b.name)); }, fail));
   return stopPO;
 }
@@ -60,7 +66,7 @@ function dlg(title, body, buttons) {
 function listHTML(rows) {
   return rows.length ? `<div class="polist">${rows.map(p => { const t = poTotals(p); return `<button type="button" class="poitem" data-po="${p.id}">
     <div class="row" style="justify-content:space-between;gap:6px"><b>${esc(p.no || 'PO')} · ${esc(p.vendor || '')}</b><span>${money(finalAmt(p))}</span></div>
-    <div class="small muted">${esc(day(p.at))} · ${esc(pn(p.by))} · ${esc(p.cat || '')}${p.jobCode ? ' · ' + esc(p.jobCode) : ''}${p.job ? ' · ' + esc(p.job) : ''}${p.unit ? ' · ' + esc(p.unit) : ''}</div><div>${stTag(p)}${p.nPh ? ` <span class="small muted">📎 ${p.nPh}</span>` : ''}</div></button>`; }).join('')}</div>` : '<p class="muted">None.</p>';
+    <div class="small muted">${esc(day(p.at))} · ${esc(pn(p.by))} · ${esc(p.cat || '')}${p.jobCode ? ' · ' + esc(p.jobCode) : ''}${p.job ? ' · ' + esc(p.job) : ''}${p.unit ? ' · ' + esc(p.unit) : ''}${p.pay === 'card' ? ' · 💳' : ''}</div><div>${stTag(p)}${p.nPh ? ` <span class="small muted">📎 ${p.nPh}</span>` : ''}</div></button>`; }).join('')}</div>` : '<p class="muted">None.</p>';
 }
 const FILTERS = [['open', 'Open'], ['mine', 'Mine'], ['wait', 'Waiting for me'], ['books', 'To enter in QuickBooks'], ['all', 'All']];
 function filtered() {
@@ -121,6 +127,7 @@ function poForm(po, pre) {
       <div><label class="f" for="pfUs">Unit / equipment (optional)</label><select id="pfUs"><option value="">None</option>${CATS.map(c => { const l = units.filter(a => (a.cat || 'Other') === c); return l.length ? `<optgroup label="${esc(c)}">${l.map(a => `<option value="${esc(a.unit)}" ${po.unit === a.unit ? 'selected' : ''}>${esc(a.unit + ' · ' + assetLabel(a))}</option>`).join('')}</optgroup>` : ''; }).join('')}
         ${(() => { const rest = units.filter(a => !CATS.includes(a.cat || 'Other')); return rest.length ? `<optgroup label="Other">${rest.map(a => `<option value="${esc(a.unit)}" ${po.unit === a.unit ? 'selected' : ''}>${esc(a.unit + ' · ' + assetLabel(a))}</option>`).join('')}</optgroup>` : ''; })()}<option value="__other" ${unitIn ? 'selected' : ''}>Something else (type it)</option></select>
         <input id="pfU" value="${esc(unitIn ? po.unit : '')}" placeholder="Unit #" ${unitIn ? '' : 'hidden'} style="margin-top:6px"><div class="small muted" id="pfUl"></div></div></div>
+    <label class="f" for="pfPay">Payment</label><select id="pfPay"><option value="account" ${po.pay !== 'card' ? 'selected' : ''}>On account (the vendor bills us)</option>${poCards().map(c => `<option value="card:${esc(c.id)}" ${po.pay === 'card' && po.card === c.id ? 'selected' : ''}>Credit card: ${esc(c.name)}${c.last4 ? ' ••' + esc(c.last4) : ''}</option>`).join('')}<option value="card:" ${po.pay === 'card' && !po.card ? 'selected' : ''}>Credit card (another card)</option></select>
     <label class="f">Items</label><div class="polines" id="pfL">${po.lines.map(lineRow).join('')}</div><button class="btn sm" id="pfAdd" type="button">+ Add item</button>
     <label class="chk" style="margin-top:10px"><input type="checkbox" id="pfG" ${po.gst === false ? '' : 'checked'}> Add GST (5%)</label>
     <div class="pototal" id="pfT"></div>
@@ -150,7 +157,8 @@ function poForm(po, pre) {
     if (!lines.length || lines.some(l => !l.desc)) return toast('Each item needs a description', 'bad');
     const js = $('#pfJs').value, site = sites.find(x => x.id === js), job = site ? site.name : js === '__shop' ? 'Shop / overhead' : js === '__other' ? $('#pfJ').value.trim() : '';
     const uv = unitVal(), asset = assetByUnit(uv);
-    const data = { vendor, cat: $('#pfC').value, unit: asset ? asset.unit : uv, assetId: asset ? asset.id : null, woId: po.woId || null, woNo: po.woNo || null, job, jobCode: site ? (site.jobCode || '') : '', siteId: site ? site.id : null, lines, gst: $('#pfG').checked, notes: $('#pfN').value.trim(), urgent: false };
+    const data = { vendor, cat: $('#pfC').value, unit: asset ? asset.unit : uv, assetId: asset ? asset.id : null, woId: po.woId || null, woNo: po.woNo || null, job, jobCode: site ? (site.jobCode || '') : '', siteId: site ? site.id : null, lines, gst: $('#pfG').checked, notes: $('#pfN').value.trim(), urgent: false,
+      ...(pv => { const [k, id] = pv.split(':'), c = poCards().find(x => x.id === id); return k === 'card' ? { pay: 'card', card: id || '', cardName: c ? c.name + (c.last4 ? ' ••' + c.last4 : '') : '' } : { pay: 'account', card: '', cardName: '' }; })($('#pfPay').value) };
     const t = poTotals(data); data.total = Math.round(t.total * 100) / 100;
     const btns = $$('#poDlg .df button'); btns.forEach(b => b.disabled = true);
     try {
@@ -181,7 +189,7 @@ export function openPO(id) {
   const canEdit = ['pending', 'approved'].includes(po.status) && (mine || g.poAll && g.limit !== 0);
   const canRecv = po.status === 'approved' && (mine || g.poReceive);
   const body = `<div class="row" style="justify-content:space-between"><div><b style="font-size:1.15rem">${esc(po.no)}</b> · ${esc(po.vendor)}</div><div>${stTag(po)}</div></div>
-    <div class="small muted">${esc(po.cat || '')}${po.jobCode ? ' · <b>' + esc(po.jobCode) + '</b>' : ''}${po.job ? ' · ' + esc(po.job) : ''}${po.unit ? ' · ' + esc(po.unit) : ''} · requested by ${esc(pn(po.by))} ${esc(day(po.at))} ${esc(t12(po.at))}</div>
+    <div class="small muted">${esc(po.cat || '')}${po.jobCode ? ' · <b>' + esc(po.jobCode) + '</b>' : ''}${po.job ? ' · ' + esc(po.job) : ''}${po.unit ? ' · ' + esc(po.unit) : ''}${payTxt(po) ? ' · 💳 ' + esc(payTxt(po)) : ''} · requested by ${esc(pn(po.by))} ${esc(day(po.at))} ${esc(t12(po.at))}</div>
     ${po.status === 'approved' ? `<div class="banner info" style="margin-top:8px">Approved. Give the vendor PO number <b>${esc(po.no)}</b>, then tap <b>Received</b> and add a photo of the receipt.</div>` : ''}
     ${po.status === 'pending' ? `<div class="banner warn" style="margin-top:8px">Waiting for approval. Needs someone with a limit of ${money(t.total)} or more.</div>` : ''}
     <table class="t" style="margin-top:8px"><thead><tr><th>Item</th><th style="text-align:right">Qty</th><th style="text-align:right">Each</th><th style="text-align:right">Amount</th></tr></thead><tbody>
@@ -202,7 +210,6 @@ export function openPO(id) {
   if (canAp) { btns.push({ label: 'Not approved', cls: 'danger', run: () => reject(po) }); btns.push({ label: 'Approve', cls: 'primary', run: () => setSt(po, 'approved', 'Approved') }); }
   if (canRecv) btns.push({ label: 'Received', cls: 'primary', run: () => receive(po) });
   if (!['cancelled'].includes(po.status) && (mine || g.poReceive || g.poBooks || g.poAll)) btns.push({ label: '📷 Add photo or file', run: () => addPhotos(po) });
-  if (po.status === 'received' && g.poBooks) btns.push({ label: 'Entered in QuickBooks', cls: 'primary', run: () => books(po) });
   if (CX.app !== 'crew') btns.push({ label: 'Close' });
   const d = dlg(`Purchase order ${po.no}`, body, btns); d.classList.add('podlg'); X.view = () => openPO(id);
   if ((po.photo || po.nPh) && $('#poPh')) Promise.all([po.photo ? CX.backend.get('pophotos/' + po.id) : null, ...Array.from({ length: po.nPh || 0 }, (_, i) => CX.backend.get(`pophotos/${po.id}~${i + 1}`))])
@@ -264,7 +271,7 @@ function addPhotos(po) {
   } }]);
   wirePhotos(po, imgs);
 }
-function books(po) {
+export function books(po) {
   dlg(`Entered in QuickBooks: ${po.no}`, `<label class="f" for="bkR">QuickBooks bill # or reference (optional)</label><input id="bkR">`,
     [{ label: 'Back', run: () => openPO(po.id) }, { label: 'Mark entered', cls: 'primary', run: async () => { await setSt(po, 'closed', 'Entered in QuickBooks', { books: { by: me(), at: Date.now(), ref: $('#bkR').value.trim() } }); openPO(po.id); } }]);
 }
@@ -291,7 +298,7 @@ function printPO(po) {
     <header><img src="${logo}" alt=""><div><h1>Purchase Order ${esc(po.no)}</h1><div>${esc(new Date(po.at).toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' }))}</div></div>
     <div class="co"><b>${esc(co.name || 'Heninger Landscaping')}</b><br>${esc(co.phone || '403-453-1466')}<br>${esc(co.email || 'admin@heningerlandscaping.com')}</div></header>
     <div class="meta"><div><b>Vendor:</b> ${esc(po.vendor)}</div><div><b>Requested by:</b> ${esc(pn(po.by))}</div><div><b>Category:</b> ${esc(po.cat || '')}</div><div><b>Job / unit:</b> ${esc([po.jobCode, po.job, po.unit].filter(Boolean).join(' · '))}</div>
-      <div><b>Status:</b> ${esc((PO_ST[po.status] || [po.status])[0])}</div><div><b>Approved by:</b> ${esc(appr ? pn(appr.by) + ' · ' + day(appr.at) : '')}</div></div>
+      <div><b>Payment:</b> ${esc(payTxt(po))}</div><div><b>Status:</b> ${esc((PO_ST[po.status] || [po.status])[0])}</div><div><b>Approved by:</b> ${esc(appr ? pn(appr.by) + ' · ' + day(appr.at) : '')}</div></div>
     <table><thead><tr><th>Item</th><th class="n">Qty</th><th class="n">Each</th><th class="n">Amount</th></tr></thead><tbody>${(po.lines || []).map(l => `<tr><td>${esc(l.desc)}</td><td class="n">${esc(l.qty)}</td><td class="n">${money(l.price)}</td><td class="n">${money(l.qty * l.price)}</td></tr>`).join('')}
     <tr><td colspan="3" class="n">Subtotal</td><td class="n">${money(t.sub)}</td></tr><tr><td colspan="3" class="n">GST</td><td class="n">${money(t.tax)}</td></tr><tr><th colspan="3" class="n">Total</th><th class="n">${money(t.total)}</th></tr></tbody></table>
     ${po.notes ? `<p><b>Notes:</b> ${esc(po.notes)}</p>` : ''}<p style="margin-top:30px">Please quote <b>${esc(po.no)}</b> on your invoice.</p><script>setTimeout(()=>print(),400)<\/script></body></html>`);
@@ -299,9 +306,9 @@ function printPO(po) {
 }
 function exportCsv(rows) {
   const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
-  const head = ['PO #', 'Date', 'Vendor', 'Requested by', 'Category', 'Job code', 'Job / site', 'Unit', 'Items', 'Subtotal', 'GST', 'PO total', 'Final amount', 'Invoice #', 'Status', 'Approved by', 'Received', 'Entered in QuickBooks', 'QB reference'];
+  const head = ['PO #', 'Date', 'Vendor', 'Requested by', 'Category', 'Payment', 'Job code', 'Job / site', 'Unit', 'Items', 'Subtotal', 'GST', 'PO total', 'Final amount', 'Invoice #', 'Status', 'Approved by', 'Received', 'Entered in QuickBooks', 'QB reference'];
   const lines = rows.map(p => { const t = poTotals(p), ap = (p.log || []).filter(l => /approved/i.test(l.what) && !/not approved/i.test(l.what)).pop();
-    return [p.no, new Date(p.at).toLocaleDateString(), p.vendor, pn(p.by), p.cat, p.jobCode || '', p.job, p.unit, (p.lines || []).map(l => `${l.qty} x ${l.desc}`).join('; '), t.sub.toFixed(2), t.tax.toFixed(2), t.total.toFixed(2), finalAmt(p).toFixed(2),
+    return [p.no, new Date(p.at).toLocaleDateString(), p.vendor, pn(p.by), p.cat, payTxt(p), p.jobCode || '', p.job, p.unit, (p.lines || []).map(l => `${l.qty} x ${l.desc}`).join('; '), t.sub.toFixed(2), t.tax.toFixed(2), t.total.toFixed(2), finalAmt(p).toFixed(2),
       p.recv ? p.recv.inv : '', (PO_ST[p.status] || [p.status])[0], ap ? pn(ap.by) : '', p.recv ? new Date(p.recv.at).toLocaleDateString() : '', p.books ? new Date(p.books.at).toLocaleDateString() : '', p.books ? p.books.ref : ''].map(q).join(','); });
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([[head.map(q).join(','), ...lines].join('\r\n')], { type: 'text/csv' }));
   a.download = `purchase-orders-${new Date().toISOString().slice(0, 10)}.csv`; a.click();
