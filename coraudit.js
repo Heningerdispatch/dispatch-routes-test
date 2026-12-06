@@ -40,7 +40,7 @@ function elStats(ei) {
   let avail = 0, got = 0, scored = 0;
   qs.forEach(q => { const x = A.doc.q[q.n] || {}; if (x.na) return; avail += q.pts; const s = scoreOf(q.n); if (s != null) { got += Math.min(s, q.pts); scored++; } });
   const all = qs.length + cus.length, ready = qs.filter(q => ['ready', 'na'].includes((A.doc.q[q.n] || {}).st)).length + cus.filter(c => c.st === 'ready').length;
-  return { avail, got, pct: avail ? Math.round(got / avail * 100) : 0, scored, n: qs.length, all, ready };
+  return { avail, got, pct: avail ? Math.round(got / avail * 100) : 0, scored, nq: qs.length, all, ready };
 }
 
 /* ---------- Where the evidence is (from the app) ---------- */
@@ -125,7 +125,7 @@ function evHTML(n, x, S, D, E, autos) {
   const hide = x.hide || [], au = (autos || []).filter(t => !hide.includes(t)).map(t => [t, autoLine(t, S, D, E)]).filter(([, l]) => l);
   return `<ul class="auev">${au.map(([t, l]) => `<li><button class="link" type="button" data-auact="${esc(l.a)}">${esc(l.txt)}</button> <span class="small muted">(from the app)</span> <button class="link small" type="button" data-auhide="${esc(n)}|${esc(t)}" title="Remove">✕</button></li>`).join('')}
     ${(x.ev || []).map(it => `<li>${ICON[it.k]} ${it.k === 'note' ? `<span class="pre">${esc(it.t)}</span>` : `<button class="link" type="button" data-auopen="${esc(n)}|${it.id}">${esc(itemText(it, D, S))}</button>`}${it.aud === false ? ' <span class="tag">office only</span>' : ''}
-      <button class="link small" type="button" data-auvis="${esc(n)}|${it.id}" title="Show to the auditor or keep in the office">${it.aud === false ? '👁 show auditor' : '🔒 office only'}</button> <button class="link small" type="button" data-audel="${esc(n)}|${it.id}" title="Remove">✕</button></li>`).join('')}
+      <button class="link small" type="button" data-auvis="${esc(n)}|${it.id}" title="Show to the auditor or keep in the office">${it.aud === false ? 'show to auditor' : 'keep office only'}</button> <button class="link small" type="button" data-audel="${esc(n)}|${it.id}" title="Remove">✕</button></li>`).join('')}
     ${!au.length && !(x.ev || []).length ? '<li class="muted">Nothing attached yet.</li>' : ''}</ul>
     <div class="row" style="gap:4px;flex-wrap:wrap"><button class="btn sm" type="button" data-auadd="${esc(n)}|doc">+ Document</button><button class="btn sm" type="button" data-auadd="${esc(n)}|page">+ Manual page</button><button class="btn sm" type="button" data-auadd="${esc(n)}|form">+ Safety form</button>
       <label class="btn sm">+ File or photo<input type="file" hidden data-aufile="${esc(n)}" accept="application/pdf,image/*"></label><button class="btn sm" type="button" data-auadd="${esc(n)}|link">+ Link</button><button class="btn sm" type="button" data-auadd="${esc(n)}|note">+ Note</button>
@@ -244,7 +244,7 @@ function doPrint({ inner, off, el }) {
   const cover = `<section class="pg page">${header('COR audit binder', `ACSA 2023 audit instrument · ${d.type === 'maint' ? 'maintenance year' : 'certification audit'} · records ${esc(dLong(from))} to ${esc(dLong(to))}`, co)}
     ${d.auditor ? `<p><b>Auditor:</b> ${esc(d.auditor)}</p>` : ''}
     <table><thead><tr><th>Element</th><th class="n">Questions</th><th class="n">Points</th>${inner ? '<th class="n">Ready</th><th class="n">Practice score</th>' : ''}</tr></thead><tbody>
-    ${els.map(e => `<tr><td>${e.i + 1}. ${esc(e.n)}</td><td class="n">${e.n}</td><td class="n">${e.avail}</td>${inner ? `<td class="n">${e.ready}/${e.all}</td><td class="n">${e.scored ? e.got + ' (' + e.pct + '%)' : ''}</td>` : ''}</tr>`).join('')}</tbody></table>
+    ${els.map(e => `<tr><td>${e.i + 1}. ${esc(e.n)}</td><td class="n">${e.nq}</td><td class="n">${e.avail}</td>${inner ? `<td class="n">${e.ready}/${e.all}</td><td class="n">${e.scored ? e.got + ' (' + e.pct + '%)' : ''}</td>` : ''}</tr>`).join('')}</tbody></table>
     <p class="small muted">D = documentation, I = interview, O = observation. Evidence marked “from the app” is kept in the HL Office app and can be shown on screen or printed.</p></section>`;
   const body = els.map(e => `<section class="pg page"><h2 style="font-size:15px">${e.i + 1}. ${esc(e.n)}</h2>
     ${ACSA_Q.filter(q => +q.n.split('.')[0] === e.i + 1).map(q => { const x = d.q[q.n] || {}, st = x.na ? 'na' : x.st || '', sc = scoreOf(q.n);
