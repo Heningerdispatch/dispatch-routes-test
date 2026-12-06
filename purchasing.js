@@ -395,7 +395,7 @@ function allocate(po) {
       try { await CX.backend.update('pos/' + po.id, { ...data, log: [...(po.log || []), { by: me(), at: Date.now(), what: 'Allocated: ' + (what.join(', ') || 'no change') }] }); d.close(); toast('Saved'); CX.draw(); } catch (e) { toast(errText(e), 'bad'); } } }]);
 }
 // Purchasing → Reports: printed reports with the logo (same look as the other reports), optionally each PO with its receipts and photos.
-const RO = { k: '', v: '', st: 'all', sum: true, fix: true, list: true, det: false, phs: 'norm', pg: false };
+const RO = { k: '', v: '', st: 'all', sum: true, fix: true, list: true, det: true, phs: 'norm', pg: false };
 const RKINDS = [['', 'Everything'], ['job', 'One job site (job costing)'], ['vendor', 'One vendor'], ['cat', 'One category'], ['by', 'One person (requested by)'], ['card', 'One credit card']];
 const RKEY = { job: jobTxt, vendor: p => p.vendor, cat: p => p.cat, by: p => pn(p.by), card: p => p.pay === 'card' ? payTxt(p) : '' };
 const RST = [['all', 'All except cancelled and not approved'], ['open', 'Waiting: for approval or not received'], ['done', 'Received and later'], ['back', 'With accounting: received or coded'], ['closed', 'Entered in QuickBooks']];
@@ -414,7 +414,7 @@ export function poReportTab(p) {
       ${RO.k ? `<label>${esc((RKINDS.find(x => x[0] === RO.k) || [])[1].replace(/^One /, '').replace(/ \(.*\)$/, ''))}<select data-rv="v">${vals.map(v => `<option ${v === RO.v ? 'selected' : ''}>${esc(v)}</option>`).join('') || '<option value="">None in these dates</option>'}</select></label>` : '<div></div>'}</div>
     <label>Which POs<select data-rv="st">${RST.map(([v, l]) => `<option value="${v}" ${RO.st === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
     <h3 style="margin:14px 0 4px">Include</h3>
-    ${ck('sum', 'Summary', 'totals, by status, category, job, vendor, person')}${ck('fix', 'Needs fixing')}${ck('list', 'List of every PO')}${ck('det', 'Each PO in full with its receipts and photos', nPh ? `${nPh} of ${rows.length} have photos` : 'no photos in these')}
+    ${ck('sum', 'Summary', 'totals, by status, category, job, vendor, person')}${ck('fix', 'Needs fixing')}${ck('list', 'List of every PO')}${ck('det', 'Each PO in full with its receipt or invoice and photos', nPh ? `${nPh} of ${rows.length} have a receipt, invoice or photos captured` : 'nothing captured on these yet')}
     ${RO.det ? `<div style="margin-left:26px">${ck('pg', 'Start each PO on a new page')}<label class="small">Photo size <select data-rv="phs" style="width:auto">${[['norm', 'Normal (2 across)'], ['sm', 'Small (3 across, saves paper)'], ['lg', 'Large (1 across)']].map(([v, l]) => `<option value="${v}" ${RO.phs === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>` : ''}
     <div class="banner info" style="margin:12px 0 0"><b>${rows.length}</b> PO${rows.length === 1 ? '' : 's'} · <b>${money(spend)}</b> (final amounts with GST)</div>
     <div class="row" style="gap:6px;margin-top:10px;flex-wrap:wrap"><button class="btn primary" type="button" id="roPr" ${rows.length ? '' : 'disabled'}>🖨 Print report</button><button class="btn" type="button" id="roCsv" ${rows.length ? '' : 'disabled'}>Save list for Excel (.csv)</button></div></div>`;
@@ -467,7 +467,7 @@ async function printReport(o) {
     ${o.list ? `<h2>Purchase orders</h2><table><thead><tr><th>PO</th><th>Date</th><th>Vendor</th><th>For</th><th>Job</th><th>Category</th><th>By</th><th class="n">Amount</th><th>Status</th></tr></thead><tbody>
       ${rows.map(p => `<tr><td><b>${esc(p.no)}</b></td><td>${esc(new Date(p.at).toLocaleDateString('en-CA', { month: 'short', day: 'numeric' }))}</td><td>${esc(p.vendor)}</td><td>${esc(poDesc(p))}</td><td>${esc(p.jobCode || p.job || '')}</td><td>${esc(p.cat || '')}</td><td>${esc((pn(p.by) || '').split(' ')[0])}</td><td class="n">${money(finalAmt(p))}</td><td>${esc((PO_ST[p.status] || [p.status])[0])}</td></tr>`).join('')}
       <tr><td colspan="7"><b>Total</b></td><td class="n"><b>${money(spend)}</b></td><td></td></tr></tbody></table>` : ''}
-    ${o.det ? `<h2${o.pg ? ' style="break-before:page"' : ''}>Each purchase order</h2>${rows.map((p, i) => poBlock(p, ims[p.id], { phs: o.phs === 'norm' ? '' : o.phs, np: o.pg && i > 0, noPhNote: true })).join('')}` : ''}
+    ${o.det ? `<h2${o.pg ? ' style="break-before:page"' : ''}>Each purchase order, with receipts and invoices</h2>${rows.map((p, i) => poBlock(p, ims[p.id], { phs: o.phs === 'norm' ? '' : o.phs, np: o.pg && i > 0, noPhNote: true })).join('')}` : ''}
     <div class="foot">Printed ${esc(new Date().toLocaleString('en-CA', { dateStyle: 'medium', timeStyle: 'short' }))}</div>`;
   pkPrint(title, `<section class="pg">${body}</section>`, { win });
 }
