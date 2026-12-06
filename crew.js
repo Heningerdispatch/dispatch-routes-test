@@ -11,7 +11,7 @@ import { startCrewQuiz } from './quiz.js';
 import { startCrewOnboard } from './onboarding.js';
 import { startLock } from './applock.js';
 import { crewIncident } from './crewincident.js';
-import { groupsCfg, canUse } from './groups.js';
+import { groupsCfg, canUse, isOwner } from './groups.js';
 import { startPO, crewPOs, poBadge } from './purchasing.js';
 import { startAssets } from './assets.js';
 import { startTickets, canEditTickets, recentTickets } from './ticketedit.js';
@@ -120,7 +120,7 @@ function startWatches() {
   S.unsubs.push(startCrewDocs({ backend, me: myId, people: () => S.people }));
   S.unsubs.push(startCrewQuiz({ backend, me: myId, people: () => S.people }));
   S.unsubs.push(startCrewOnboard({ backend, me: myId, people: () => S.people }));
-  S.unsubs.push(startLock({ personId: myId(), name: () => personName(myId()), signOut: () => backend.signOut(), pinWord: 'PIN', app: 'crew' }));
+  S.unsubs.push(startLock({ personId: myId(), name: () => personName(myId()), signOut: () => backend.signOut(), pinWord: 'PIN', app: 'crew', allowed: () => isOwner(S.people.find(p => p.id === myId())) }));   // Face ID: Owner only until it's launched to crews
   crewMods();   // shows the ⚠️ / 📘 buttons and safety to-dos only for people Safety is turned on for
   startClock({ backend, me: myId, pname: personName, person: () => S.people.find(p => p.id === myId()), sites: () => S.sites,
     starts: () => S.active.flatMap(ev => evRoutes(ev).filter(r => crewOf(ev, r).includes(myId())).map(r => { const c = callOf(ev, r.id), sites = (r.stops || []).map(x => x.siteId); return c ? { ms: c, label: r.label, sites, route: true } : { any: true, label: (ev.name || 'Snow event') + ' · ' + r.label, sites, route: true }; })) });
@@ -458,6 +458,7 @@ const evRoutes = ev => !ev ? [] : S.routes.filter(r => !r.archived && !r.hidden 
 
 /* ---------- Screens ---------- */
 // POs and equipment buttons only for people whose group has them, and only once the module is turned on for staff (Owner always).
+const safetyOn = () => { const me = S.people.find(p => p.id === myId()); return !!S.user && canUse(S.gmeta, groupsCfg(S.gmeta), me, 'sforms'); };
 function crewMods() {
   const me = S.people.find(p => p.id === myId()), ok = mod => !!S.user && canUse(S.gmeta, groupsCfg(S.gmeta), me, mod);
   $('#poBtn').hidden = !ok('po'); $('#eqBtn').hidden = !ok('assets');
@@ -782,8 +783,9 @@ $('#menuBtn').onclick = () => {
   const ios = /iphone|ipad|ipod/i.test(navigator.userAgent) && !window.navigator.standalone;
   b.innerHTML = `<p class="muted small">Signed in as <b>${esc(personName(myId()))}</b>${S.event ? ' · ' + esc(S.event.name || '') + ' (started ' + esc(dayTime(S.event.startMs)) + ')' : ''}</p>
     <div class="acts">
-      ${S.event && S.route ? '<button class="btn full" data-m="route" type="button">Change route</button><button class="btn full" data-m="crew" type="button">Change tonight’s crew</button>' : ''}
-      <button class="btn full danger" data-m="incident" type="button">⚠️ Report an incident</button>
+      ${S.active.length ? '<button class="btn full" data-m="route" type="button">Change route</button>' : '<p class="small muted" style="margin:0">No snow event is running right now. Your route shows here once the office starts one.</p>'}
+      ${S.event && S.route ? '<button class="btn full" data-m="crew" type="button">Change tonight’s crew</button>' : ''}
+      ${safetyOn() ? '<button class="btn full danger" data-m="incident" type="button">⚠️ Report an incident</button>' : ''}
       ${canEditTickets() ? '<button class="btn full" data-m="tickets" type="button">✏️ Fix a field ticket</button>' : ''}
       ${installEvt ? '<button class="btn full" data-m="install" type="button">Install app on this phone</button>' : ''}
       <button class="btn full danger" data-m="out" type="button">Sign out</button>
