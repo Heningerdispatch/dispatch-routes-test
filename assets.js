@@ -185,7 +185,7 @@ function rowsHTML(rows) {
   const one = a => { const al = alertsOf(a).filter(x => !STATUS[x[1]]); return `<tr>${ed ? `<td><input type="checkbox" data-asel="${a.id}" ${A.sel.has(a.id) ? 'checked' : ''} aria-label="Select ${esc(a.unit)}"></td>` : ''}<td style="white-space:nowrap"><b>${esc(a.unit)}</b></td><td>${esc(assetLabel(a))}${a.desc && a.desc !== a.type ? `<div class="small muted">${esc(a.desc)}</div>` : ''}</td><td class="small">${esc(a.type || '')}<div class="muted">${esc(a.cat || '')}</div></td>
     <td>${a.status ? tag(STATUS[a.status] || 'grey', a.status) : '<span class="muted small">–</span>'}</td><td>${[a.hours != null ? a.hours + ' h' : '', a.odo != null ? Number(a.odo).toLocaleString() + ' km' : ''].filter(Boolean).join('<br>')}</td>
     <td class="small">${esc(a.loc || '')}</td><td class="small">${a.svcNext ? esc(day(ymdMs(a.svcNext))) : ''}${a.svcNextHrs ? `<div>at ${esc(a.svcNextHrs)} h</div>` : ''}</td><td class="small">${a.regExp ? esc(day(ymdMs(a.regExp))) : ''}</td>
-    <td>${al.length ? al.map(x => tag(x[0], x[1].split(' ')[0] === 'Registration' ? 'Reg.' : 'Service')).join('') : ''} <button class="btn sm" data-asset="${a.id}" type="button">Open</button></td></tr>`; };
+    <td>${al.length ? al.map(x => tag(x[0], x[1].split(' ')[0] === 'Registration' ? 'Reg.' : x[1].split(' ')[0] === 'Insurance' ? 'Ins.' : 'Service')).join('') : ''} <button class="btn sm" data-asset="${a.id}" type="button">Open</button></td></tr>`; };
   if (!rows.length) return '<tr><td colspan="9" class="muted">None match.</td></tr>';
   if (A.cat) return rows.map(one).join('');
   return CATS.concat(['']).map(c => { const g = rows.filter(a => (c ? a.cat === c : !CATS.includes(a.cat))); return g.length ? `<tr class="asgrp"><th colspan="${cols}">${esc(c || 'No category')} <span class="muted">(${g.length})</span></th></tr>` + g.map(one).join('') : ''; }).join('');
@@ -318,7 +318,7 @@ function printForm(list, single) {
       btn.disabled = false; btn.textContent = 'Print'; if (!single) dd.close(); }}]);
   $$('[name="apk"]', d).forEach(r => r.onchange = () => { $('#apOpts', d).hidden = $$('[name="apk"]', d).find(x => x.checked).value !== 'cards'; });
 }
-const dd2 = k => k ? day(ymdMs(k)) : '';
+const dd2 = k => k ? new Date(ymdMs(k)).toLocaleDateString('en-CA', { month: 'short', day: 'numeric', year: 'numeric' }) : '';
 function printList(list) {
   const cats = A.cat ? [A.cat] : CATS.concat(['']), co = CX.company ? CX.company() : {};
   const body = cats.map(c => { const g = list.filter(a => c ? a.cat === c : !CATS.includes(a.cat)); return g.length ? `<h2>${esc(c || 'No category')} (${g.length})</h2><table><thead><tr><th>Unit</th><th>Year / make / model</th><th>Type</th><th>Serial / VIN</th><th>Plate</th><th>Status</th><th class="n">Hours / km</th><th>Registration</th><th>Insurance</th><th>Next service</th></tr></thead><tbody>
