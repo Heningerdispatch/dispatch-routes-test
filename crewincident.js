@@ -76,7 +76,7 @@ export function crewIncident(ctx) {
   function paint() {
     const y = $('.wrap', ov) ? $('.wrap', ov).scrollTop : 0;
     Object.entries(pads).forEach(([k, p]) => { const v = p.png(); if (v) F[k] = v; });
-    ov.innerHTML = `<div class="pdfvh"><button class="btn sm" type="button" data-x>‹ Cancel</button><b class="pdfvt">⚠️ Report an incident</b></div>
+    ov.innerHTML = `<div class="pdfvh"><button class="btn sm" type="button" data-x>‹ Back</button><b class="pdfvt">⚠️ Report an incident</b></div>
     <div class="wrap ci" style="overflow:auto;flex:1;padding-bottom:110px">
       <p class="small muted" style="margin:10px 0 0">Tap what applies. The office follows up and finishes the report. If anyone is badly hurt, call 911 first.</p>
       <h3>What happened? <span class="req">*</span></h3>${chips('types', TYPES)}
