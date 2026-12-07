@@ -66,6 +66,33 @@ export function editTicket(v, done) {
   });
 }
 
+// A visit the crew did but never recorded in the app (missed field ticket): the office enters it so the ticket prints.
+// It's saved like any finished visit, with manual: { by, at, why } so reports and the ticket show it was entered by the office.
+export function addMissedVisit(o, done) {
+  const c = K.ctx;
+  if (!canEditTickets()) return toast('Only people who can edit field tickets can add a missed visit', 'bad');
+  const ppl = c.people().filter(p => p.active !== false && p.pinUid).sort((a, b) => a.name.localeCompare(b.name));
+  const d0 = new Date(o.dayMs || Date.now()); d0.setHours(6, 0, 0, 0); const s0 = d0.getTime(), e0 = s0 + 20 * 60000;
+  const d = dlg('Add a missed visit', `<p class="small muted"><b>${esc(o.siteName || '')}</b>${o.routeLabel ? ' · ' + esc(o.routeLabel) : ''}${o.eventName ? ' · ' + esc(o.eventName) : ''}. For a site the crew did but didn’t record in the app. It prints a normal field ticket.</p>
+    <div class="two"><div><label class="f" for="mvS">Start</label><input type="datetime-local" id="mvS" value="${toLocal(s0)}"></div>
+      <div><label class="f" for="mvE">Complete</label><input type="datetime-local" id="mvE" value="${toLocal(e0)}"></div></div>
+    <label class="f">Ice melt (bags)</label>
+    <div class="mstep" style="display:flex;gap:8px;align-items:center"><button class="btn sm" type="button" data-tq="-0.25">− ¼</button><b id="teMt" style="min-width:90px;text-align:center">none</b><button class="btn sm" type="button" data-tq="0.25">+ ¼</button><button class="btn sm" type="button" data-tq="1">+ 1</button></div>
+    <input type="hidden" id="teM" value="0">
+    <label class="f">Crew</label><div class="tecrew">${ppl.map(p => `<label class="chk"><input type="checkbox" value="${esc(p.id)}" ${(o.crew || []).includes(p.id) ? 'checked' : ''}> ${esc(p.name)}</label>`).join('')}</div>
+    <label class="f" for="teN">Note on the ticket <span class="muted small">(the client sees this)</span></label><input id="teN" placeholder="Optional">
+    <label class="f" for="teW">Why it’s being added <span class="muted small">(kept with the record, not printed)</span></label><input id="teW" placeholder="e.g. Crew forgot to tap Start; confirmed with Mike">`,
+    [{ label: 'Cancel', run: dd => { dd.close(); done && done(false); } }, { label: 'Save visit', cls: 'primary', run: async dd => {
+      const s = new Date($('#mvS').value).getTime(), e = new Date($('#mvE').value).getTime(), nb = +$('#teM').value || 0, crew = $$('.tecrew input', dd).filter(x => x.checked).map(x => x.value), why = $('#teW').value.trim(), note = $('#teN').value.trim();
+      if (!s || !e || e <= s) return toast('Check the start and complete times', 'bad'); if (e > Date.now()) return toast('The complete time is in the future', 'bad');
+      if (!crew.length) return toast('Pick who did it', 'bad'); if (!why) return toast('Say why it’s being added', 'bad');
+      const data = { eventId: o.eventId, routeId: o.routeId, siteId: o.siteId, n: 1, status: 'done', crew, startMs: s, endMs: e, startBy: crew[0], endBy: crew[0], addrTicks: [], nfMs: null,
+        melt: nb ? { amt: nb, unit: 'bags' } : null, tkNote: note, manual: { by: c.me(), at: Date.now(), why }, editedBy: c.me(), editedMs: Date.now(), edits: [{ by: c.me(), at: Date.now(), why, what: ['visit added by the office'] }] };
+      try { await c.backend.set('visits/' + c.backend.newId('visits'), data); dd.close(); toast('Visit added: the field ticket is ready'); done && done(true); } catch (err) { toast(errText(err), 'bad'); }
+    } }]);
+  $$('[data-tq]', d).forEach(b => b.onclick = () => { const cur = +$('#teM').value || 0, nv = Math.max(0, Math.round((cur + +b.dataset.tq) * 4) / 4); $('#teM').value = nv; $('#teMt').textContent = bagsTxt(nv); });
+}
+
 // For the crew app (Shop Foreman): recent completed visits to pick from.
 export async function recentTickets() {
   const c = K.ctx, from = Date.now() - 14 * 864e5;

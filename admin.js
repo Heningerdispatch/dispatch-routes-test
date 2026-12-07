@@ -32,7 +32,7 @@ import { maintFor } from './checklists.js';
 import { startNektar, fuelFor, historyCard, wireHistory, browse as nektarBrowse } from './nektar.js';
 import { startContracts, contractsTab } from './contracts.js';
 import { GROUPS, GROUP_FLAGS, groupsCfg, groupId, groupOf, limitTxt, MODULES, isOwner, launchedOf, canUse, isPreview, setPv, levelOf, LEVEL_MODS } from './groups.js';
-import { startTickets, canEditTickets, editTicket, meltBags } from './ticketedit.js';
+import { startTickets, canEditTickets, editTicket, meltBags, addMissedVisit } from './ticketedit.js';
 
 const app = $('#app');
 const S = { user: null, ident: null, me: null, events: [], viewEventId: null, repEventId: null, routes: [], sites: {}, people: [], visitsBy: {}, crewsBy: {}, calls: [], monthVis: [], shift: {}, watchers: {}, tab: lsGet('dr-admin-tab', 'dash'), unsubs: [] };
@@ -743,7 +743,7 @@ function routeDetail(rid, eid) {
       ${svs.map(sv => ` <span class="flag ${sv.extra ? 'red' : 'green'}">${esc(svcText(sv))}${sv.extra ? ': extra billing' : ''}</span>`).join('')}
       ${vs.length ? vs.map(v => `<div class="small">${v.status === 'done' ? '✓' : '●'} ${visitLine(v, s.site)}
         <span class="noprint">${v.status === 'done' ? `<button class="link" data-tk="${v.id}" type="button">🧾 Field ticket</button> · ` : ''}${v.status === 'open' ? `<button class="link" data-close="${v.id}" type="button">Close now</button> · ` : ''}${v.status === 'done' ? (canEditTickets() ? `<button class="link" data-tke="${v.id}" type="button">✏️ Edit ticket</button>` : '') : `<button class="link" data-edit="${v.id}" type="button">Edit times</button>`} · <button class="link" data-del="${v.id}" type="button">Delete</button></span></div>`).join('')
-        : `<div class="small muted">${s.skip ? 'Not needed tonight' : 'Not visited'}</div>`}
+        : `<div class="small muted">${s.skip ? 'Not needed tonight' : `Not visited${canEditTickets() ? ` · <button class="link noprint" data-addv="${esc(s.siteId)}" type="button">+ Add a missed visit</button>` : ''}`}</div>`}
       ${acts ? `<div class="small noprint" style="margin-top:3px">${acts}</div>` : ''}</div><span></span></div>`;
   }).join('');
   const again = () => routeDetail(rid, eid);
@@ -751,6 +751,7 @@ function routeDetail(rid, eid) {
   $$('[data-close]', d).forEach(b => twoTap(b, 'Tap again to close it now', () => upd(b.dataset.close, { status: 'done', endMs: Date.now(), endBy: S.me, editedBy: S.me, editedMs: Date.now() }, rid, eid)));
   $$('[data-del]', d).forEach(b => twoTap(b, 'Tap again to delete this visit', () => backend.del('visits/' + b.dataset.del).then(() => { toast('Visit deleted'); again(); }).catch(e => toast(errText(e), 'bad'))));
   $$('[data-edit]', d).forEach(b => b.onclick = () => editVisit(b.dataset.edit, rid, eid));
+  $$('[data-addv]', d).forEach(b => b.onclick = () => { d.close(); const st = S.sites[b.dataset.addv] || {}; addMissedVisit({ eventId: eid, routeId: rid, siteId: b.dataset.addv, siteName: st.name, routeLabel: r.label, eventName: ev.name, dayMs: ev.startMs, crew: ((S.crewsBy[eid] || {})[rid] || {}).crew || crewOf(ev, r) }, () => routeDetail(rid, eid)); });
   $$('[data-tke]', d).forEach(b => b.onclick = () => { d.close(); editTicket(visitsOf(eid).find(v => v.id === b.dataset.tke), () => routeDetail(rid, eid)); });
   $$('[data-tk]', d).forEach(b => b.onclick = () => openTickets(visitsOf(eid).filter(v => v.id === b.dataset.tk)));
   $$('[data-smv]', d).forEach(b => b.onclick = () => openSiteMap(b.dataset.smv));
