@@ -2,7 +2,7 @@
 import { backend } from './backend.js';
 import {
   $, $$, esc, t12, day, dayTime, dur, hrs, slug, addrList, mapLink, parseLatLon, twoTap, toast, errText,
-  crewEmail, pinPassword, randPin, visitIndex, geoLink, metres, PLANS, lsGet, lsSet, drawRouteMap, PHOTO_SLOTS, FLHA_DEFAULT, flhaCfg, flhaOk, flhaRowOk, flhaRating, FLHA_MIN, YARD, SAND_YARD, baseOf, perLoadOf, siteQ, wxText, evStops, machineOf, mapViewer, legendHTML, loadSiteMaps, mapDocIds, siteInEffect, contractTag, docWin } from './common.js';
+  crewEmail, pinPassword, randPin, visitIndex, geoLink, metres, PLANS, lsGet, lsSet, drawRouteMap, PHOTO_SLOTS, FLHA_DEFAULT, flhaCfg, flhaOk, flhaRowOk, flhaRating, FLHA_MIN, YARD, SAND_YARD, baseOf, perLoadOf, siteQ, wxText, getPastWeather, evStops, machineOf, mapViewer, legendHTML, loadSiteMaps, mapDocIds, siteInEffect, contractTag, docWin } from './common.js';
 import { initDocs, docsTab, openDoc } from './safetydocs.js';
 import { putFile, delFile } from './filestore.js';
 import { inspectHTML, wireInspect } from './safetyforms.js';
@@ -739,6 +739,7 @@ function manualTicket() {
     <label>Services done</label><div class="chips" id="mtSv">${MT_SVC.map(x => `<button type="button" class="chip" data-sv="${esc(x)}">${esc(x)}</button>`).join('')}</div><input id="mtO" placeholder="Something else (optional)" style="margin-top:6px">
     <label>Crew</label><div class="chips" id="mtC">${ppl.map(x => `<button type="button" class="chip" data-cw="${esc(x.id)}">${esc(x.name)}</button>`).join('')}</div>
     <div class="two"><label>Ice melt (bags)<input id="mtM" type="number" min="0" step="0.25" inputmode="decimal" placeholder="0"></label><label>Note on the ticket<input id="mtT" placeholder="The client sees this"></label></div>
+    <label>Weather at start</label><div class="row" style="gap:8px;align-items:center;flex-wrap:nowrap"><div id="mtWx" class="small" style="flex:1">Pick the site and start time.</div><button type="button" class="btn sm" id="mtWxB">🌨 Look up (Environment Canada)</button></div>
     <label>Why it’s entered by hand<input id="mtW" placeholder="e.g. One-off call from the property manager"></label>`,
     [{ label: 'Cancel' }, { label: 'Save and print', cls: 'primary', run: async dd => {
       const sv = $('#mtS').value, nm = $('#mtN').value.trim(), a = new Date($('#mtA').value).getTime(), b = new Date($('#mtB').value).getTime(), other = $('#mtO').value.trim(), why = $('#mtW').value.trim(), m = +$('#mtM').value || 0;
@@ -748,11 +749,19 @@ function manualTicket() {
       if (!svcs.length) return toast('Pick the services done', 'bad'); if (!crew.length) return toast('Pick who did it', 'bad'); if (!why) return toast('Say why it’s entered by hand', 'bad');
       const ev = $('#mtE') ? $('#mtE').value : '', id = backend.newId('visits');
       const v = { eventId: ev || null, routeId: null, siteId: sv === '__new' ? '' : sv, ...(sv === '__new' ? { siteName: nm } : {}), n: 1, status: 'done', crew, startMs: a, endMs: b, startBy: crew[0], endBy: crew[0], addrTicks: [], nfMs: null,
-        svc: svcs.join(' + '), melt: m ? { amt: m, unit: 'bags' } : null, tkNote: $('#mtT').value.trim(), oneoff: !ev, manual: { by: S.me, at: Date.now(), why }, editedBy: S.me, editedMs: Date.now(), edits: [{ by: S.me, at: Date.now(), why, what: ['field ticket entered by the office'] }] };
+        svc: svcs.join(' + '), ...(wx.at === a && wx.w ? { weather: wx.w } : {}), melt: m ? { amt: m, unit: 'bags' } : null, tkNote: $('#mtT').value.trim(), oneoff: !ev, manual: { by: S.me, at: Date.now(), why }, editedBy: S.me, editedMs: Date.now(), edits: [{ by: S.me, at: Date.now(), why, what: ['field ticket entered by the office'] }] };
       try { await backend.set('visits/' + id, v); dd.close(); toast('Field ticket saved'); openTickets([{ id, ...v }], 'Field ticket'); } catch (e) { toast(errText(e), 'bad'); }
     } }]);
   const q = $('#mtQ', d), sel = $('#mtS', d);
-  q.oninput = () => { const w = q.value.toLowerCase().split(/\s+/).filter(Boolean); let first = null; $$('#mtS option', d).forEach(o => { const hit = o.value === '__new' || w.every(x => o.textContent.toLowerCase().includes(x)); o.hidden = !hit; if (hit && !first && o.value !== '__new') first = o; }); if (first) sel.value = first.value; };
+  // Weather: looked up from Environment Canada's history for the site and start time, again whenever either changes.
+  let wx = {}, wxT = null;
+  const wxGo = async () => { const a = new Date($('#mtA', d).value).getTime(), st = S.sites[sel.value] || {}, box = $('#mtWx', d); if (!a || !sel.value) return;
+    box.textContent = '⏳ Looking up Environment Canada…'; const key = sel.value + a; wx = { key };
+    const r = await getPastWeather(st.lat, st.lon, a); if (wx.key !== key) return;
+    wx = { key, at: a, w: r.wx || null }; box.innerHTML = r.wx ? `🌨 <b>${esc(wxText(r.wx))}</b><div class="muted">${esc(r.wx.place || '')} · ${esc(r.wx.src)}</div>` : `<span style="color:var(--warn)">${esc(r.why)}</span>`; };
+  const wxSoon = () => { clearTimeout(wxT); wxT = setTimeout(wxGo, 700); };
+  $('#mtWxB', d).onclick = wxGo; $('#mtA', d).onchange = wxSoon; sel.addEventListener('change', wxSoon);
+  q.oninput = () => { const w = q.value.toLowerCase().split(/\s+/).filter(Boolean); let first = null; $$('#mtS option', d).forEach(o => { const hit = o.value === '__new' || w.every(x => o.textContent.toLowerCase().includes(x)); o.hidden = !hit; if (hit && !first && o.value !== '__new') first = o; }); if (first && sel.value !== first.value) { sel.value = first.value; wxSoon(); } };
   sel.onchange = () => { $('#mtN', d).hidden = sel.value !== '__new'; };
   $$('[data-sv]', d).forEach(b => b.onclick = () => { const x = b.dataset.sv; svc = svc.includes(x) ? svc.filter(y => y !== x) : [...svc, x]; b.classList.toggle('on', svc.includes(x)); b.setAttribute('aria-pressed', svc.includes(x)); });
   $$('[data-cw]', d).forEach(b => b.onclick = () => { const x = b.dataset.cw; crew = crew.includes(x) ? crew.filter(y => y !== x) : [...crew, x]; b.classList.toggle('on', crew.includes(x)); b.setAttribute('aria-pressed', crew.includes(x)); });
