@@ -601,3 +601,5 @@ header.top .hdswitch[hidden] { display: none }
   header.top .hdswitch { padding: 9px 12px }
 }
 @media (max-width: 600px) { body.app-office header.top #outBtn { display: none } }
+.atcm { display: grid; gap: 6px; max-height: 260px; overflow: auto; margin-bottom: 8px } .atc { padding: 7px 10px; border-radius: 10px; background: color-mix(in srgb, var(--fg) 6%, transparent); max-width: 85% }
+.atc.me { justify-self: end; background: color-mix(in srgb, var(--accent) 15%, transparent) }
