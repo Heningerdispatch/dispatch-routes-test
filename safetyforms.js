@@ -110,7 +110,7 @@ export const SFORMS = [
     { t: 'h', l: 'Other party’s vehicle', when: d => d.veh === 'Yes' },
     ...[['opDriver', 'Driver’s name'], ['opIns', 'Insurance company'], ['opLic', 'Driver’s licence no.'], ['opPol', 'Policy no.'], ['opAddr', 'Address'], ['opPlate', 'Licence plate'], ['opPhone', 'Phone no.'], ['opMake', 'Vehicle make / model'],
       ['opEmail', 'Email'], ['opVin', 'VIN no.'], ['opOwner', 'Owner’s name (if different from driver)'], ['opOwnerC', 'Owner’s contact info (if different from driver)']].map(([k, l]) => ({ k, l, t: 'text', when: d => d.veh === 'Yes' })),
-    { k: 'truckPng', t: 'img', l: 'Truck damage (circled by the crew)', when: d => d.veh === 'Yes' }, { k: 'trailerPng', t: 'img', l: 'Trailer damage (circled by the crew)', when: d => d.veh === 'Yes' },
+    { k: 'truckPng', t: 'img', l: 'Truck and trailer damage (circled by the crew)', when: d => d.veh === 'Yes' }, { k: 'trailerPng', t: 'img', l: 'Trailer damage (circled by the crew)', when: d => d.veh === 'Yes' },
     { k: 'cvDmg', t: 'area', l: 'Vehicle damage: company vehicle', when: d => d.veh === 'Yes' }, { k: 'opDmg', t: 'area', l: 'Vehicle damage: other vehicle', when: d => d.veh === 'Yes' },
     { t: 'h', l: 'What happened', note: 'Completed by the person(s) involved in the incident.' },
     { k: 'prop', t: 'area', l: 'Description of property or equipment damage (if applicable)' }, { k: 'desc', t: 'area', l: 'Description of incident', rows: 6 }, { k: 'scene', t: 'sketch', l: 'Sketch the scene (optional)' },

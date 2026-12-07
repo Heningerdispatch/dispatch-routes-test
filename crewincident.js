@@ -15,13 +15,27 @@ export const SVG = {
       ${i ? `<path d="M${x - 14} 80 q14 30 28 0" stroke-dasharray="3 4"/>` : `<path d="M${x - 6} 46 q6 5 12 0"/><circle cx="${x - 7}" cy="36" r="1.6"/><circle cx="${x + 7}" cy="36" r="1.6"/>`}</g>
       <text x="${x}" y="322" ${LB(i ? 'BACK' : 'FRONT')}</text>`).join('')}
     <text x="20" y="160" ${LB('R')}</text><text x="160" y="160" ${LB('L')}</text><text x="200" y="160" ${LB('L')}</text><text x="340" y="160" ${LB('R')}</text></svg>`,
-  truck: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 330"><rect width="420" height="330" fill="#fff"/>
-    <g ${ST}><path d="M30 120 v-34 q0 -6 6 -6 h170 l40 -38 h70 q8 0 12 8 l26 36 h34 q10 0 12 10 v24 z"/><path d="M252 48 l-30 32 h106 l-24 -32 z"/><path d="M262 82 v38"/>
-      <circle cx="88" cy="124" r="20"/><circle cx="88" cy="124" r="7"/><circle cx="318" cy="124" r="20"/><circle cx="318" cy="124" r="7"/><path d="M370 98 h18"/></g>
-    <text x="210" y="160" ${LB('PASSENGER SIDE')}</text>
-    <g ${ST}><rect x="30" y="185" width="360" height="100" rx="14"/><path d="M220 185 v100 M300 192 v86 M300 192 q40 0 70 20 v52 q-30 20 -70 22"/>
-      <rect x="40" y="195" width="170" height="80" rx="4" stroke-dasharray="4 4"/><path d="M60 180 h40 M300 180 h40 M60 290 h40 M300 290 h40" stroke-width="6"/></g>
-    <text x="20" y="240" ${LB('◀')}</text><text x="405" y="240" ${LB('▶')}</text><text x="210" y="312" ${LB('TOP VIEW: front at right, driver side at top')}</text></svg>`,
+  // Pickup truck pulling a flat deck trailer: driver side, passenger side (mirror) and top view. Front at the left.
+  truck: (() => {
+    const side = `<g ${ST}>
+      <path d="M12 78 Q12 70 20 68 L58 64 L80 40 Q83 36 90 36 L134 36 Q140 36 140 42 L140 64 L204 64 L204 82 L196 82 A16 16 0 0 0 164 82 L64 82 A16 16 0 0 0 32 82 L16 82 Q12 82 12 78 Z"/>
+      <path d="M86 42 L70 62 L110 62 L110 42 Z M114 42 L114 62 L136 62 L136 42 Z"/><path d="M110 64 V82 M140 64 V82 M98 68 h7 M126 68 h7 M80 48 l-7 -1 v7 z"/>
+      <rect x="13" y="69" width="7" height="5" rx="1"/><rect x="198" y="66" width="5" height="8" rx="1"/><path d="M204 77 h6 M210 78 H230"/>
+      <circle cx="48" cy="84" r="14"/><circle cx="48" cy="84" r="5"/><circle cx="180" cy="84" r="14"/><circle cx="180" cy="84" r="5"/>
+      <circle cx="232" cy="78" r="3"/><path d="M235 77 L252 70 M248 72 V93 M243 93 h10"/>
+      <rect x="252" y="60" width="156" height="10" rx="1"/><path d="M262 70 H402 M314 70 Q344 60 376 70"/>${[272, 292, 312, 380, 398].map(x => `<path d="M${x} 70 v4"/>`).join('')}
+      <circle cx="330" cy="84" r="12"/><circle cx="330" cy="84" r="4"/><circle cx="360" cy="84" r="12"/><circle cx="360" cy="84" r="4"/><rect x="404" y="61" width="3" height="7"/></g>
+      <path d="M6 99 H414" stroke="#bbb" stroke-width="1.5" stroke-dasharray="6 5" fill="none"/>`;
+    const top = `<g ${ST}>
+      <rect x="12" y="14" width="192" height="56" rx="12"/><path d="M58 16 V68"/><path d="M60 18 L80 24 V60 L60 66 Z"/><rect x="80" y="22" width="56" height="40" rx="4"/><path d="M136 24 L140 22 V62 L136 60"/>
+      <rect x="146" y="20" width="54" height="44" rx="2"/><rect x="74" y="7" width="8" height="7" rx="1"/><rect x="74" y="70" width="8" height="7" rx="1"/>
+      <path d="M204 42 H230"/><circle cx="232" cy="42" r="3"/><path d="M234 41 L252 24 M234 43 L252 60"/>
+      <rect x="252" y="16" width="156" height="52" rx="2"/>${[272, 292, 312, 332, 352, 372, 392].map(x => `<path d="M${x} 18 V66" stroke-width="1" stroke-dasharray="3 4"/>`).join('')}</g>
+      <g fill="#333">${[[36, 8], [36, 70], [168, 8], [168, 70], [318, 10], [346, 10], [318, 68], [346, 68]].map(([x, y]) => `<rect x="${x}" y="${y}" width="24" height="6" rx="2"/>`).join('')}</g>`;
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 396"><rect width="420" height="396" fill="#fff"/>
+      <g transform="translate(0,6)">${side}</g><text x="210" y="122" ${LB('DRIVER SIDE')}</text>
+      <g transform="translate(420,132) scale(-1,1)">${side}</g><text x="210" y="248" ${LB('PASSENGER SIDE')}</text>
+      <path d="M6 258 H414" stroke="#ddd" stroke-width="1" fill="none"/><text x="210" y="276" ${LB('TOP VIEW · passenger side ▲')}</text><g transform="translate(0,280)">${top}</g><text x="210" y="384" ${LB('driver side ▼')}</text></svg>`; })(),
   trailer: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 330"><rect width="420" height="330" fill="#fff"/>
     <g ${ST}><path d="M40 70 h300 v50 h-300 z"/><path d="M340 100 l50 10 h10"/><circle cx="400" cy="110" r="5"/><path d="M40 70 l-20 50 h20"/>
       <circle cx="170" cy="126" r="18"/><circle cx="170" cy="126" r="6"/><circle cx="215" cy="126" r="18"/><circle cx="215" cy="126" r="6"/><path d="M60 70 v-10 h260 v10"/></g>
@@ -34,7 +48,8 @@ const svgURL = k => 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(SVG
 
 // Canvas with the drawing behind; crews draw red circles/marks with a finger. Returns a PNG with the drawing and the marks.
 function markPad(host, kind, prev) {
-  host.innerHTML = `<canvas width="840" height="660" style="width:100%;aspect-ratio:840/660;border:1px solid var(--line);border-radius:8px;background:#fff;touch-action:none"></canvas>
+  const vb = (SVG[kind].match(/viewBox="0 0 (\d+) (\d+)"/) || [0, 420, 330]), ch = Math.round(840 * vb[2] / vb[1]);
+  host.innerHTML = `<canvas width="840" height="${ch}" style="width:100%;aspect-ratio:840/${ch};border:1px solid var(--line);border-radius:8px;background:#fff;touch-action:none"></canvas>
     <div class="row" style="gap:8px;margin-top:4px"><span class="small muted" style="flex:1">Circle or mark with your finger.</span><button class="btn sm" type="button" data-mclr>Clear marks</button></div>`;
   const c = $('canvas', host), g = c.getContext('2d'), bg = new Image(); let marks = false;
   const base = () => { g.clearRect(0, 0, c.width, c.height); g.drawImage(bg, 0, 0, c.width, c.height); };
@@ -90,8 +105,7 @@ export function crewIncident(ctx) {
         <p class="small muted" style="margin:10px 0 4px">Treatment</p>${chips('treat', TREAT, false)}</div>` : ''}
       ${has('vehicle') || has('equip') ? `<div class="cisec"><h3>${has('vehicle') ? 'Vehicle' : 'Equipment'}</h3><label class="f">Our unit</label><select data-f="unit"><option value="">Pick a unit…</option>${units.map(a => `<option value="${esc(a.unit)}" ${F.unit === a.unit ? 'selected' : ''}>${esc(a.unit)} · ${esc(assetLabel(a))}</option>`).join('')}</select>
         ${has('vehicle') ? `<label class="f">Trailer (if one)</label><select data-f="unit2"><option value="">No trailer</option>${units.filter(a => a.cat === 'Trailers').map(a => `<option value="${esc(a.unit)}" ${F.unit2 === a.unit ? 'selected' : ''}>${esc(a.unit)} · ${esc(assetLabel(a))}</option>`).join('')}</select>
-          <p class="small muted" style="margin:10px 0 4px">Circle the damage on the truck</p><div id="padTruck"></div>
-          ${F.unit2 ? '<p class="small muted" style="margin:10px 0 4px">Circle the damage on the trailer</p><div id="padTrailer"></div>' : ''}
+          <p class="small muted" style="margin:10px 0 4px">Circle the damage on the truck${F.unit2 ? ' and trailer' : ' (and trailer, if there was one)'}</p><div id="padTruck"></div>
           <p class="small muted" style="margin:10px 0 4px">Was another vehicle or person involved?</p>${chips('other', [['Yes', 'Yes'], ['No', 'No']], false)}
           ${F.other === 'Yes' ? `<div class="two"><div><label class="f">Their name</label><input data-op="name" value="${esc(F.op.name || '')}"></div><div><label class="f">Their phone</label><input data-op="phone" type="tel" value="${esc(F.op.phone || '')}"></div>
             <div><label class="f">Their licence plate</label><input data-op="plate" value="${esc(F.op.plate || '')}"></div><div><label class="f">Their insurance company</label><input data-op="ins" value="${esc(F.op.ins || '')}"></div></div>
