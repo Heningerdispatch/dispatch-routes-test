@@ -25,7 +25,7 @@ export function showHome() {
   H.app.innerHTML = `<div class="chhead"><h2>Good ${hr < 12 ? 'morning' : hr < 17 ? 'afternoon' : 'evening'}${me.name ? ', ' + esc(me.name.split(' ')[0]) : ''}</h2></div>
     ${r.running && r.picked ? `<button type="button" class="banner info chcont" data-ch="route">▶ <b>Continue: ${esc(r.label)}</b> <span class="small">your sites and FLHAs</span></button>` : ''}
     <div class="chgrid">
-      ${tile('route', '🗺️', r.running ? (r.picked ? 'My route' : 'Pick my route') : 'My route', r.running ? 'Sites, FLHAs, field tickets' : 'No snow event running', r.running ? 'hot' : '')}
+      ${tile('route', '🗺️', 'My Route', r.running ? 'Sites, FLHAs, field tickets' : 'No snow event running', r.running ? 'hot' : '')}
       ${tile('addr', '📍', 'Address Book', 'Find a site, open the map')}
       ${c.eq ? tile('pre', '✅', 'Pre-use inspection', 'Before you use a unit') : ''}
       ${c.eq ? tile('rep', '🛠️', 'Repair request', 'Field or shop repair') : ''}
