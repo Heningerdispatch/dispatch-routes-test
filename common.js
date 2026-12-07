@@ -441,7 +441,8 @@ export function docWin(title = '') {
   const onPop = () => close();
   try { history.pushState({ docov: 1 }, ''); window.addEventListener('popstate', onPop); } catch (e) {}
   window.addEventListener('resize', fit); fitT = setInterval(fit, 700);
-  w.print = () => {}; w.close = () => { try { history.back(); } catch (e) { close(); } };
+  w.print = () => { const b = ov.querySelector('[data-ds]'); if (b) b.click(); };   // the page’s own “Print / Save as PDF” buttons make the PDF and open sharing
+  w.close = () => { try { history.back(); } catch (e) { close(); } };
   // Any change to the page (photos arriving, a new write) means the PDF has to be made again; when it settles, make it ahead so Share is instant.
   let calm = 0, hooked = null;
   const changed = () => { if (busy || Date.now() < calm) return; pdf = null; gen = null; clearTimeout(quiet); quiet = setTimeout(() => { fit(); if (!busy && d.body && d.body.scrollHeight < 30000) prep().catch(() => {}); }, 2500); };
