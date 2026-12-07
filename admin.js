@@ -41,7 +41,7 @@ $('#outBtn').onclick = () => backend.signOut();
 $('#acctBtn').onclick = () => accountDialog();
 
 backend.onAuth(async user => {
-  clear(); S.user = user; $('#outBtn').hidden = $('#acctBtn').hidden = !user; $('#who').textContent = user ? user.email || '' : '';
+  clear(); S.user = user; $('#outBtn').hidden = $('#acctBtn').hidden = $('#crewBtn').hidden = !user; $('#who').textContent = user ? user.email || '' : '';
   if (!user) return loginView();
   try { S.ident = await backend.get('uids/' + user.uid); } catch (e) { S.ident = null; }
   if (S.ident && S.ident.role === 'admin' && S.ident.active !== false) return start();
@@ -75,7 +75,7 @@ function loginView() {
     <label class="f" for="pw">Password</label><input id="pw" type="password" autocomplete="current-password">
     <div class="err" id="err"></div><button class="btn primary full" id="go" type="button">Sign in</button>
     <p><button class="link" id="forgot" type="button">Forgot password?</button></p>
-    <p class="small muted">Crews sign in on the <a href="index.html">crew app</a> with their name and PIN.</p></div>`;
+    <a class="btn full" href="index.html" style="margin-top:14px;font-size:1.05rem;padding:14px">🚜 Go to the crew app</a><p class="small muted" style="text-align:center">Crews sign in there with their name and PIN.</p></div>`;
   const go = async () => { try { await backend.signIn($('#em').value.trim(), $('#pw').value); } catch (e) { $('#err').textContent = errText(e).replace('name and PIN', 'email and password'); } };
   $('#forgot').onclick = async () => {
     const em = $('#em').value.trim();
