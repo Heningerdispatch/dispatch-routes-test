@@ -49,14 +49,16 @@ export const DEFAULT_CONTACTS = [
   { name: 'Poison & Drug Information (PADIS)', phone: '1-800-332-1414', note: '24/7, chemical exposures' },
   { name: 'Health Link (nurse advice)', phone: '811', note: '' },
   { name: 'Utility Safety Partners (locates)', phone: '1-800-242-3447', note: 'Before any ground disturbance' }];
+// The OHS Code itself (searchable, by part), on the Government of Alberta's OHS legislation site.
+const OHS_CODE = 'https://search-ohs-laws.alberta.ca/legislation/occupational-health-and-safety-code/';
 export const DEFAULT_LINKS = [
-  { t: 'Alberta OHS Act, Regulation and Code (searchable)', url: 'https://search-ohs-laws.alberta.ca' },
+  { t: 'Alberta OHS Code', url: OHS_CODE },
   { t: 'Submit a locate request (Utility Safety Partners)', url: 'https://utilitysafety.ca/wheres-the-line/submit-a-locate-request/' }];
 export const HSC_ROLES = ['Health & Safety Representative', 'Committee co-chair (workers)', 'Committee co-chair (employer)', 'Committee member (workers)', 'Committee member (employer)'];
 // The crew app leaves out OHS / WCB reporting (the office does that) and keeps only the link to the OHS code.
 const crewContact = c => !/\bOHS\b|WCB|hospital \/ clinic/i.test(c.name || '');
 const crewLink = l => !/alberta\.ca\/(file-complaint|ohs-act)|wcb\.ab\.ca|OHS concern|report an injury/i.test((l.url || '') + ' ' + (l.t || ''));
-const contactsOf = m => (m && m.contacts) || DEFAULT_CONTACTS, linksOf = m => (m && m.links) || DEFAULT_LINKS, hscOf = m => (m && m.hsc) || {};
+const contactsOf = m => (m && m.contacts) || DEFAULT_CONTACTS, linksOf = m => ((m && m.links) || DEFAULT_LINKS).map(l => /^https:\/\/search-ohs-laws\.alberta\.ca\/?$/.test(l.url || '') ? { t: 'Alberta OHS Code', url: OHS_CODE } : l), hscOf = m => (m && m.hsc) || {};
 export const hscRole = pid => hscOf(D.meta)[pid] ? hscOf(D.meta)[pid].role : '';
 const telOf = ph => String(ph || '').replace(/[^0-9+]/g, '');
 // Company certificates (COR, Safety Fitness Certificate…) expiring within 60 days or expired.
