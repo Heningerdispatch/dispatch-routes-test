@@ -16,7 +16,7 @@ import { groupsCfg, canUse, groupOf, isOwner, launchedOf } from './groups.js';
 import { startPO, crewPOs, poBadge } from './purchasing.js';
 import { startAssets } from './assets.js';
 import { startTickets, canEditTickets, recentTickets } from './ticketedit.js';
-import { startWO, equipMenu, openWO, wosFor, newWOForm, reportForm, preuseForm, printSheet } from './workorders.js';
+import { startWO, equipMenu, openWO, wosFor, newWOForm, reportForm, preuseForm, printSheet, runningWork, stopWork, assetShopHrs, myPreToday, crewList } from './workorders.js';
 
 const app = $('#app');
 const S = { user: null, ident: null, event: null, active: [], routes: [], people: [], sites: {}, visits: [], visitsMeta: {}, route: null, crew: null, unsubs: [] };
@@ -112,7 +112,7 @@ function startWatches() {
   S.flha = flhaCfg(null);
   S.unsubs.push(backend.watch('meta/flha', d => { S.flha = flhaCfg(d); }, () => {}));
   S.gmeta = null; S.unsubs.push(backend.watch('meta/groups', d => { S.gmeta = d; crewMods(); if (ready()) render(); }, () => {}));
-  S.unsubs.push(startAssets({ backend, me: myId, people: () => S.people, pname: personName, wos: wosFor, openWO, newWO: newWOForm, report: reportForm, preuse: preuseForm, printBlank: () => {} }));
+  S.unsubs.push(startAssets({ backend, me: myId, people: () => S.people, pname: personName, wos: wosFor, shopHrs: assetShopHrs, openWO, newWO: newWOForm, report: reportForm, preuse: preuseForm, printBlank: () => {} }));
   S.unsubs.push(startWO({ backend, app: 'crew', me: myId, people: () => S.people, pname: personName }));
   S.unsubs.push(startPO({ backend, app: 'crew', me: myId, people: () => S.people, sites: () => S.sites, pname: personName,
     changed: () => { const n = poBadge(); $('#poBtn').textContent = n ? `🧾 POs (${n})` : '🧾 POs'; } }));
@@ -123,7 +123,7 @@ function startWatches() {
   S.unsubs.push(startCrewQuiz({ backend, me: myId, people: () => S.people }));
   S.unsubs.push(startCrewOnboard({ backend, me: myId, people: () => S.people }));
   S.unsubs.push(startCrewHome({ backend, me: myId, people: () => S.people, sites: () => S.sites || {}, app, view: () => view, title: t => { $('#title').textContent = t; },
-    can: () => ({ ...CAN }), routeInfo, act: homeAct }));
+    can: () => ({ ...CAN }), routeInfo, act: homeAct, work: runningWork }));
   S.unsubs.push(startLock({ personId: myId(), name: () => personName(myId()), signOut: () => backend.signOut(), pinWord: 'PIN', app: 'crew' }));
   crewMods();   // shows the ⚠️ / 📘 buttons and safety to-dos only for people Safety is turned on for
   startClock({ backend, me: myId, pname: personName, person: () => S.people.find(p => p.id === myId()), sites: () => S.sites,
@@ -467,10 +467,27 @@ const CAN = { po: false, shop: false, eq: false, sf: false };
 function routeInfo() { const pick = lsGet(PICK, null) || {}, ev = S.active.find(e => e.id === pick.eventId), r = ev ? evRoutes(ev).find(x => x.id === pick.routeId) : null; return { running: !!S.active.length, picked: !!r, label: r ? r.label : '' }; }
 function homeAct(k) {
   const ctx = { backend, me: myId, people: () => S.people, sites: () => S.sites || {} };
-  if (k === 'route' || k === 'addr' || k === 'me' || k === 'hosp') { view = k === 'me' ? 'profile' : k; window.scrollTo(0, 0); return render(); }
+  if (k === 'route' || k === 'addr' || k === 'me' || k === 'hosp') { view = k === 'me' ? 'profile' : k; window.scrollTo(0, 0); render(); if (k === 'route') preReminder(); return; }
   if (k === 'clock') { const el = $('#clock'); if (!el) return; window.scrollTo({ top: 0, behavior: 'smooth' }); el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); return; }
-  if (k === 'pre') return preuseForm(); if (k === 'rep') return reportForm(); if (k === 'wo') return equipMenu();
+  if (k === 'wkopen') { const t = runningWork(); return t && openWO(t.woId); } if (k === 'wkstop') return stopWork(runningWork());
+  if (k === 'pre') return preuseForm(); if (k === 'rep') return reportForm(); if (k === 'wo') return crewList();
   if (k === 'inc') return crewIncident(ctx); if (k === 'docs') return $('#docBtn').onclick && $('#docBtn').onclick(); if (k === 'po') return crewPOs();
+}
+// Opening My Route: a reminder to do the pre-use inspection, tapped once a day so they know they did it.
+// Skipped if they already did one in the app today. The tap is kept on the phone and in preack/{person}_{day} for the office.
+function preReminder() {
+  const d = new Date(), day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`, key = 'hl-preack-' + myId() + '-' + day;
+  if (lsGet(key, null) || myPreToday().length || $('#preRem')) return;
+  const ov = document.createElement('div'); ov.id = 'preRem'; ov.className = 'remov';
+  ov.innerHTML = `<div class="remcard"><div style="font-size:2.2rem">✅</div><h2 style="margin:4px 0 6px">Pre-use inspection</h2>
+    <p>Before you head out, do a walk-around and pre-use inspection on your truck, trailer and equipment.</p>
+    ${CAN.eq ? '<button class="btn primary full" type="button" data-pr="do">Do my pre-use inspection now</button>' : ''}
+    <button class="btn ${CAN.eq ? '' : 'primary'} full" type="button" data-pr="ok" style="margin-top:8px">✓ Done, I did my pre-use inspection</button>
+    <button class="link" type="button" data-pr="later" style="margin-top:10px">Remind me next time</button></div>`;
+  document.body.appendChild(ov);
+  ov.onclick = e => { const b = e.target.closest('[data-pr]'); if (!b) return; const k = b.dataset.pr; ov.remove();
+    if (k === 'ok') { lsSet(key, Date.now()); backend.set(`preack/${myId()}_${day}`, { pid: myId(), day, at: Date.now(), route: routeInfo().label || '' }).catch(() => {}); toast('Thanks: pre-use inspection checked off for today'); }
+    if (k === 'do') preuseForm(); };
 }
 function crewMods() {
   const me = S.people.find(p => p.id === myId()), ok = mod => !!S.user && canUse(S.gmeta, groupsCfg(S.gmeta), me, mod);

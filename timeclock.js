@@ -462,7 +462,7 @@ async function clockOut() {
   const save = outReq => {
     const d2 = { ...data, outReq, outDev: devId() }; notePhone(CX.me());
     CX.backend.update('punches/' + o.id, d2).catch(e => { C.punches = C.punches.map(p => p.id === o.id ? o : p); drawClock(); saveFailed('clock-out', e); });
-    C.punches = C.punches.map(p => p.id === o.id ? { ...p, ...d2 } : p); drawClock();
+    C.punches = C.punches.map(p => p.id === o.id ? { ...p, ...d2 } : p); drawClock(); try { window.dispatchEvent(new Event('hlclockout')); } catch (e) {}
     toast(outReq ? 'Clocked out. The office will check the time.' : `Clocked out ${t12(now)} · ${hm(now - o.inMs)}`);
   };
   if (g && atPlace(g, n)) return save(null);

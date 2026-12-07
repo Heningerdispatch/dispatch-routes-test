@@ -13,7 +13,7 @@ export function startCrewHome(ctx) {
   H = ctx; P.subs.forEach(u => u()); P.subs = [];
   const re = () => { if (H.view() === 'profile') showProfile(); };
   const onClock = () => { if (H.view() === 'home') showHome(); };
-  window.addEventListener('hlclock', onClock); P.subs.push(() => window.removeEventListener('hlclock', onClock));
+  window.addEventListener('hlclock', onClock); window.addEventListener('hlwotime', onClock); P.subs.push(() => { window.removeEventListener('hlclock', onClock); window.removeEventListener('hlwotime', onClock); });
   P.subs.push(ctx.backend.watch('profiles/' + ctx.me(), d => { P.prof = d; re(); }, () => {}));
   P.subs.push(ctx.backend.watch('onboard/' + ctx.me(), d => { P.onb = d; re(); }, () => {}));
   P.subs.push(ctx.backend.watchList('sfcerts', [['pid', '==', ctx.me()]], cs => { P.certs = cs; re(); }, () => {}));
@@ -27,6 +27,8 @@ export function showHome() {
   const t12 = ms => new Date(ms).toLocaleTimeString('en-CA', { hour: 'numeric', minute: '2-digit' });
   H.title('HL');
   H.app.innerHTML = `<div class="chhead"><h2>Good ${hr < 12 ? 'morning' : hr < 17 ? 'afternoon' : 'evening'}${me.name ? ', ' + esc(me.name.split(' ')[0]) : ''}</h2></div>
+    ${(wk => wk ? `<div class="banner ${wk.long ? 'warn' : 'info'} chwork"><div>🔧 <b>Working on ${esc(wk.woNo)} · unit ${esc(wk.unit)}</b><div class="small">since ${esc(t12(wk.startMs))}${wk.long ? ' · still running: did you forget to stop?' : ''}</div></div>
+      <div class="row" style="gap:6px"><button class="btn sm" type="button" data-ch="wkopen">Open</button><button class="btn sm danger" type="button" data-ch="wkstop">■ Stop</button></div></div>` : '')(H.work && H.work())}
     ${r.running && r.picked ? `<button type="button" class="banner info chcont" data-ch="route">▶ <b>Continue: ${esc(r.label)}</b> <span class="small">your sites and FLHAs</span></button>` : ''}
     <div class="chgrid">
       ${ck.user ? (ck.salary ? tile('clock', '🌴', 'Time off', 'Vacation, sick day, time off') : tile('clock', '⏱️', 'Time clock', ck.on ? 'On the clock since ' + t12(ck.since) : 'Clock in, my hours, time off', ck.on ? 'hot' : '')) : ''}
@@ -37,7 +39,7 @@ export function showHome() {
       ${c.sf ? tile('inc', '⚠️', 'Report an incident', 'Injury, damage, near miss') : ''}
       ${c.sf ? tile('docs', '📘', 'Safety documents', 'Manual, policies, forms') : ''}
       ${c.po ? tile('po', '🧾', 'Purchase orders', '') : ''}
-      ${c.shop ? tile('wo', '🔧', 'Work orders', 'The shop’s list') : c.eq ? tile('wo', '🔧', 'My equipment reports', 'Pre-use & repairs') : ''}
+      ${c.shop ? tile('wo', '🔧', 'Work orders', 'The shop’s list') : ''}
       ${tile('hosp', '🏥', 'Hospitals', 'Closest emergency & urgent care')}
       ${tile('me', '👤', 'My profile', 'Contacts, tickets & certificates')}
     </div>`;

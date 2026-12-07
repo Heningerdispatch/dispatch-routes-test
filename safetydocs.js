@@ -64,7 +64,7 @@ const telOf = ph => String(ph || '').replace(/[^0-9+]/g, '');
 // Company certificates (COR, Safety Fitness Certificate…) expiring within 60 days or expired.
 export const certsDue = () => D.list.filter(d => d.cat === 'Company certificates' && d.expires && d.expires <= new Date(Date.now() + 60 * 864e5).toISOString().slice(0, 10)).sort((a, b) => a.expires.localeCompare(b.expires));
 const isImg = d => /^image\//.test(d.ftype || '');
-const isCrew = p => !!p && (['crew', 'shop'].includes(p.group) || (!p.group && p.role !== 'admin'));
+const isCrew = p => !!p && (['crew', 'shop', 'mech'].includes(p.group) || (!p.group && p.role !== 'admin'));
 const mustSign = (d, p) => !!p && p.active !== false && (d.sign === 'all' || (d.sign === 'crew' && isCrew(p)) || (d.sign === 'pos' && !!d.pos && normPos(d.pos) === normPos(p.position)));
 const canSee = (d, p) => !OFFICE_ONLY(d.cat) && (d.cat !== 'Job descriptions' || !d.pos || (p && normPos(d.pos) === normPos(p.position)));
 const signedBy = (d, pid) => D.sigs.find(s => s.docId === d.id && s.ver === (d.ver || 1) && s.pid === pid);

@@ -556,7 +556,7 @@ header.top .hdswitch { background: #2f9e44; color: #fff; text-decoration: none; 
 .chhead h2 { margin: 14px 0 6px }
 .chcont { display: block; width: 100%; text-align: left; margin: 6px 0 10px; font-size: 1.05rem; padding: 14px }
 .chgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 8px 0 20px }
-.chtile { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; text-align: left; background: var(--card, #fff); border: 1.5px solid var(--line); border-radius: 14px; padding: 14px 12px; min-height: 108px; cursor: pointer; color: inherit; font: inherit }
+.chtile { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; text-align: left; background: var(--panel); border: 1.5px solid var(--line); border-radius: 14px; padding: 14px 12px; min-height: 108px; cursor: pointer; color: inherit; font: inherit }
 .chtile .chi { font-size: 1.9rem; line-height: 1 } .chtile b { font-size: 1.02rem } .chtile span:not(.chi) { font-size: .8rem; color: var(--muted) }
 .chtile.hot { border-color: #1d5fa8; box-shadow: 0 0 0 2px rgba(29,95,168,.15) } .chtile:active { transform: scale(.98) }
 .chaddr { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 12px; border-top: 1px solid var(--line) }
@@ -565,3 +565,11 @@ header.top .hdswitch { background: #2f9e44; color: #fff; text-decoration: none; 
 
 #clock.flash .tc{animation:tcflash 1.6s ease 2}
 @keyframes tcflash{0%,100%{box-shadow:none}50%{box-shadow:0 0 0 4px #f5b301}}
+@media (prefers-color-scheme: dark) { canvas.mpad { filter: invert(1) hue-rotate(180deg); border-color: #444 !important } }
+.chwork { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap }
+.remov { position: fixed; inset: 0; z-index: 10002; background: rgba(0,0,0,.55); display: flex; align-items: center; justify-content: center; padding: 18px }
+.remcard { background: var(--panel); color: var(--fg); border-radius: 14px; padding: 20px; max-width: 420px; width: 100%; text-align: center; box-shadow: 0 10px 40px rgba(0,0,0,.35) }
+.chtile .tag { font-size: .72rem; margin-top: 2px }
+.ohomebar { display: flex; align-items: center; gap: 10px; margin: 2px 0 8px } .ohomebar b { font-size: 1.05rem }
+.oshell.ophone .oside { display: none }
+.ohome { margin-top: 4px }

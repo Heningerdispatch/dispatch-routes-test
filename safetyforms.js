@@ -110,7 +110,7 @@ export const SFORMS = [
     { t: 'h', l: 'Other party’s vehicle', when: d => d.veh === 'Yes' },
     ...[['opDriver', 'Driver’s name'], ['opIns', 'Insurance company'], ['opLic', 'Driver’s licence no.'], ['opPol', 'Policy no.'], ['opAddr', 'Address'], ['opPlate', 'Licence plate'], ['opPhone', 'Phone no.'], ['opMake', 'Vehicle make / model'],
       ['opEmail', 'Email'], ['opVin', 'VIN no.'], ['opOwner', 'Owner’s name (if different from driver)'], ['opOwnerC', 'Owner’s contact info (if different from driver)']].map(([k, l]) => ({ k, l, t: 'text', when: d => d.veh === 'Yes' })),
-    { k: 'truckPng', t: 'img', l: 'Truck and trailer damage (circled by the crew)', when: d => d.veh === 'Yes' }, { k: 'trailerPng', t: 'img', l: 'Trailer damage (circled by the crew)', when: d => d.veh === 'Yes' },
+    { k: 'truckPng', t: 'img', l: 'Truck damage (circled by the crew)', when: d => d.veh === 'Yes' }, { k: 'trailerPng', t: 'img', l: 'Trailer damage (circled by the crew)', when: d => d.veh === 'Yes' }, { k: 'otherPng', t: 'img', l: 'Other vehicle damage (circled by the crew)', when: d => d.veh === 'Yes' },
     { k: 'cvDmg', t: 'area', l: 'Vehicle damage: company vehicle', when: d => d.veh === 'Yes' }, { k: 'opDmg', t: 'area', l: 'Vehicle damage: other vehicle', when: d => d.veh === 'Yes' },
     { t: 'h', l: 'What happened', note: 'Completed by the person(s) involved in the incident.' },
     { k: 'prop', t: 'area', l: 'Description of property or equipment damage (if applicable)' }, { k: 'desc', t: 'area', l: 'Description of incident', rows: 6 }, { k: 'scene', t: 'sketch', l: 'Sketch the scene (optional)' },
@@ -366,7 +366,7 @@ function wireEditor(p) {
     else if (b.dataset.rowadd) { const f = def.fields.find(x => x.k === b.dataset.rowadd); d[f.k] = [...(d[f.k] || []), blankRow(f)]; D.dirty = true; repaint(); }
     else if (b.dataset.rowx) { const [k, i] = b.dataset.rowx.split('.'); d[k].splice(+i, 1); D.dirty = true; repaint(); }
     else if (b.dataset.pplx) { const [k, pid] = b.dataset.pplx.split('|'); d[k] = (d[k] || []).filter(x => x !== pid); D.dirty = true; repaint(); }
-    else if ('attall' in b.dataset) { const have = (d.att || []).map(a => a.pid); const crew = X.people().filter(x => x.active !== false && !have.includes(x.id) && (['crew', 'shop'].includes(x.group) || (!x.group && x.role !== 'admin')));
+    else if ('attall' in b.dataset) { const have = (d.att || []).map(a => a.pid); const crew = X.people().filter(x => x.active !== false && !have.includes(x.id) && (['crew', 'shop', 'mech'].includes(x.group) || (!x.group && x.role !== 'admin')));
       d.att = [...(d.att || []), ...crew.map(x => ({ pid: x.id, name: x.name, sig: '' }))]; D.dirty = true; repaint(); toast(crew.length ? `Added ${crew.length}` : 'Everyone on the crew is already on the list'); }
     else if ('attname' in b.dataset) { const n = ($('#sfAttName').value || '').trim(); if (!n) return toast('Type a name', 'bad'); d.att = [...(d.att || []), { pid: '', name: n, sig: '' }]; D.dirty = true; repaint(); }
     else if (b.dataset.clr) { d[b.dataset.clr] = ''; D.dirty = true; repaint(); }
@@ -792,7 +792,7 @@ export function profilesTab(p) {
         <td>${m.meets.filter(r => recDate(r) >= y12).length}</td><td>${m.inc.length || ''}</td><td>${m.acts.length ? `<span class="tag ${m.acts.some(a => a.row.due && a.row.due < today()) ? 'red' : 'amber'}">${m.acts.length}</span>` : ''}</td></tr>`; }).join('')}</tbody></table></div></div>`;
   wireCommon(p);
   $('#spMatrix', p).onclick = () => { SF.matrix = true; X.draw(); };
-  $('#spQuizAll', p).onclick = () => { const crew = ppl.filter(x => ['crew', 'shop'].includes(x.group) || (!x.group && x.role !== 'admin')); if (!crew.length) return toast('No crew found', 'bad'); if (confirm(`Send the ${QUIZ.length}-question safety quiz to ${crew.length} crew members?`)) sendQuiz(X, crew); };
+  $('#spQuizAll', p).onclick = () => { const crew = ppl.filter(x => ['crew', 'shop', 'mech'].includes(x.group) || (!x.group && x.role !== 'admin')); if (!crew.length) return toast('No crew found', 'bad'); if (confirm(`Send the ${QUIZ.length}-question safety quiz to ${crew.length} crew members?`)) sendQuiz(X, crew); };
   const q = $('#spQ', p); q.oninput = () => { SF.pq = q.value; clearTimeout(SF.pqt); SF.pqt = setTimeout(() => { X.draw(); setTimeout(() => { const n = $('#spQ'); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }, 0); }, 400); };
 }
 // For the Admin employee profile and the employee list: the safety side of one person, read-only.
