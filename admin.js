@@ -1677,7 +1677,8 @@ function coHeaderHTML() {
   return `<header><div class="logo"><img src="${esc(logo)}" alt=""></div><div class="co"><b>${esc(c.name || CO_DEFAULT.name)}</b>${contact.map(x => `<div>${esc(x)}</div>`).join('')}</div></header>`;
 }
 // Was this field changed by the office? Visits edited before `orig` was kept count as changed times.
-const tkCh = (v, k) => { if (!v.editedBy) return false; if (!v.orig) return k !== 'melt'; return k === 'melt' ? meltBags(v.orig.melt) !== meltBags(v.melt) : (v.orig[k] || null) !== (v[k] || null); };
+// Tickets entered by the office (manual / missed visits) print exactly like the crew's: no “adjusted” marks.
+const tkCh = (v, k) => { if (!v.editedBy || v.manual) return false; if (!v.orig) return k !== 'melt'; return k === 'melt' ? meltBags(v.orig.melt) !== meltBags(v.melt) : (v.orig[k] || null) !== (v[k] || null); };
 function ticketHTML(vs) {
   const v0 = vs[0], site = S.sites[v0.siteId] || { name: v0.siteName || v0.siteId || '' }, c = S.company || {}, logo = c.logo || LOGO_URL();
   const contact = [c.address || CO_DEFAULT.address, c.phone || CO_DEFAULT.phone, c.email || CO_DEFAULT.email, c.web].filter(Boolean);
