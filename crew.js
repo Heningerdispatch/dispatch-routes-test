@@ -11,7 +11,7 @@ import { startCrewQuiz } from './quiz.js';
 import { startCrewOnboard } from './onboarding.js';
 import { startLock } from './applock.js';
 import { crewIncident } from './crewincident.js';
-import { groupsCfg, canUse, groupOf, isOwner } from './groups.js';
+import { groupsCfg, canUse, groupOf, isOwner, launchedOf } from './groups.js';
 import { startPO, crewPOs, poBadge } from './purchasing.js';
 import { startAssets } from './assets.js';
 import { startTickets, canEditTickets, recentTickets } from './ticketedit.js';
@@ -461,7 +461,8 @@ const evRoutes = ev => !ev ? [] : S.routes.filter(r => !r.archived && !r.hidden 
 const safetyOn = () => { const me = S.people.find(p => p.id === myId()); return !!S.user && canUse(S.gmeta, groupsCfg(S.gmeta), me, 'sforms'); };
 function crewMods() {
   const me = S.people.find(p => p.id === myId()), ok = mod => !!S.user && canUse(S.gmeta, groupsCfg(S.gmeta), me, mod);
-  $('#poBtn').hidden = !ok('po'); $('#eqBtn').hidden = !ok('assets');
+  // Equipment (pre-use inspections, repair requests): everyone in the crew app once Fleet & Shop is turned on; the shop tools inside need the group setting.
+  $('#poBtn').hidden = !ok('po'); $('#eqBtn').hidden = !(ok('assets') || (!!S.user && launchedOf(S.gmeta).assets));
   const sf = ok('sforms'); $('#incBtn').hidden = $('#docBtn').hidden = !sf; ['signbar', 'docbar', 'quizbar', 'onbbar'].forEach(i => { const el = document.getElementById(i); if (el) el.hidden = !sf; });   // Safety: Owner only until launched
 }
 function render() {
