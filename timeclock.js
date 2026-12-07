@@ -206,7 +206,12 @@ function nextStart(now = Date.now()) {
 }
 // Hours today for the signed-in person (finished shifts plus the one they're on).
 function todayMine() { const k = dayKey(Date.now()); return C.punches.filter(p => p.status !== 'deleted' && dayKey(p.inMs) === k && (counted(p) || p.status === 'open')).reduce((a, p) => a + (p.status === 'open' ? (Date.now() - payIn(p)) / HR : hoursOf(p)), 0); }
+// For the crew home screen: does this person use the clock, and are they on it right now?
+let lastCI = '';
+export function clockInfo() { const person = CX && CX.person(); const user = !!(C.on && person && (C.cfg.users || []).includes(person.id)); const o = user ? openPunch() : null;
+  return { user, salary: user && ptime(person).pay === 'salary' && !ptime(person).clock, on: !!o, since: o ? o.inMs : 0 }; }
 function drawClock() {
+  const ci = clockInfo(), ck = JSON.stringify(ci); if (ck !== lastCI) { lastCI = ck; try { window.dispatchEvent(new Event('hlclock')); } catch (e) {} }
   const el = $('#clock'); if (!el || !C.on || !CX) return;
   const person = CX.person(); if (!person || !(C.cfg.users || []).includes(person.id)) { el.innerHTML = ''; return; }
   const news = C.lreq.filter(r => r.status !== 'pending' && r.status !== 'cancelled' && !r.seen).length;

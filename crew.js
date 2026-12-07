@@ -468,6 +468,7 @@ function routeInfo() { const pick = lsGet(PICK, null) || {}, ev = S.active.find(
 function homeAct(k) {
   const ctx = { backend, me: myId, people: () => S.people, sites: () => S.sites || {} };
   if (k === 'route' || k === 'addr' || k === 'me' || k === 'hosp') { view = k === 'me' ? 'profile' : k; window.scrollTo(0, 0); return render(); }
+  if (k === 'clock') { const el = $('#clock'); if (!el) return; window.scrollTo({ top: 0, behavior: 'smooth' }); el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); return; }
   if (k === 'pre') return preuseForm(); if (k === 'rep') return reportForm(); if (k === 'wo') return equipMenu();
   if (k === 'inc') return crewIncident(ctx); if (k === 'docs') return $('#docBtn').onclick && $('#docBtn').onclick(); if (k === 'po') return crewPOs();
 }

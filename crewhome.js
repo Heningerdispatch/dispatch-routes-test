@@ -4,6 +4,7 @@
 // tickets & certificates (sfcerts with fromCrew: true; the office sees them in Safety → Employee profiles).
 import { $, $$, esc, toast, errText, addrList, mapLink, shrinkPhoto, fmtPhone } from './common.js';
 import { CERT_KINDS } from './safetyforms.js';
+import { clockInfo } from './timeclock.js';
 
 let H = null;   // { backend, me, people, sites, app, title, can: () => ({ eq, shop, sf, po }), routeInfo: () => ({ running, picked, label }), go(view), act(name) }
 const P = { prof: null, onb: null, certs: [], subs: [], q: '' };
@@ -11,6 +12,8 @@ const P = { prof: null, onb: null, certs: [], subs: [], q: '' };
 export function startCrewHome(ctx) {
   H = ctx; P.subs.forEach(u => u()); P.subs = [];
   const re = () => { if (H.view() === 'profile') showProfile(); };
+  const onClock = () => { if (H.view() === 'home') showHome(); };
+  window.addEventListener('hlclock', onClock); P.subs.push(() => window.removeEventListener('hlclock', onClock));
   P.subs.push(ctx.backend.watch('profiles/' + ctx.me(), d => { P.prof = d; re(); }, () => {}));
   P.subs.push(ctx.backend.watch('onboard/' + ctx.me(), d => { P.onb = d; re(); }, () => {}));
   P.subs.push(ctx.backend.watchList('sfcerts', [['pid', '==', ctx.me()]], cs => { P.certs = cs; re(); }, () => {}));
@@ -20,11 +23,13 @@ export function startCrewHome(ctx) {
 const tile = (k, icon, label, sub, cls = '') => `<button type="button" class="chtile ${cls}" data-ch="${k}"><span class="chi">${icon}</span><b>${esc(label)}</b>${sub ? `<span>${esc(sub)}</span>` : ''}</button>`;
 
 export function showHome() {
-  const me = H.people().find(p => p.id === H.me()) || {}, c = H.can(), r = H.routeInfo(), hr = new Date().getHours();
+  const me = H.people().find(p => p.id === H.me()) || {}, c = H.can(), r = H.routeInfo(), hr = new Date().getHours(), ck = clockInfo();
+  const t12 = ms => new Date(ms).toLocaleTimeString('en-CA', { hour: 'numeric', minute: '2-digit' });
   H.title('HL');
   H.app.innerHTML = `<div class="chhead"><h2>Good ${hr < 12 ? 'morning' : hr < 17 ? 'afternoon' : 'evening'}${me.name ? ', ' + esc(me.name.split(' ')[0]) : ''}</h2></div>
     ${r.running && r.picked ? `<button type="button" class="banner info chcont" data-ch="route">▶ <b>Continue: ${esc(r.label)}</b> <span class="small">your sites and FLHAs</span></button>` : ''}
     <div class="chgrid">
+      ${ck.user ? (ck.salary ? tile('clock', '🌴', 'Time off', 'Vacation, sick day, time off') : tile('clock', '⏱️', 'Time clock', ck.on ? 'On the clock since ' + t12(ck.since) : 'Clock in, my hours, time off', ck.on ? 'hot' : '')) : ''}
       ${tile('route', '🗺️', 'My Route', r.running ? 'Sites, FLHAs, field tickets' : 'No snow event running', r.running ? 'hot' : '')}
       ${tile('addr', '📍', 'Address Book', 'Find a site, open the map')}
       ${c.eq ? tile('pre', '✅', 'Pre-use inspection', 'Before you use a unit') : ''}

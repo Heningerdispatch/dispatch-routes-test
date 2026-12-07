@@ -8,34 +8,50 @@ import { assetList, assetLabel } from './assets.js';
 /* ---------- Drawings to mark on (simple line art, drawn for this app) ---------- */
 const ST = 'fill="none" stroke="#333" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"';
 const LB = t => `font-family="Arial" font-size="13" fill="#555" text-anchor="middle">${t}`;
+// Body outline: a smooth half-silhouette mirrored to make the whole figure.
+const smooth = pts => { const n = pts.length, P = i => pts[(i + n) % n]; let d = `M${P(0)[0].toFixed(1)} ${P(0)[1].toFixed(1)}`;
+  for (let i = 0; i < n; i++) { const p0 = P(i - 1), p1 = P(i), p2 = P(i + 1), p3 = P(i + 2);
+    d += ` C${(p1[0] + (p2[0] - p0[0]) / 6).toFixed(1)} ${(p1[1] + (p2[1] - p0[1]) / 6).toFixed(1)} ${(p2[0] - (p3[0] - p1[0]) / 6).toFixed(1)} ${(p2[1] - (p3[1] - p1[1]) / 6).toFixed(1)} ${p2[0].toFixed(1)} ${p2[1].toFixed(1)}`; }
+  return d + 'Z'; };
+const HALF = [[0,4],[11,6],[18,13],[21,24],[20,38],[16,50],[10,58],[9,66],[16,73],[30,78],[40,84],[45,95],[46,112],[47,132],[50,152],[53,172],[56,192],[59,204],[61,216],[58,226],[53,228],[50,220],[47,206],[43,190],[38,166],[35,146],[33,126],[30,110],[28,128],[26,146],[27,162],[31,178],[32,198],[30,222],[26,248],[25,268],[22,290],[19,306],[23,316],[21,322],[8,322],[7,310],[8,292],[9,270],[8,250],[6,226],[3,206],[0,198]];
+const bodyPath = smooth([...HALF.slice(0, -1), ...HALF.slice(1).reverse().map(([x, y]) => [-x, y])].filter((p, i, a) => i === 0 || p[0] !== a[i - 1][0] || p[1] !== a[i - 1][1]));
+const wheel = (x, y, r) => `<circle cx="${x}" cy="${y}" r="${r}" fill="#444" stroke="#222" stroke-width="2"/><circle cx="${x}" cy="${y}" r="${r * .58}" fill="#ddd" stroke="#333" stroke-width="1.5"/><circle cx="${x}" cy="${y}" r="${r * .18}" fill="#666"/>`;
+const side = `<g ${ST}>
+  <path d="M8 84 L8 64 Q8 54 15 51 Q44 45 70 43 L94 26 Q96 24 100 24 L146 24 Q151 24 151 29 L151 45 L211 45 Q214 45 214 48 L214 82 Q214 84 211 84 L189 84 A20 20 0 0 0 149 84 L64 84 A20 20 0 0 0 24 84 Z"/>
+  <path d="M76 44 L95 29 L121 29 L121 44 Z" fill="#e8eef3"/><path d="M125 29 L147 29 L147 44 L125 44 Z" fill="#e8eef3"/><path d="M72 46 Q74 62 72 76 L123 76 L123 46 M123 76 Q125 62 124 46 M150 47 V77 L124 77" stroke-width="1.5"/>
+  <path d="M106 52 h9 M134 52 h9" stroke-width="2.6"/><path d="M78 37 l-9 -2 v9 l9 -1" fill="#ccc"/><path d="M151 50 H214" stroke-width="1.5"/>
+  <rect x="8" y="54" width="12" height="7" rx="2" fill="#fff6c8"/><rect x="209" y="50" width="5" height="14" rx="1" fill="#f3a3a3"/>
+  <rect x="5" y="70" width="8" height="16" rx="2" fill="#bbb"/><rect x="210" y="76" width="9" height="10" rx="2" fill="#bbb"/><path d="M68 80 H145" stroke-width="3"/>
+  <path d="M22 82 A22 22 0 0 1 66 82 M147 82 A22 22 0 0 1 191 82" stroke-width="1.5"/>
+  <path d="M219 82 H234"/><circle cx="236" cy="80" r="3" fill="#888"/>
+  <path d="M236 80 L262 68 M240 78 L262 74"/><path d="M252 72 V93 M246 93 h12" stroke-width="2"/>
+  <path d="M262 62 H404 L412 70 H262 Z" fill="#c9b08a"/><path d="M404 62 L404 30 L410 30 L412 70" fill="#ccc" stroke-width="1.6"/>
+  ${[278, 296, 314, 388].map(x => `<path d="M${x} 70 v4" stroke-width="1.6"/>`).join('')}<path d="M262 70 V76 H404 V70" stroke-width="1.6"/>
+  <path d="M318 74 Q333 56 348 66 Q363 56 378 74" fill="#ddd" stroke-width="1.8"/><rect x="398" y="66" width="5" height="4" fill="#f3a3a3" stroke-width="1"/></g>
+  ${wheel(44, 80, 14)}${wheel(169, 80, 14)}${wheel(333, 83, 11)}${wheel(363, 83, 11)}
+  <path d="M2 97 H416" stroke="#bbb" stroke-width="1.5" stroke-dasharray="6 5" fill="none"/>`;
+const top = `<g ${ST}>
+  <rect x="8" y="10" width="206" height="64" rx="14" fill="#fff"/><path d="M70 12 Q60 42 70 72" stroke-width="1.5"/>
+  <path d="M72 14 L96 20 V64 L72 70 Z" fill="#e8eef3"/><rect x="96" y="18" width="52" height="48" rx="5"/><path d="M148 18 L152 16 V68 L148 66" fill="#e8eef3"/>
+  <rect x="156" y="16" width="54" height="52" rx="2" fill="#f4f4f4"/><path d="M20 26 Q40 42 20 58 M30 22 V62" stroke-width="1.2"/>
+  <rect x="76" y="2" width="9" height="8" rx="2" fill="#ccc"/><rect x="76" y="74" width="9" height="8" rx="2" fill="#ccc"/>
+  <path d="M214 42 H234"/><circle cx="236" cy="42" r="3" fill="#888"/><path d="M238 42 L262 14 M238 42 L262 70"/>
+  <rect x="262" y="4" width="150" height="76" rx="2" fill="#c9b08a"/>${[16, 28, 40, 52, 64].map(y => `<path d="M264 ${y} H410" stroke-width="1" stroke="#8a7355"/>`).join('')}</g>
+  <g fill="#333">${[[32, 4], [32, 74], [157, 4], [157, 74]].map(([x, y]) => `<rect x="${x}" y="${y}" width="24" height="6" rx="2"/>`).join('')}${[[322, 0], [352, 0], [322, 80], [352, 80]].map(([x, y]) => `<rect x="${x}" y="${y}" width="22" height="5" rx="2"/>`).join('')}</g>`;
 export const SVG = {
   body: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 330"><rect width="360" height="330" fill="#fff"/>
-    ${[90, 270].map((x, i) => `<g ${ST}><circle cx="${x}" cy="40" r="20"/><path d="M${x - 8} 60 v10 M${x + 8} 60 v10"/>
-      <path d="M${x - 34} 74 q34 -10 68 0 l6 90 q-4 4 -10 2 l-8 -64 l-2 70 l6 120 q-8 6 -18 2 l-12 -110 l-12 110 q-10 4 -18 -2 l6 -120 l-2 -70 l-8 64 q-6 2 -10 -2 z"/>
-      ${i ? `<path d="M${x - 14} 80 q14 30 28 0" stroke-dasharray="3 4"/>` : `<path d="M${x - 6} 46 q6 5 12 0"/><circle cx="${x - 7}" cy="36" r="1.6"/><circle cx="${x + 7}" cy="36" r="1.6"/>`}</g>
-      <text x="${x}" y="322" ${LB(i ? 'BACK' : 'FRONT')}</text>`).join('')}
-    <text x="20" y="160" ${LB('R')}</text><text x="160" y="160" ${LB('L')}</text><text x="200" y="160" ${LB('L')}</text><text x="340" y="160" ${LB('R')}</text></svg>`,
+  ${[90, 270].map((x, i) => `<g transform="translate(${x},2) scale(0.94)"><path d="${bodyPath}" ${ST}/>
+    <g fill="none" stroke="#999" stroke-width="1.4" stroke-linecap="round">${i
+      ? `<path d="M0 72 V190" stroke-dasharray="4 5"/><path d="M-22 92 q8 18 16 26 M22 92 q-8 18 -16 26"/><path d="M-22 186 q22 8 44 0"/><path d="M0 196 V214"/><path d="M-16 258 q4 6 0 12 M16 258 q-4 6 0 12"/>`
+      : `<path d="M-6 30 q2 -2 4 0 M2 30 q2 -2 4 0"/><path d="M0 34 v6 M-5 46 q5 3 10 0"/><path d="M-26 80 q13 6 24 2 M26 80 q-13 6 -24 2"/><path d="M-20 104 q10 14 20 2 q10 12 20 -2"/><circle cx="0" cy="158" r="1.6"/><path d="M-26 192 q13 10 26 6 q13 4 26 -6"/><circle cx="-16" cy="258" r="5"/><circle cx="16" cy="258" r="5"/>`}</g></g>
+    <text x="${x}" y="324" ${LB(i ? 'BACK' : 'FRONT')}</text>`).join('')}
+  <text x="22" y="160" ${LB('R')}</text><text x="158" y="160" ${LB('L')}</text><text x="202" y="160" ${LB('L')}</text><text x="338" y="160" ${LB('R')}</text></svg>`,
   // Pickup truck pulling a flat deck trailer: driver side, passenger side (mirror) and top view. Front at the left.
-  truck: (() => {
-    const side = `<g ${ST}>
-      <path d="M12 78 Q12 70 20 68 L58 64 L80 40 Q83 36 90 36 L134 36 Q140 36 140 42 L140 64 L204 64 L204 82 L196 82 A16 16 0 0 0 164 82 L64 82 A16 16 0 0 0 32 82 L16 82 Q12 82 12 78 Z"/>
-      <path d="M86 42 L70 62 L110 62 L110 42 Z M114 42 L114 62 L136 62 L136 42 Z"/><path d="M110 64 V82 M140 64 V82 M98 68 h7 M126 68 h7 M80 48 l-7 -1 v7 z"/>
-      <rect x="13" y="69" width="7" height="5" rx="1"/><rect x="198" y="66" width="5" height="8" rx="1"/><path d="M204 77 h6 M210 78 H230"/>
-      <circle cx="48" cy="84" r="14"/><circle cx="48" cy="84" r="5"/><circle cx="180" cy="84" r="14"/><circle cx="180" cy="84" r="5"/>
-      <circle cx="232" cy="78" r="3"/><path d="M235 77 L252 70 M248 72 V93 M243 93 h10"/>
-      <rect x="252" y="60" width="156" height="10" rx="1"/><path d="M262 70 H402 M314 70 Q344 60 376 70"/>${[272, 292, 312, 380, 398].map(x => `<path d="M${x} 70 v4"/>`).join('')}
-      <circle cx="330" cy="84" r="12"/><circle cx="330" cy="84" r="4"/><circle cx="360" cy="84" r="12"/><circle cx="360" cy="84" r="4"/><rect x="404" y="61" width="3" height="7"/></g>
-      <path d="M6 99 H414" stroke="#bbb" stroke-width="1.5" stroke-dasharray="6 5" fill="none"/>`;
-    const top = `<g ${ST}>
-      <rect x="12" y="14" width="192" height="56" rx="12"/><path d="M58 16 V68"/><path d="M60 18 L80 24 V60 L60 66 Z"/><rect x="80" y="22" width="56" height="40" rx="4"/><path d="M136 24 L140 22 V62 L136 60"/>
-      <rect x="146" y="20" width="54" height="44" rx="2"/><rect x="74" y="7" width="8" height="7" rx="1"/><rect x="74" y="70" width="8" height="7" rx="1"/>
-      <path d="M204 42 H230"/><circle cx="232" cy="42" r="3"/><path d="M234 41 L252 24 M234 43 L252 60"/>
-      <rect x="252" y="16" width="156" height="52" rx="2"/>${[272, 292, 312, 332, 352, 372, 392].map(x => `<path d="M${x} 18 V66" stroke-width="1" stroke-dasharray="3 4"/>`).join('')}</g>
-      <g fill="#333">${[[36, 8], [36, 70], [168, 8], [168, 70], [318, 10], [346, 10], [318, 68], [346, 68]].map(([x, y]) => `<rect x="${x}" y="${y}" width="24" height="6" rx="2"/>`).join('')}</g>`;
-    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 396"><rect width="420" height="396" fill="#fff"/>
-      <g transform="translate(0,6)">${side}</g><text x="210" y="122" ${LB('DRIVER SIDE')}</text>
-      <g transform="translate(420,132) scale(-1,1)">${side}</g><text x="210" y="248" ${LB('PASSENGER SIDE')}</text>
-      <path d="M6 258 H414" stroke="#ddd" stroke-width="1" fill="none"/><text x="210" y="276" ${LB('TOP VIEW · passenger side ▲')}</text><g transform="translate(0,280)">${top}</g><text x="210" y="384" ${LB('driver side ▼')}</text></svg>`; })(),
+  // Crew-cab pickup pulling a flat deck trailer: driver side, passenger side (mirror) and top view.
+  truck: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 396"><rect width="420" height="396" fill="#fff"/>
+  <g transform="translate(0,4)">${side}</g><text x="210" y="118" ${LB('DRIVER SIDE')}</text>
+  <g transform="translate(420,128) scale(-1,1)">${side}</g><text x="210" y="242" ${LB('PASSENGER SIDE')}</text>
+  <path d="M6 252 H414" stroke="#ddd" stroke-width="1" fill="none"/><text x="210" y="268" ${LB('TOP VIEW · passenger side ▲')}</text><g transform="translate(0,276)">${top}</g><text x="210" y="380" ${LB('driver side ▼')}</text></svg>`,
   trailer: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 330"><rect width="420" height="330" fill="#fff"/>
     <g ${ST}><path d="M40 70 h300 v50 h-300 z"/><path d="M340 100 l50 10 h10"/><circle cx="400" cy="110" r="5"/><path d="M40 70 l-20 50 h20"/>
       <circle cx="170" cy="126" r="18"/><circle cx="170" cy="126" r="6"/><circle cx="215" cy="126" r="18"/><circle cx="215" cy="126" r="6"/><path d="M60 70 v-10 h260 v10"/></g>
@@ -118,7 +134,7 @@ export function crewIncident(ctx) {
       <h3>In a few words, what happened? <span class="req">*</span></h3><textarea data-f="desc" rows="3" placeholder="e.g. Backing out of the lot, the trailer clipped a light post. Tap the 🎤 on your keyboard to talk instead of typing.">${esc(F.desc)}</textarea>
       <h3>Your signature</h3><canvas id="ciSig" width="520" height="150" style="width:100%;aspect-ratio:520/150;border:1px solid var(--line);border-radius:8px;background:#fff;touch-action:none"></canvas><button class="link small" type="button" data-sclr>Clear</button>
     </div>
-    <div class="pdfvf"><span class="small muted">The office finishes the rest.</span><button class="btn primary" type="button" data-send>Send to the office</button></div>`;
+    <div class="pdfvf"><button class="btn" type="button" data-x>Cancel</button><span class="small muted" style="flex:1">The office finishes the rest.</span><button class="btn primary" type="button" data-send>Send to the office</button></div>`;
     $('.wrap', ov).scrollTop = y;
     for (const k of Object.keys(pads)) delete pads[k];
     if ($('#padBody', ov)) pads.bodyPng = markPad($('#padBody', ov), 'body', F.bodyPng);
@@ -139,7 +155,12 @@ export function crewIncident(ctx) {
       .then(ps => { F.photos.push(...ps.filter(Boolean)); paint(); }); } });
   ov.addEventListener('click', async e => {
     const b = e.target.closest('button'); if (!b) return;
-    if ('x' in b.dataset) { if (F.types.length || F.desc) { if (!confirm('Cancel this report? What you’ve entered will be lost.')) return; } return close(); }
+    if ('x' in b.dataset) {   // ‹ Back: leaves straight away if nothing is filled in; otherwise a second tap within 4 s throws the report away
+      const typed = F.types.length || (F.desc || '').trim() || F.photos.length;
+      if (!typed || b.dataset.sure) return close();
+      b._lbl = b._lbl || b.textContent; b.dataset.sure = '1'; b.textContent = 'Tap again to discard'; b.classList.add('danger');
+      clearTimeout(b._t); b._t = setTimeout(() => { delete b.dataset.sure; b.textContent = b._lbl; b.classList.remove('danger'); }, 4000); return;
+    }
     if (b.dataset.ck) { const k = b.dataset.ck, v = b.dataset.cv; if (b.dataset.multi) F[k] = F[k].includes(v) ? F[k].filter(x => x !== v) : [...F[k], v]; else F[k] = F[k] === v ? '' : v;
       if (['types', 'other'].includes(k)) paint(); else b.setAttribute('aria-pressed', b.dataset.multi ? F[k].includes(v) : F[k] === v); if (!b.dataset.multi) $$(`[data-ck="${k}"]`, ov).forEach(x => x.setAttribute('aria-pressed', F[k] === x.dataset.cv)); return; }
     if (b.dataset.phx != null) { F.photos.splice(+b.dataset.phx, 1); paint(); return; }
