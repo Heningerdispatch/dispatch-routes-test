@@ -6,6 +6,24 @@ window.__TEST_COPY = true;
   const crewEmail = (id, gen) => `${id}.${gen || 1}@${DOMAIN}`, pinPw = pin => `dr-${pin}-pin`;
   const OFFICE = [['jody', 'jody@test.app'], ['art', 'art@test.app'], ['dianna', 'dianna@test.app']];
 
+  // Shop sample: a crew member with the 🔧 Work orders & shop time switch, units in each category, and work orders in different states.
+  function shopDocs(docs, users) {
+    const now = Date.now(), H = 3600e3, D = 24 * H;
+    docs['people/mark'] = { name: 'Mark Mechanic', role: 'crew', group: 'crew', position: 'Mechanic', extra: { shop: true }, active: true, pinUid: 'P-mark', pinV: 2, pinLen: 4, gen: 1, pinSetMs: now, phone: '403-555-0155' };
+    users[crewEmail('mark', 1)] = { pw: pinPw('5555'), uid: 'P-mark' }; docs['uids/P-mark'] = { personId: 'mark', role: 'crew', active: true };
+    const r = docs['roster/public'] || { people: [] }; if (!r.people.some(p => p.id === 'mark')) r.people.push({ id: 'mark', name: 'Mark Mechanic', gen: 1, pv: 2, len: 4 }); docs['roster/public'] = r;
+    [['u1', 'T-12', 'Trucks', 'Ford F-350 crew cab', 'km', 182400], ['u2', 'T-14', 'Trucks', 'Ford F-550 dump', 'km', 96500], ['u3', 'TR-3', 'Trailers', '20 ft flat deck', '', null], ['u4', 'HV-021', 'Heavy equipment', 'Bobcat S650 skid steer', 'hours', 2310],
+     ['u5', 'HV-030', 'Heavy equipment', 'Kubota loader', 'hours', 1480], ['u6', 'M-2', 'Mowers', 'Toro ride-on mower', 'hours', 640], ['u7', 'SW-1', 'Sweepers', 'Walk-behind power broom', 'hours', 210], ['u8', 'SE-4', 'Small equipment', 'Honda snow blower', 'hours', 95]]
+      .forEach(([id, unit, cat, type, mk, m]) => { docs['assets/' + id] = { unit, cat, type, status: id === 'u4' ? 'Needs repair' : 'Operational', active: true, ...(mk ? { meterKind: mk, meter: m } : {}) }; });
+    const wo = (id, no, aid, unit, title, status, extra) => { docs['wos/' + id] = { no, assetId: aid, unit, kind: 'repair', src: 'report', status, pri: 'normal', title, desc: title, by: 'bob', at: now - 2 * D, repairs: [], log: [{ by: 'bob', at: now - 2 * D, what: 'Repair request sent' }], ...extra }; };
+    wo('w1', 'WO-1001', 'u4', 'HV-021', 'Hydraulic leak at the left lift cylinder', 'new', { pri: 'high', where: 'shop' });
+    wo('w2', 'WO-1002', 'u1', 'T-12', 'Check engine light, rough idle', 'assigned', { tech: 'mark' });
+    wo('w3', 'WO-1003', 'u6', 'M-2', 'Blade sharpening and oil change', 'progress', { tech: 'mark', kind: 'service', src: 'office' });
+    wo('w4', 'WO-1004', 'u3', 'TR-3', 'Left trailer light out', 'new', {});
+    docs['meta/woSeq'] = { n: 1004 };
+    docs['wotime/t1'] = { woId: 'w3', woNo: 'WO-1003', assetId: 'u6', unit: 'M-2', pid: 'mark', startMs: now - D - 3 * H, endMs: now - D - H, by: 'mark', at: now - D - 3 * H, src: 'timer', edits: [] };
+  }
+  function addShop() { const S = JSON.parse(localStorage.getItem(KEY) || '{"docs":{},"users":{}}'); shopDocs(S.docs, S.users); localStorage.setItem(KEY, JSON.stringify(S)); }
   function sample() {
     const now = Date.now(), H = 3600e3;
     const people = { jody: ['Jody Williscroft', 'admin'], art: ['Art Koch', 'admin'], dianna: ['Dianna Clarke', 'admin'], ryan: ['Ryan Test', 'crew', '1111'], sally: ['Sally Test', 'crew', '2222'], bob: ['Bob Test', 'crew', '3333'], mike: ['Mike Test', 'crew', '4444'] };
@@ -28,7 +46,7 @@ window.__TEST_COPY = true;
     };
     const docs = {}, users = {};
     Object.entries(people).forEach(([id, [name, role, pin]]) => {
-      docs['people/' + id] = { name, role, active: true, ...({ jody: { group: 'owner' }, art: { group: 'ops' }, dianna: { group: 'office' }, ryan: { group: 'shop' }, mike: { group: 'mech' } }[id] || {}), ...(pin ? { pinUid: 'P-' + id, pinV: 2, pinLen: 4, gen: 1 } : {}) };
+      docs['people/' + id] = { name, role, active: true, ...({ jody: { group: 'owner' }, art: { group: 'ops' }, dianna: { group: 'office' }, ryan: { group: 'shop' } }[id] || {}), ...(pin ? { pinUid: 'P-' + id, pinV: 2, pinLen: 4, gen: 1 } : {}) };
       if (pin) { users[crewEmail(id, 1)] = { pw: pinPw(pin), uid: 'P-' + id }; docs['uids/P-' + id] = { personId: id, role, active: true }; }
     });
     OFFICE.forEach(([id, email]) => { users[email] = { pw: 'test1234', uid: 'O-' + id }; docs['uids/O-' + id] = { personId: id, role: 'admin', active: true }; });
@@ -43,6 +61,7 @@ window.__TEST_COPY = true;
     docs['events/sample-event'] = { name: 'Sample snow event', routes: ['sidewalk-crew-1', 'sidewalk-crew-2', 'day-crew-1d'], startMs: now - 3 * H, startedBy: 'jody', active: true };
     docs['visits/sample-1'] = { eventId: 'sample-event', routeId: 'sidewalk-crew-1', siteId: 'fidelity', n: 1, status: 'done', crew: ['bob'], startMs: now - 2.5 * H, endMs: now - 2.2 * H, startBy: 'bob', endBy: 'bob', addrTicks: [], nfMs: now - 2.3 * H, weather: { t: -9, cond: 'Light Snow', chill: -16, wind: 20, dir: 'NW', place: 'Calgary', src: 'Environment Canada' } };
     docs['visits/sample-2'] = { eventId: 'sample-event', routeId: 'day-crew-1d', siteId: 'bearspaw-hall', n: 1, status: 'done', crew: ['sally'], startMs: now - 1.5 * H, endMs: now - 1.1 * H, startBy: 'sally', endBy: 'sally', addrTicks: [], nfMs: now - 1.2 * H };
+    shopDocs(docs, users);
     return { docs, users };
   }
 
@@ -98,6 +117,7 @@ Each phone or browser has its own test data. Open two tabs to be the office and 
     });
     btn('Add sample hours', () => { if (confirm('Fill the time clock with sample hours from Nov 4 to today (three pay periods)? Any time-clock data already in this test copy is replaced.')) import('./test-time-sample.js').then(m => m.addSample()).catch(e => alert('Could not add sample hours: ' + e.message)); });
     btn('Add sample safety', () => { if (confirm('Fill the Safety module with sample records (meetings, inspections, incidents, training, quiz, a policy to sign)? Safety records already in this test copy are replaced.')) import('./test-safety-sample.js').then(m => m.addSafetySample()).catch(e => alert('Could not add sample safety records: ' + e.message)); });
+    btn('Add sample shop', () => { if (confirm('Add a mechanic (Mark Mechanic, PIN 5555), 8 units and some work orders to try the shop side? Existing data stays.')) { addShop(); location.reload(); } });
     btn('Reset test data', () => { if (confirm('Wipe this test copy back to the sample data?')) { localStorage.removeItem(KEY); sessionStorage.clear(); Object.keys(localStorage).filter(k => k.startsWith('test:')).forEach(k => localStorage.removeItem(k)); location.reload(); } });
     document.body.prepend(b);
   }
