@@ -8,7 +8,7 @@ import { putFile, delFile } from './filestore.js';
 import { inspectHTML, wireInspect } from './safetyforms.js';
 import { initAudit, auditTab, auditNote } from './coraudit.js';
 import { initAcct, acctTab, codeTab, billsTab, acctCounts } from './accounting.js';
-import { initMyDay, myDayTab, calTab } from './myday.js';
+import { initMyDay, myDayTab, calTab, newTaskCount } from './myday.js';
 import { startLock } from './applock.js';
 import { safetyDue, certExpiries } from './safetyforms.js';
 import { auditDates } from './coraudit.js';
@@ -253,7 +253,7 @@ const NAV = [
 const baseTab = t => t.startsWith('time') ? 'time' : t.startsWith('rep:') ? 'reports' : t;
 const navMods = () => NAV.filter(m => modOk(m.mod)).map(m => ({ ...m, tabs: m.tabs.filter(([t]) => (t !== 'flha' || !modOk('sforms')) && modOk(tabMod(t)) && (!t.startsWith('rep:') || rtypesAll().some(r => inRpGrp(r, t.slice(4))))) })).filter(m => m.tabs.length);
 const modOfTab = t => navMods().find(m => m.tabs.some(([k]) => k === t)) || navMods()[0];
-const badge = k => (k === 'pocode' || k === 'pobills') && poCanBooks() && acctCounts()[k.slice(2)] ? ` <span class="tag amber">${acctCounts()[k.slice(2)]}</span>` : k === 'fdash' && fleetNews() ? ` <span class="tag green" title="Back in service in the last 2 days">${fleetNews()} back</span>` : k === 'sdash' && safetyAlerts() ? ` <span class="tag red">${safetyAlerts()}</span>` : k === 'sforms' && safetyOpenCount() ? ` <span class="tag amber">${safetyOpenCount()}</span>` : k === 'po' && poBadge() ? ` <span class="tag amber">${poBadge()}</span>` : k === 'wo' && allWOs().filter(w => w.status === 'new').length ? ` <span class="tag amber">${allWOs().filter(w => w.status === 'new').length}</span>` : '';
+const badge = k => k === 'my' && newTaskCount() ? ` <span class="tag red" title="New tasks from others">${newTaskCount()} new</span>` : (k === 'pocode' || k === 'pobills') && poCanBooks() && acctCounts()[k.slice(2)] ? ` <span class="tag amber">${acctCounts()[k.slice(2)]}</span>` : k === 'fdash' && fleetNews() ? ` <span class="tag green" title="Back in service in the last 2 days">${fleetNews()} back</span>` : k === 'sdash' && safetyAlerts() ? ` <span class="tag red">${safetyAlerts()}</span>` : k === 'sforms' && safetyOpenCount() ? ` <span class="tag amber">${safetyOpenCount()}</span>` : k === 'po' && poBadge() ? ` <span class="tag amber">${poBadge()}</span>` : k === 'wo' && allWOs().filter(w => w.status === 'new').length ? ` <span class="tag amber">${allWOs().filter(w => w.status === 'new').length}</span>` : '';
 const rtypes = () => RTYPES.filter(r => modOk(RP_MOD[r[3]]));
 const rtypesAll = rtypes;
 const TABS = [['dash', 'Live dashboard'], ['events', 'Dispatch'], ['sites', 'Addresses'], ['reports', 'Reports'], ['contracts', 'Contracts'], ['po', 'Purchasing'], ['assets', 'Assets'], ['wo', 'Work orders'], ['routes', 'Routes'], ['time', 'Time'], ['people', 'People & PINs'], ['flha', 'Safety'], ['data', 'Import & backup']];
