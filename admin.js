@@ -1590,10 +1590,10 @@ function ticketHTML(vs) {
       <tr><th>Address</th><td>${addrList(site.addresses).map(esc).join('<br>')}</td><th>Bill to</th><td>${esc(site.billTo || site.owner || '')}</td></tr>
       ${site.jobCode ? `<tr><th>Job code</th><td><b>${esc(site.jobCode)}</b></td><th></th><td></td></tr>` : ''}</table>
     <h2>Services</h2>
-    <table class="svc"><thead><tr><th style="width:27%">Service</th><th style="width:12%">Start</th><th style="width:12%">Complete</th><th style="width:26%">Crew</th><th>Weather at start</th></tr></thead><tbody>
+    <table class="svc"><thead><tr><th style="width:27%">Service</th><th class="cst" style="width:12%">Start</th><th style="width:12%">Complete</th><th style="width:26%">Crew</th><th>Weather at start</th></tr></thead><tbody>
       ${vs.map(v => { const ev = evById(v.eventId), r = routeById(v.routeId), trig = ev && r ? trigOf(ev, r.id) : '';
         return `<tr><td><b>${svcLines(r).map(esc).join('<br>')}</b>${r && BILL_NOTE[r.bill] ? `<div class="m">${esc(BILL_NOTE[r.bill])}</div>` : ''}${trig || (ev && ev.snowCm != null) ? `<div class="m">${[trig ? 'Trigger: ' + esc(trig) : '', ev && ev.snowCm != null ? esc(ev.snowCm + ' cm snowfall') : ''].filter(Boolean).join(' · ')}</div>` : ''}${meltText(v) ? `<div class="m">Ice melt applied: ${esc(meltText(v))}${tkCh(v, 'melt') ? '*' : ''}</div>` : ''}${v.tkNote ? `<div class="m">Note: ${esc(v.tkNote)}</div>` : ''}${flhaOk(v.flha) || v.nfMs ? '<div class="m">Hazard assessment (FLHA) done</div>' : ''}</td>
-          <td>${esc(t12(v.startMs))}${tkCh(v, 'startMs') ? '*' : ''}</td><td>${v.endMs ? esc(day(v.endMs) === day(v.startMs) ? t12(v.endMs) : dayTime(v.endMs)) + (tkCh(v, 'endMs') ? '*' : '') : ''}</td>
+          <td class="cst">${esc(t12(v.startMs))}${tkCh(v, 'startMs') ? '*' : ''}</td><td>${v.endMs ? esc(day(v.endMs) === day(v.startMs) ? t12(v.endMs) : dayTime(v.endMs)) + (tkCh(v, 'endMs') ? '*' : '') : ''}</td>
           <td>${(v.crew || [v.startBy]).map(id => esc(pname(id))).join('<br>')}</td><td>${v.weather ? esc(wxText(v.weather)) : ''}</td></tr>`; }).join('')}
     </tbody></table>
     ${vs.some(v => tkCh(v, 'startMs') || tkCh(v, 'endMs') || tkCh(v, 'melt')) ? '<p class="m">* Adjusted by the office.</p>' : ''}
@@ -1605,7 +1605,7 @@ function ticketHTML(vs) {
 // Opens tickets in a new tab, ready to print or save as PDF. src: visits (or a promise of them); every site-and-day they touch gets
 // one ticket listing ALL completed services at that site that day (site checks left out).
 // "What do you want to print?" before opening the tickets window (the window can still switch).
-const TK_MODES = [['tickets', 'Field tickets', 'For clients and invoices. Says an FLHA was done, without the details.'], ['flha', 'FLHAs', 'Safety records: one page per site visit, with hazards and signatures.'],
+const TK_MODES = [['tickets', 'Field tickets', 'For clients and invoices. Says an FLHA was done, without the details.'], ['client', 'Client copy (no start times)', 'Field tickets for clients without the Start column: shows when each service was completed.'], ['flha', 'FLHAs', 'Safety records: one page per site visit, with hazards and signatures.'],
   ['combined', 'Both, on one page', 'The field ticket with the FLHA on it, for insurance claims or disputes.'], ['separate', 'Both, separate pages', 'Each field ticket followed by its FLHA page.']];
 function printChooser(src, title, mode) {
   let m = mode || lsGet('dr-tk-mode', 'tickets'); if (!TK_MODES.some(x => x[0] === m)) m = 'tickets';
@@ -1635,7 +1635,7 @@ async function openTickets(src, title) {
     for (const v of want) if (!groups[key(v)]) groups[key(v)] = [v];   // just made, not loaded yet
     const list = keys.map(k => groups[k].sort((x, y) => x.startMs - y.startMs));
     const two = lsGet('dr-tk-two', false), photos = lsGet('dr-tk-photos', true) !== false;
-    let mode = lsGet('dr-tk-mode', 'tickets'); if (!['tickets', 'flha', 'combined', 'separate'].includes(mode)) mode = 'tickets';
+    let mode = lsGet('dr-tk-mode', 'tickets'); if (!TK_MODES.some(x => x[0] === mode)) mode = 'tickets';
     w.document.open();
     w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(title || 'Field tickets')}</title><style>
       @page { size: letter portrait; margin: 0.5in }
@@ -1666,12 +1666,13 @@ async function openTickets(src, title) {
       .tasks { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin: 10px 0 2px } .tasks .lb { font-size: 10px; text-transform: uppercase; letter-spacing: .06em; color: #4a5866; font-weight: 700; margin-right: 4px } .pill { border: 1.5px solid #2f5a1f; border-radius: 999px; padding: 2px 10px; font-weight: 600 }
       .gen { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px } .gen div { border: 1px solid #c9d1d9; padding: 6px 8px } .gen span { display: block; font-size: 10px; color: #4a5866 } .gen b { font-size: 13px }
       .bar select { font: inherit; font-size: 14px; padding: 6px 8px; border-radius: 8px }
+      body.m-client .cst, body.m-client .flpage, body.m-client .flhasec,
       body.m-tickets .flpage, body.m-tickets .flhasec, body.m-separate .flhasec, body.m-combined .flpage, body.m-combined .flnote { display: none }
       body.m-flha .tk:not(.flpage) { display: none } body.nophotos .pho { display: none }
       @media print { body { background: #fff } .bar { display: none } .tk { margin: 0; border: 0; width: auto; min-height: 10in; padding: 0 } body.two .tk { min-height: 4.75in; padding: 0 } body.two .tk:nth-of-type(odd) { margin-bottom: 0.5in } }
     </style></head><body class="${two ? 'two' : ''} m-${mode}${photos ? '' : ' nophotos'}"><div class="bar"><b>${list.length} site visit${list.length > 1 ? 's' : ''}</b>
       <select id="mode" aria-label="What to print" onchange="document.body.className = document.body.className.replace(/\\bm-\\w+/, 'm-' + this.value); try { localStorage.setItem('${window.__TEST_COPY ? 'test:' : ''}dr-tk-mode', JSON.stringify(this.value)) } catch (e) {}">
-        ${[['tickets', 'Field tickets'], ['flha', 'FLHAs'], ['combined', 'Field ticket + FLHA on one page'], ['separate', 'Field ticket, then its FLHA page']].map(([k, l]) => `<option value="${k}" ${mode === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
+        ${[['tickets', 'Field tickets'], ['client', 'Client copy (no start times)'], ['flha', 'FLHAs'], ['combined', 'Field ticket + FLHA on one page'], ['separate', 'Field ticket, then its FLHA page']].map(([k, l]) => `<option value="${k}" ${mode === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
       <label><input type="checkbox" id="pho" ${photos ? 'checked' : ''} onchange="document.body.classList.toggle('nophotos', !this.checked); try { localStorage.setItem('${window.__TEST_COPY ? 'test:' : ''}dr-tk-photos', this.checked) } catch (e) {}"> Photos</label>
       <button class="p" onclick="print()">Print / Save as PDF</button><span id="phNote">Loading photos…</span>
       <label><input type="checkbox" id="two" ${two ? 'checked' : ''} onchange="document.body.classList.toggle('two', this.checked); try { localStorage.setItem('${window.__TEST_COPY ? 'test:' : ''}dr-tk-two', this.checked) } catch (e) {}"> Two per page</label></div>

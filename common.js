@@ -451,7 +451,7 @@ export function docWin(title = '') {
   d.write = h => { ow(noAutoPrint(h)); setTimeout(() => { hook(); fit(); }, 0); changed(); }; d.writeln = h => d.write(h + '\n');
   // File name: starts as the report's title and today's date; you can change it before sharing.
   const clean = s => String(s || '').replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim();
-  const defName = () => { const t = clean(d.title || title || 'Report').replace(/^Both, (on one page|separate pages)/, 'Field tickets and FLHAs'), n = new Date(), k = `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, '0')}-${String(n.getDate()).padStart(2, '0')}`; return /\d{4}-\d{2}-\d{2}/.test(t) ? t : `${t} ${k}`; };
+  const defName = () => { const t = clean(d.title || title || 'Report').replace(/^Both, (on one page|separate pages)/, 'Field tickets and FLHAs').replace(/^Client copy \(no start times\)/, 'Field tickets'), n = new Date(), k = `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, '0')}-${String(n.getDate()).padStart(2, '0')}`; return /\d{4}-\d{2}-\d{2}/.test(t) ? t : `${t} ${k}`; };
   let custom = '';
   const name = () => (clean(custom) || defName()).replace(/\.pdf$/i, '') + '.pdf';
   const setT = () => { if (!shut) ov.querySelector('.docttl').textContent = d.title || title || ''; };
