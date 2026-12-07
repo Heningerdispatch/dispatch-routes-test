@@ -29,7 +29,7 @@ export function showHome() {
       ${tile('addr', '📍', 'Address Book', 'Find a site, open the map')}
       ${c.eq ? tile('pre', '✅', 'Pre-use inspection', 'Before you use a unit') : ''}
       ${c.eq ? tile('rep', '🛠️', 'Repair request', 'Field or shop repair') : ''}
-      ${c.sf ? tile('inc', '⚠️', 'Report an incident', 'or a hazard') : ''}
+      ${c.sf ? tile('inc', '⚠️', 'Report an incident', 'Injury, damage, near miss') : ''}
       ${c.sf ? tile('docs', '📘', 'Safety documents', 'Manual, policies, forms') : ''}
       ${c.po ? tile('po', '🧾', 'Purchase orders', '') : ''}
       ${c.shop ? tile('wo', '🔧', 'Work orders', 'The shop’s list') : c.eq ? tile('wo', '🔧', 'My equipment reports', 'Pre-use & repairs') : ''}
