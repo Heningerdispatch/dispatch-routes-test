@@ -456,9 +456,14 @@ export function docWin(title = '') {
   const make = async () => { const doc = fr.contentDocument, cw = fr.contentWindow;
     if (!cw.html2pdf) await new Promise((res, rej) => { const s = doc.createElement('script'); s.src = PDF_LIB; s.onload = res; s.onerror = () => rej(new Error('Couldn’t load the PDF maker. Are you online?')); (doc.head || doc.documentElement).appendChild(s); });
     const land = /letter\s+landscape|size:\s*landscape/i.test(doc.documentElement.innerHTML);
+    // Make the PDF look like the printout: switch on the page's print-only styles (no toolbar, no grey page edges) while it's drawn.
+    let css = ''; for (const ss of doc.styleSheets) { try { for (const r of ss.cssRules) if (r.media && /print/i.test(r.media.mediaText)) css += [...r.cssRules].map(x => x.cssText).join('\n'); } catch (e) {} }
+    const st = doc.createElement('style'); st.textContent = css + '\n.bar,.noprint{display:none!important}.pgw .sp{height:0!important}body{background:#fff!important}'; (doc.head || doc.documentElement).appendChild(st);
+    try {
     // Options are rebuilt inside the report's own frame: the PDF maker checks “is this a list?” there, and a list made out here fails that check (“Invalid margin array”).
-    return cw.html2pdf().set(cw.JSON.parse(JSON.stringify({ margin: [0.4, 0.4, 0.5, 0.4], filename: name(), image: { type: 'jpeg', quality: 0.9 }, html2canvas: { scale: 2, useCORS: true, backgroundColor: '#ffffff', windowWidth: land ? 1056 : PAGE },
-      jsPDF: { unit: 'in', format: 'letter', orientation: land ? 'landscape' : 'portrait' }, pagebreak: { mode: ['css', 'legacy'], avoid: ['tr', 'img', '.poc', '.cksec', '.sig'] } }))).from(doc.body).outputPdf('blob'); };
+    return await cw.html2pdf().set(cw.JSON.parse(JSON.stringify({ margin: [0.4, 0.4, 0.5, 0.4], filename: name(), image: { type: 'jpeg', quality: 0.9 }, html2canvas: { scale: 2, useCORS: true, backgroundColor: '#ffffff', windowWidth: land ? 1056 : PAGE },
+      jsPDF: { unit: 'in', format: 'letter', orientation: land ? 'landscape' : 'portrait' }, pagebreak: { mode: ['css', 'legacy'], avoid: ['tr', 'img', '.poc', '.cksec', '.sig'] } }))).from(doc.body).outputPdf('blob');
+    } finally { st.remove(); } };
   const prep = () => { if (pdf) return Promise.resolve(pdf); if (!gen) { busy = true; gen = make().then(b => { pdf = b; busy = false; calm = Date.now() + 1500; return b; }, e => { busy = false; gen = null; calm = Date.now() + 1500; throw e; }); } return gen; };
   const share = async () => { const f = new File([pdf], name(), { type: 'application/pdf' });
     if (navigator.canShare && navigator.canShare({ files: [f] })) { await navigator.share({ files: [f], title: name().replace(/\.pdf$/, '') }); return; }
