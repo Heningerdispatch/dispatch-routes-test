@@ -173,6 +173,12 @@ export function visitIndex(visits) {
   for (const k in by) by[k].sort((a, b) => (a.startMs || 0) - (b.startMs || 0));
   return by;
 }
+// Office app and crew app look different (header colour and a label), so someone with both always knows where they are.
+export function appLook(kind) {
+  document.body.classList.add('app-' + kind);
+  const lg = document.querySelector('header.top .hdlogo'); if (lg && !document.querySelector('.appk')) lg.insertAdjacentHTML('afterend', `<span class="appk">${kind === 'office' ? '🏢 Office' : '🚜 Crew'}</span>`);
+  const m = document.querySelector('meta[name="theme-color"]'); if (m) m.content = kind === 'office' ? '#173a63' : '#1f4d2c';
+}
 export function registerSW() {
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('./sw.js').catch(() => {});
   keepFresh();

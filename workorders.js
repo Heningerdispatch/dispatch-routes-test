@@ -8,6 +8,7 @@ import { MAINT, maintFor, PREUSE, preuseFor, RATINGS } from './checklists.js';
 import { allPOs, newPO, openPO } from './purchasing.js';
 import { header, printDoc, formTable } from './printkit.js';
 import { CATS, assetPapers, alertsOf } from './assets.js';
+import { catIcon } from './caticons.js';
 
 const DAY = 864e5;
 export const WO_ST = { new: ['New', 'amber'], progress: ['In progress', 'blue'], parts: ['Waiting for parts', 'amber'], done: ['Done – office to check', 'green'], closed: ['Closed', 'grey'], cancelled: ['Cancelled', 'grey'] };
@@ -78,13 +79,13 @@ function wirePick(id) {
   const row = a => `<button type="button" class="uprow" data-upu="${esc(a.unit)}"><b>${esc(a.unit)}</b><span>${esc(lbl(a))}</span>${a.status && a.status !== 'Operational' ? `<small class="tag amber">${esc(a.status)}</small>` : ''}</button>`;
   const paint = () => {
     const a = assetByUnit(inp.value);
-    if (a) { host.innerHTML = `<div class="upsel"><span class="upic">${CAT_IC[a.cat] || '🔧'}</span><div><b>${esc(a.unit)}</b><div class="small">${esc(lbl(a))}</div></div><button type="button" class="btn sm" data-upx>Change</button></div>`;
+    if (a) { host.innerHTML = `<div class="upsel"><span class="upic">${catIcon(a.cat || '', 34)}</span><div><b>${esc(a.unit)}</b><div class="small">${esc(lbl(a))}</div></div><button type="button" class="btn sm" data-upx>Change</button></div>`;
       $('[data-upx]', host).onclick = () => { inp.value = ''; cat = a.cat || ''; inp.dispatchEvent(new Event('input')); paint(); }; return; }
     const rec = recentUnits().map(u => all.find(x => x.unit === u)).filter(Boolean), w = q.toLowerCase().split(/\s+/).filter(Boolean);
     const list = w.length ? all.filter(x => w.every(t => [x.unit, assetLabel(x), x.desc, x.cat].join(' ').toLowerCase().includes(t))) : cat ? all.filter(x => (x.cat || 'Other') === cat) : [];
     host.innerHTML = `<input type="search" class="upq" placeholder="🔍 Unit # or name" value="${esc(q)}" autocomplete="off">
       ${!w.length && rec.length ? `<div class="small muted" style="margin:8px 0 4px">Used lately on this phone</div><div class="row" style="gap:6px;flex-wrap:wrap">${rec.map(x => `<button type="button" class="btn sm" data-upu="${esc(x.unit)}">${esc(x.unit)}</button>`).join('')}</div>` : ''}
-      ${w.length ? '' : `<div class="upcats">${cats.map(c => `<button type="button" class="upcat ${c === cat ? 'on' : ''}" data-uc="${esc(c)}"><span>${CAT_IC[c] || '🔧'}</span><b>${esc(c)}</b><small>${all.filter(x => (x.cat || 'Other') === c).length}</small></button>`).join('')}</div>`}
+      ${w.length ? '' : `<div class="upcats">${cats.map(c => `<button type="button" class="upcat ${c === cat ? 'on' : ''}" data-uc="${esc(c)}"><span>${catIcon(c, 34)}</span><b>${esc(c)}</b><small>${all.filter(x => (x.cat || 'Other') === c).length}</small></button>`).join('')}</div>`}
       <div class="uplist">${list.map(row).join('') || (w.length ? '<p class="small muted">No unit matches.</p>' : '')}</div>`;
     const qi = $('.upq', host); qi.oninput = () => { q = qi.value; paint(); const n = $('.upq', host); n.focus(); n.setSelectionRange(n.value.length, n.value.length); };
     $$('[data-uc]', host).forEach(b => b.onclick = () => { cat = cat === b.dataset.uc ? '' : b.dataset.uc; paint(); });
