@@ -56,6 +56,11 @@ function dlg(title, body, buttons) {
 }
 const unitInput = (id, val) => `<input id="${id}" list="${id}L" value="${esc(val || '')}" placeholder="Unit #, e.g. HV-021" autocomplete="off" autocapitalize="characters"><div class="small muted" id="${id}Lb"></div>
   <datalist id="${id}L">${assetList().filter(a => a.active !== false).map(a => `<option value="${esc(a.unit)}">${esc(assetLabel(a) + (a.desc && a.desc !== a.type ? ' · ' + a.desc : ''))}</option>`).join('')}</datalist>`;
+// A plain drop-down of every unit: the ones this phone used lately first, then by category.
+const unitSelect = (id, val) => { const all = assetList().filter(a => a.active !== false && a.status !== 'Sold / retired').sort((a, b) => String(a.unit).localeCompare(String(b.unit), undefined, { numeric: true }));
+  const opt = a => `<option value="${esc(a.unit)}" ${a.unit === val ? 'selected' : ''}>${esc([a.unit, ...new Set([assetLabel(a), a.desc].filter(x => x && x !== a.unit))].join(' · '))}</option>`;
+  const rec = recentUnits().map(u => all.find(a => a.unit === u)).filter(Boolean), cats = [...new Set(all.map(a => a.cat || 'Other'))].sort();
+  return `<select id="${id}"><option value="">Pick the unit…</option>${rec.length ? `<optgroup label="Used lately">${rec.map(opt).join('')}</optgroup>` : ''}${cats.map(c => `<optgroup label="${esc(c)}">${all.filter(a => (a.cat || 'Other') === c).map(opt).join('')}</optgroup>`).join('')}</select><div class="small muted" id="${id}Lb"></div>`; };
 function wireUnit(id, onPick) {
   const el = $('#' + id), show = () => { const a = assetByUnit(el.value); $('#' + id + 'Lb').innerHTML = a ? `<b>${esc(assetLabel(a))}</b>${a.status && a.status !== 'Operational' ? ' · ' + esc(a.status) : ''}` : el.value ? 'Not in the asset list' : ''; onPick && onPick(a); };
   el.oninput = show; show();
@@ -149,7 +154,7 @@ export const mapUrl = l => l ? `https://www.google.com/maps/search/?api=1&query=
 export function reportForm(unit) {
   let last = []; try { last = JSON.parse(localStorage.getItem(RR_WHO) || '[]'); } catch (e) {}
   const ppl = rrPeople(); let loc = null, locBusy = false;
-  dlg('Repair request', `<label class="f" for="rpU">Unit</label>${unitInput('rpU', unit)}
+  dlg('Repair request', `<label class="f" for="rpU">Unit</label>${unitSelect('rpU', unit)}
     <label class="f">Where will it be fixed?</label>
     <div class="seg2" id="rpW"><button type="button" data-rw="field" aria-pressed="false">🚧 Field repair<br><span class="small">fix it where it is, now</span></button><button type="button" data-rw="shop" aria-pressed="false">🏭 Shop repair<br><span class="small">bring it in to the shop</span></button></div>
     <div id="rpLoc" class="small" hidden style="margin-top:6px"></div>
@@ -159,7 +164,7 @@ export function reportForm(unit) {
     <label class="f">Let them know</label><div class="row" style="gap:4px 14px;flex-wrap:wrap">${ppl.map(p => `<label class="chk"><input type="checkbox" data-rn="${p.id}" ${last.includes(p.id) ? 'checked' : ''}> ${esc(p.name.split(' ')[0])} <span class="small muted">${esc(p.position || groupOf(W.gcfg, p).name)}</span></label>`).join('') || '<span class="small muted">Nobody to pick</span>'}</div>`,
     [{ label: 'Cancel', run: () => equipBack() }, { label: 'Send request', cls: 'primary', run: async () => {
       const a = assetByUnit($('#rpU').value), desc = $('#rpD').value.trim(), st = $('#rpS').value, where = ($('#rpW [aria-pressed="true"]') || {}).dataset?.rw;
-      if (!a) return toast('Pick the unit from the list', 'bad'); if (!where) return toast('Pick Field repair or Shop repair', 'bad'); if (!desc) return toast('Say what’s wrong', 'bad');
+      if (!a) return toast('Pick the unit', 'bad'); if (!where) return toast('Pick Field repair or Shop repair', 'bad'); if (!desc) return toast('Say what’s wrong', 'bad');
       if (where === 'field' && !loc && locBusy) return toast('Still finding your location: one moment', 'bad');
       const notify = $$('[data-rn]').filter(c => c.checked).map(c => c.dataset.rn);
       try {
