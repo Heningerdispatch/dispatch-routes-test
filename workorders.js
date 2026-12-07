@@ -166,7 +166,7 @@ export function reportForm(unit) {
         const photos = $('#rpP').files.length ? await photosFrom($('#rpP'), a.unit, 3) : [];
         const wo = await createWO({ assetId: a.id, unit: a.unit, kind: 'repair', src: 'report', where, ...(where === 'field' && loc ? { loc } : {}), notify, pri: where === 'field' || st === 'Non Operational' ? 'urgent' : 'normal',
           title: `${where === 'field' ? 'Field repair' : 'Shop repair'}: ${desc.split('\n')[0].slice(0, 70)}`, desc, astat: st, photos });
-        if (st !== a.status) await CX.backend.update('assets/' + a.id, { status: st, log: [...(a.log || []), { by: me(), at: Date.now(), what: `${wo.no}: ${st}` }] });
+        if (st !== a.status) await CX.backend.update('assets/' + a.id, { status: st, log: [...(a.log || []), { by: me(), at: Date.now(), what: `${wo.no}: ${st}` }] }).catch(() => {});   // crew can’t change a unit’s status; the shop does it from the work order
         rememberUnit(a.unit); try { localStorage.setItem(RR_WHO, JSON.stringify(notify)); } catch (e) {}
         const to = CX.people().filter(p => notify.includes(p.id)), phones = to.map(p => String(p.phone || '').replace(/[^0-9+]/g, '')).filter(Boolean);
         if (!phones.length) { toast(`${wo.no} sent${to.length ? ` to ${to.map(p => p.name.split(' ')[0]).join(', ')}` : ' to the shop'}`); return equipBack(); }
