@@ -552,3 +552,11 @@ dialog.wide { max-width: 760px }
 header.top .hdswitch { background: #2f9e44; color: #fff; text-decoration: none; font-weight: 800; border-radius: 9px; padding: 8px 14px; font-size: .95rem; min-height: 40px; display: inline-flex; align-items: center; white-space: nowrap }
 @media (max-width: 600px) { header.top .hdswitch { padding: 10px 14px; font-size: 1rem; min-height: 44px } }
 @media (max-width: 600px) { header.top:has(.hdswitch:not([hidden])) h1 { display: none } header.top .row { gap: 8px } }
+/* Crew app home: big module buttons */
+.chhead h2 { margin: 14px 0 6px }
+.chcont { display: block; width: 100%; text-align: left; margin: 6px 0 10px; font-size: 1.05rem; padding: 14px }
+.chgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 8px 0 20px }
+.chtile { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; text-align: left; background: var(--card, #fff); border: 1.5px solid var(--line); border-radius: 14px; padding: 14px 12px; min-height: 108px; cursor: pointer; color: inherit; font: inherit }
+.chtile .chi { font-size: 1.9rem; line-height: 1 } .chtile b { font-size: 1.02rem } .chtile span:not(.chi) { font-size: .8rem; color: var(--muted) }
+.chtile.hot { border-color: #1d5fa8; box-shadow: 0 0 0 2px rgba(29,95,168,.15) } .chtile:active { transform: scale(.98) }
+.chaddr { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 12px; border-top: 1px solid var(--line) }

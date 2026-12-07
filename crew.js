@@ -11,6 +11,7 @@ import { startCrewQuiz } from './quiz.js';
 import { startCrewOnboard } from './onboarding.js';
 import { startLock } from './applock.js';
 import { crewIncident } from './crewincident.js';
+import { startCrewHome, showHome, showAddr, showProfile } from './crewhome.js';
 import { groupsCfg, canUse, groupOf, isOwner, launchedOf } from './groups.js';
 import { startPO, crewPOs, poBadge } from './purchasing.js';
 import { startAssets } from './assets.js';
@@ -22,7 +23,7 @@ const S = { user: null, ident: null, event: null, active: [], routes: [], people
 const PICK = 'dr-pick';   // {eventId, routeId} chosen on this phone
 const HOME = 'dr-home';   // {eventId, routeId} of their own route while they help on another one
 const crewKey = () => 'dr-crew-' + (S.event && S.event.id) + '-' + (S.route && S.route.id);
-let tick = null, installEvt = null, gotoSite = null, query = '', preview = null;   // preview: a route id being looked at read-only
+let tick = null, installEvt = null, gotoSite = null, query = '', preview = null, view = null;   // view: 'home' | 'route' | 'addr' | 'profile' (null = decide on sign-in)   // preview: a route id being looked at read-only
 
 registerSW();
 window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; });
@@ -32,6 +33,7 @@ function clearWatches() { S.unsubs.forEach(u => { try { u(); } catch (e) {} }); 
 
 backend.onAuth(async user => {
   clearWatches(); S.user = user; S.ident = null;
+  view = null; $('#homeBtn').hidden = true;
   $('#menuBtn').hidden = !user; $('#poBtn').hidden = $('#eqBtn').hidden = true; if (!user) $('#docBtn').hidden = $('#incBtn').hidden = true; $('#net').hidden = !user;
   if (!user) return showLogin();
   try { S.ident = await backend.get('uids/' + user.uid); } catch (e) { S.ident = null; }
@@ -120,6 +122,8 @@ function startWatches() {
   S.unsubs.push(startCrewDocs({ backend, me: myId, people: () => S.people }));
   S.unsubs.push(startCrewQuiz({ backend, me: myId, people: () => S.people }));
   S.unsubs.push(startCrewOnboard({ backend, me: myId, people: () => S.people }));
+  S.unsubs.push(startCrewHome({ backend, me: myId, people: () => S.people, sites: () => S.sites || {}, app, view: () => view, title: t => { $('#title').textContent = t; },
+    can: () => ({ ...CAN }), routeInfo, act: homeAct }));
   S.unsubs.push(startLock({ personId: myId(), name: () => personName(myId()), signOut: () => backend.signOut(), pinWord: 'PIN', app: 'crew' }));
   crewMods();   // shows the ⚠️ / 📘 buttons and safety to-dos only for people Safety is turned on for
   startClock({ backend, me: myId, pname: personName, person: () => S.people.find(p => p.id === myId()), sites: () => S.sites,
@@ -459,11 +463,20 @@ const evRoutes = ev => !ev ? [] : S.routes.filter(r => !r.archived && !r.hidden 
 /* ---------- Screens ---------- */
 // POs and equipment buttons only for people whose group has them, and only once the module is turned on for staff (Owner always).
 const safetyOn = () => { const me = S.people.find(p => p.id === myId()); return !!S.user && canUse(S.gmeta, groupsCfg(S.gmeta), me, 'sforms'); };
+const CAN = { po: false, shop: false, eq: false, sf: false };
+function routeInfo() { const pick = lsGet(PICK, null) || {}, ev = S.active.find(e => e.id === pick.eventId), r = ev ? evRoutes(ev).find(x => x.id === pick.routeId) : null; return { running: !!S.active.length, picked: !!r, label: r ? r.label : '' }; }
+function homeAct(k) {
+  const ctx = { backend, me: myId, people: () => S.people, sites: () => S.sites || {} };
+  if (k === 'route' || k === 'addr' || k === 'me') { view = k === 'me' ? 'profile' : k; window.scrollTo(0, 0); return render(); }
+  if (k === 'pre') return preuseForm(); if (k === 'rep') return reportForm(); if (k === 'wo') return equipMenu();
+  if (k === 'inc') return crewIncident(ctx); if (k === 'docs') return $('#docBtn').onclick && $('#docBtn').onclick(); if (k === 'po') return crewPOs();
+}
 function crewMods() {
   const me = S.people.find(p => p.id === myId()), ok = mod => !!S.user && canUse(S.gmeta, groupsCfg(S.gmeta), me, mod);
   // Equipment (pre-use inspections, repair requests): everyone in the crew app once Fleet & Shop is turned on; the shop tools inside need the group setting.
-  $('#poBtn').hidden = !ok('po'); $('#eqBtn').hidden = !(ok('assets') || (!!S.user && launchedOf(S.gmeta).assets));
-  const sf = ok('sforms'); $('#incBtn').hidden = $('#docBtn').hidden = !sf; ['signbar', 'docbar', 'quizbar', 'onbbar'].forEach(i => { const el = document.getElementById(i); if (el) el.hidden = !sf; });   // Safety: Owner only until launched
+  CAN.po = ok('po'); CAN.shop = ok('assets'); CAN.eq = CAN.shop || (!!S.user && !!launchedOf(S.gmeta).assets); CAN.sf = ok('sforms') || (!!S.user && !!launchedOf(S.gmeta).sforms);   // incidents and safety documents: every crew member once Safety is turned on for staff
+  $('#poBtn').hidden = $('#eqBtn').hidden = true;   // these live on the home screen now
+  const sf = CAN.sf; $('#incBtn').hidden = $('#docBtn').hidden = true; ['signbar', 'docbar', 'quizbar', 'onbbar'].forEach(i => { const el = document.getElementById(i); if (el) el.hidden = !sf; });   // Safety: Owner only until launched
 }
 function render() {
   crewMods();
@@ -473,6 +486,11 @@ function render() {
     $('#out').onclick = () => backend.signOut(); return;
   }
   clearInterval(tick); tick = null;
+  if (view === null) view = routeInfo().picked ? 'route' : 'home';   // a route already under way opens straight to it
+  $('#homeBtn').hidden = !S.user || view === 'home';
+  if (view === 'home') return showHome();
+  if (view === 'addr') return showAddr();
+  if (view === 'profile') return showProfile();
   if (preview) { if (S.routes.some(r => r.id === preview && viewable(r))) return showPreview(); preview = null; }
   if (!S.active.length) {
     S.event = null; watchVisits();
@@ -784,6 +802,7 @@ function goTo(eventId, routeId, siteId) {
 }
 
 /* ---------- Menu ---------- */
+$('#homeBtn').onclick = () => { view = 'home'; preview = null; window.scrollTo(0, 0); render(); };
 $('#menuBtn').onclick = () => {
   const b = $('#menuBody');
   const ios = /iphone|ipad|ipod/i.test(navigator.userAgent) && !window.navigator.standalone;

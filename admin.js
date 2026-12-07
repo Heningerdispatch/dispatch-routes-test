@@ -109,6 +109,7 @@ function start() {
   S.gcfg = groupsCfg(null); S.gmeta = null; S.unsubs.push(backend.watch('meta/groups', d => { S.gmeta = d; S.gcfg = groupsCfg(d); draw(); }, () => {}));
   S.unsubs.push(startPO({ backend, app: 'office', me: () => S.me, people: () => S.people, sites: () => S.sites, pname, company: () => S.company || {}, draw, changed: draw, go: t => { S.tab = t; lsSet('dr-admin-tab', t); window.scrollTo(0, 0); drawNow(); } }));
   initAcct({ backend, unsubs: S.unsubs, sites: () => S.sites || {}, me: () => S.me, tab: () => S.tab, pname, draw, dialog });
+  S.profiles = {}; S.unsubs.push(backend.watchList('profiles', [], l => { S.profiles = Object.fromEntries(l.map(d => [d.id, d])); }, () => {}));
   initMyDay({ backend, unsubs: S.unsubs, me: () => S.me, person: meP, officePeople: () => S.people.filter(x => x.active !== false && (x.role === 'admin' || isOwner(x))).sort((x, y) => x.name.localeCompare(y.name)), tab: () => S.tab, draw, dialog, pname, go: t => { S.tab = t; lsSet('dr-admin-tab', t); tabHome(baseTab(t)); window.scrollTo(0, 0); drawNowForce(); },
     tabs: () => navMods().filter(m => m.k !== 'my').flatMap(m => m.tabs.map(([k, l]) => [k, m.tabs.length > 1 ? `${m.label} · ${l}` : m.label])), defaultPins: myPins, flags: myFlags, dispatch: mySnow, calItems: myCal });
   S.unsubs.push(startAssets({ backend, me: () => S.me, people: () => S.people, pname, draw, pos: allPOs, changed: () => { if (S.tab === 'assets' || S.tab === 'wo') draw(); },
@@ -2866,7 +2867,9 @@ function empRows() {
   return S.people.filter(x => (EL.st === 'all' || (EL.st === 'active' ? x.active !== false : x.active === false)) && (!EL.grp || groupOf(S.gcfg, x).id === EL.grp))
     .sort((a, b) => EL.sort === 'group' ? groupOf(S.gcfg, a).name.localeCompare(groupOf(S.gcfg, b).name) || a.name.localeCompare(b.name) : EL.sort === 'hired' ? ((a.time || {}).hired || '9').localeCompare((b.time || {}).hired || '9') : a.name.localeCompare(b.name));
 }
-function empCell(x, k) { const t = x.time || {}, em = (onbOf(x.id) || {}).emp || {}, ems = em.emerg || [], e1 = ems[0], ec = e => [e.name, e.rel ? `(${e.rel})` : '', e.phone].filter(Boolean).join(' ');
+// An employee's own contact details: from onboarding, or from My profile in the crew app (profiles/{pid}), whichever was saved last.
+function empOf(pid) { const a = ((onbOf(pid) || {}).emp) || null, b = ((S.profiles || {})[pid] || {}).emp || null; return !a ? b || {} : !b ? a : ((b.at || 0) > (a.at || 0) ? b : a); }
+function empCell(x, k) { const t = x.time || {}, em = empOf(x.id), ems = em.emerg || [], e1 = ems[0], ec = e => [e.name, e.rel ? `(${e.rel})` : '', e.phone].filter(Boolean).join(' ');
   if (EL_SAFE.includes(k)) { const f = safetyFacts(x); return k === 'orient' ? (f.orient ? day(new Date(f.orient + 'T12:00').getTime()) : 'None') : k === 'certs' ? f.certs.map(c => c.kind).join(', ') : k === 'hsc' ? f.hsc : [f.expired ? f.expired + ' expired' : '', f.expiring ? f.expiring + ' expiring' : ''].filter(Boolean).join(', '); }
   const yrs = t.hired ? (Date.now() - new Date(t.hired + 'T12:00').getTime()) / (365.25 * 864e5) : null;
   return ({ group: groupOf(S.gcfg, x).name, position: x.position || '', phone: x.phone || '', email: x.contactEmail || x.email || '', hired: t.hired ? day(new Date(t.hired + 'T12:00').getTime()) : '', yrs: yrs == null ? '' : yrs < 1 ? Math.max(0, Math.floor(yrs * 12)) + ' mo' : (Math.floor(yrs * 10) / 10) + ' yr',
@@ -2909,14 +2912,14 @@ function empListTab(p) {
     pkPrint(title, `<section class="pg">${pkHeader(title, sub, S.company || {})}${body}${personal ? '<div class="foot">Confidential: contains personal information.</div>' : ''}</section>`, { landscape: EL.lay === 'table' && cols.length > 5 }); };
 }
 function empProfile(x) {
-  const g = groupOf(S.gcfg, x), t = x.time || {}, o = onbOf(x.id) || {}, em = o.emp || {}, ob = onbCount(x.id), clock = S.timeUsers && S.timeUsers().includes(x.id), sfOk = modOk('sforms');
+  const g = groupOf(S.gcfg, x), t = x.time || {}, o = onbOf(x.id) || {}, em = empOf(x.id), ob = onbCount(x.id), clock = S.timeUsers && S.timeUsers().includes(x.id), sfOk = modOk('sforms');
   const kv = l => `<div class="kvx">${l.filter(([, v]) => v !== undefined).map(([k, v]) => `<div><span>${esc(k)}</span>${v === '' || v == null ? '<span class="muted">–</span>' : v}</div>`).join('')}</div>`;
   const d = dialog(x.name, `<div class="small muted" style="margin-top:-4px">${esc([x.position, g.name, x.active === false ? 'Turned off' : 'Active'].filter(Boolean).join(' · '))}</div>
     <h4 class="esec">Work</h4>${kv([['Position', esc(x.position || '')], ['Group', esc(g.name)], ['Work phone', x.phone ? `<a href="tel:${esc(x.phone)}">${esc(x.phone)}</a>` : ''], ['Email', esc(x.contactEmail || x.email || '')], ['Hire date', t.hired ? esc(day(new Date(t.hired + 'T12:00').getTime())) : ''], ['Pay', t.pay === 'salary' ? 'Salary' : 'Hourly']])}
     <h4 class="esec">App access</h4>${kv([['Crew app', x.pinUid ? 'PIN set ' + esc(day(x.pinSetMs)) : 'No PIN'], ['Office app', x.emailUid ? esc(x.email || 'Yes') : g.office ? 'No login yet' : 'No'], ['Time clock', clock ? 'Uses it' : 'No']])}
-    <h4 class="esec">Personal & emergency contacts</h4>${o.emp ? kv([['Home address', esc([em.addr, em.city].filter(Boolean).join(', '))], ['Personal phone', esc(em.phone || '')], ['Other phone', esc(em.alt || '')], ['Personal email', esc(em.email || '')]]) +
+    <h4 class="esec">Personal & emergency contacts</h4>${em.at || em.phone || (em.emerg || []).length ? kv([['Home address', esc([em.addr, em.city].filter(Boolean).join(', '))], ['Personal phone', esc(em.phone || '')], ['Other phone', esc(em.alt || '')], ['Personal email', esc(em.email || '')]]) +
       `<table class="t small" style="margin-top:6px"><thead><tr><th>Emergency contact</th><th>Relationship</th><th>Phone</th><th>Email</th></tr></thead><tbody>${(em.emerg || []).map(e => `<tr><td>${esc(e.name || '')}</td><td>${esc(e.rel || '')}</td><td>${esc(e.phone || '')}</td><td>${esc(e.email || '')}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">None</td></tr>'}</tbody></table><div class="small muted">From their phone ${em.at ? esc(day(em.at)) : ''}</div>`
-      : '<p class="small muted">Not filled in yet. They add these on their phone during onboarding.</p>'}
+      : '<p class="small muted">Not filled in yet. They add these on their phone (crew app → My profile).</p>'}
     ${ob ? `<h4 class="esec">Onboarding</h4><p class="small">${ob.done ? '<span class="tag green">Done</span>' : `<span class="tag amber">${ob.total - ob.left} of ${ob.total} done</span>`}</p>` : ''}
     ${sfOk ? `<h4 class="esec">Safety</h4>${safetySummaryHTML(x)}` : ''}`,
     [{ label: 'Close' }, ...(sfOk ? [{ label: '🦺 Safety profile', run: dd => { dd.close(); openSafetyProfile(x.id); } }] : []), { label: 'Edit', cls: 'primary', run: dd => { dd.close(); personForm(x); } }]);

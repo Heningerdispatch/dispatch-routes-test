@@ -143,7 +143,7 @@ export function preuseForm(unit) {
     } catch (e) { toast(errText(e), 'bad'); if (btn) { btn.disabled = false; btn.textContent = 'Submit'; } }
   }
 }
-const equipBack = () => CX.app === 'crew' ? equipMenu() : $('#woDlg').close();
+const equipBack = () => $('#woDlg').close();   // back to wherever they came from (the crew app's home screen has the buttons)
 
 /* ---------- Repair request (crew app and office) ----------
    Field repair (fix it where it is: sends a map pin of where the unit is) or Shop repair (bring it in).
