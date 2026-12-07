@@ -214,7 +214,7 @@ function routeTimes(root, baseId) {
 function wireRouteTimes(root) { $$('[data-rcall-all]', root).forEach(b => b.onclick = () => { $$('select[data-rcall]', root).forEach(x => { x.value = ''; }); toast('Every route uses the main start time'); }); }
 /* ---------- Shell ---------- */
 // Which module each tab and report group belongs to. Modules not turned on for staff yet show only for the Owner (see groups.js).
-const TAB_MOD = { dash: 'dispatch', events: 'dispatch', routes: 'dispatch', sites: 'dispatch', reports: 'reports', emprep: 'admin', people: 'admin', data: 'admin', sdocs: 'sforms', sforms: 'sforms', sdash: 'sforms', scor: 'sforms', saudit: 'sforms', simp: 'sforms', speople: 'sforms', contracts: 'contracts', po: 'po', podash: 'po', poacct: 'po', pocode: 'po', pobills: 'po', porep: 'po', assets: 'assets', fdash: 'assets', wo: 'assets', pre: 'assets', flha: 'dispatch', time: 'time' };
+const TAB_MOD = { addrs: 'addresses', dash: 'dispatch', events: 'dispatch', routes: 'dispatch', sites: 'dispatch', reports: 'reports', emprep: 'admin', people: 'admin', data: 'admin', sdocs: 'sforms', sforms: 'sforms', sdash: 'sforms', scor: 'sforms', saudit: 'sforms', simp: 'sforms', speople: 'sforms', contracts: 'contracts', po: 'po', podash: 'po', poacct: 'po', pocode: 'po', pobills: 'po', porep: 'po', assets: 'assets', fdash: 'assets', wo: 'assets', pre: 'assets', flha: 'dispatch', time: 'time' };
 const RP_MOD = { 'Fleet & shop': 'assets', Purchasing: 'po', Time: 'time', Safety: 'sforms' };
 // Reports that also show under another module's Reports tab (Safety gets field tickets and FLHAs without the Reports module).
 const RP_ALSO = { event: ['Safety'], site: ['Safety'], day: ['Safety'], flha: ['Safety'] };
@@ -242,6 +242,7 @@ const NAV = [
   { k: 'po', icon: '🧾', label: 'Purchasing', mod: 'po', tabs: [['podash', 'Dashboard'], ['po', 'Purchase orders'], ['pocode', 'Coding review'], ['poacct', 'Credit cards'], ['pobills', 'Bills'], ['porep', 'Reports']] },
   { k: 'fleet', icon: '🔧', label: 'Fleet & Shop', mod: 'assets', tabs: [['fdash', 'Dashboard'], ['assets', 'Assets'], ['wo', 'Work orders'], ['pre', 'Pre-use inspections'], ['rep:Fleet & shop', 'Reports']] },
   { k: 'safety', icon: '🦺', label: 'Safety', tabs: [['sdash', 'Dashboard'], ['sforms', 'Safety forms'], ['sdocs', 'Documents'], ['scor', 'COR stats'], ['saudit', 'COR audit'], ['simp', 'Action plan'], ['speople', 'Employee profiles'], ['rep:Safety', 'Reports'], ['flha', 'FLHA lists']] },
+  { k: 'addr', icon: '📍', label: 'Addresses', tabs: [['addrs', 'Addresses']] },
   { k: 'reports', icon: '📈', label: 'Reports', tabs: [['reports', 'Reports'], ['emprep', 'Employee list']] },
   { k: 'admin', icon: '⚙️', label: 'Admin', tabs: [['people', 'Employees & access'], ['data', 'Import & backup']] },
 ];
@@ -270,7 +271,7 @@ function drawNow() {
   const pane = $('#pane');
   if (S.tab.startsWith('time')) timeTab(pane, S.tab.split(':')[1] || 'dash');
   else if (S.tab.startsWith('rep:')) reports(pane, S.tab.slice(4));
-  else ({ dash, events, sites: sitesTab, reports, routes: routesTab, people, po: poTab, podash: poDash, poacct: acctTab, pocode: codeTab, pobills: billsTab, porep: poReportTab, emprep: empListTab, my: myDayTab, cal: calTab, assets: assetsTab, wo: woTab, contracts: contractsTab, flha: flhaTab, sforms: safetyTab, sdocs: docsTab, pre: preTab, fdash: fleetDash, sdash: safetyDash, scor: corTab, saudit: auditTab, simp: planTab, speople: profilesTab, data }[S.tab] || dash)(pane);
+  else ({ dash, events, sites: sitesTab, addrs: sitesTab, reports, routes: routesTab, people, po: poTab, podash: poDash, poacct: acctTab, pocode: codeTab, pobills: billsTab, porep: poReportTab, emprep: empListTab, my: myDayTab, cal: calTab, assets: assetsTab, wo: woTab, contracts: contractsTab, flha: flhaTab, sforms: safetyTab, sdocs: docsTab, pre: preTab, fdash: fleetDash, sdash: safetyDash, scor: corTab, saudit: auditTab, simp: planTab, speople: profilesTab, data }[S.tab] || dash)(pane);
   window.scrollTo(0, y);
   if (keepId) { const el = document.getElementById(keepId); if (el) { el.focus({ preventScroll: true }); if (caret != null && el.setSelectionRange) el.setSelectionRange(caret, caret); } }
 }
@@ -1114,15 +1115,15 @@ function adRowsHTML() {
     return `<div class="stoprow" style="grid-template-columns:minmax(0,1fr) auto">
       <div><button class="link" data-adsite="${esc(s.id)}" type="button" style="font-weight:800;font-size:1rem;color:inherit;text-decoration:none;padding:0;text-align:left">${esc(s.name)}</button>${s.owner ? ` <span class="muted small">· ${esc(s.owner)}</span>` : ''}${s.billTo ? ` <span class="flag amber">Bill to ${esc(s.billTo)}</span>` : ''}${s.lat == null ? ' <span class="flag red">No map pin</span>' : ''}${onQuick.has(s.id) ? ' <span class="flag green">On a quick job now</span>' : ''}
         <div class="small">${addrList(s.addresses).map(esc).join(' / ') || '<span class="muted">No address entered</span>'}${s.jobCode ? ` <span class="flag">${esc(s.jobCode)}</span>` : ''}${s.onCall ? ' <span class="flag green">On call</span>' : ''}${contractTag(s) ? ` <span class="flag amber">${esc(contractTag(s))}</span>` : ''}</div>
-        <div class="row" style="gap:4px;margin-top:4px">${rs.map(r => `<button class="btn sm" data-adroute="${esc(r.id)}" type="button" title="Open this route" style="border-color:${esc(r.color || '#1d5fa8')};border-left-width:6px">${esc(PLANS[r.plan].short)} · ${esc(r.label)} · stop ${stopNo(r, s.id)}</button>`).join('') || '<span class="small muted">Not on any route</span>'}</div></div>
-      <div class="row"><button class="btn sm" data-admap="${esc(s.id)}" type="button">Map</button><button class="btn sm primary" data-adqj="${esc(s.id)}" type="button">+ Quick job</button></div></div>`;
+        <div class="row" style="gap:4px;margin-top:4px">${rs.map(r => `<button class="btn sm" data-adroute="${esc(r.id)}" type="button" ${modOk('dispatch') ? '' : 'disabled'} title="Open this route" style="border-color:${esc(r.color || '#1d5fa8')};border-left-width:6px">${esc(PLANS[r.plan].short)} · ${esc(r.label)} · stop ${stopNo(r, s.id)}</button>`).join('') || '<span class="small muted">Not on any route</span>'}</div></div>
+      <div class="row"><a class="btn sm" href="${esc(mapLink(s))}" target="_blank" rel="noopener" title="Open in Google Maps">📍 Maps</a><button class="btn sm" data-admap="${esc(s.id)}" type="button">Details</button>${lvl('dispatch') === 'edit' ? `<button class="btn sm primary" data-adqj="${esc(s.id)}" type="button">+ Quick job</button>` : ''}</div></div>`;
   }).join('') + (list.length > shown.length ? `<p style="padding:10px 12px;margin:0"><button class="btn sm" id="adMore" type="button">Show more</button></p>` : '');
 }
 // Clicking a tab always starts at that tab's main page: all routes, the full address list, the running jobs, a fresh report.
 function tabHome(tab) {
   if (tab === 'routes') { rsRoute = null; lsSet('dr-rs-route', null); rsFind = ''; }
   else if (tab === 'dash') { S.viewEventId = null; dashFind = ''; }
-  else if (tab === 'sites') { adFind = ''; adPlan = ''; lsSet('dr-ad-plan', ''); adMax = 100; }
+  else if (tab === 'sites' || tab === 'addrs') { adFind = ''; adPlan = ''; lsSet('dr-ad-plan', ''); adMax = 100; }
   else if (tab === 'reports') { RP.out = null; }
 }
 function openRoute(rid) { rsRoute = rid; lsSet('dr-rs-route', rid); S.tab = 'routes'; lsSet('dr-admin-tab', 'routes'); window.scrollTo(0, 0); drawNow(); }
@@ -1146,6 +1147,7 @@ function sitesTab(p) {
   $('#adPinChk', p).onclick = pinCheckList;
   $$('[data-adplan]', p).forEach(b => b.onclick = () => { adPlan = b.dataset.adplan; lsSet('dr-ad-plan', adPlan); adMax = 100; drawNow(); });
   $('#adNew').onclick = () => newSite();
+  if (viewLvl(tabMod(S.tab))) ['#adNew', '#adPinChk'].forEach(q => { const e = $(q, p); if (e) e.hidden = true; });
   if ($('#adLoose')) $('#adLoose').onclick = () => { adPlan = 'none'; adFind = ''; lsSet('dr-ad-plan', adPlan); adMax = 100; drawNow(); };
   $('#adSort').onchange = e => { adSort = e.target.value; lsSet('dr-ad-sort', adSort); e.target.blur(); drawNow(); };
   wireAdRows(p);
@@ -2735,7 +2737,7 @@ function newSite(copyOf) {
       let id = slug(v.site.name) || 'site'; while (S.sites[id]) id += '-2';
       const ops = [{ op: 'set', path: 'sites/' + id, data: v.site }], rid = $('#nsRoute').value, r = S.routes.find(x => x.id === rid);
       if (r) ops.push({ op: 'update', path: 'routes/' + r.id, data: { stops: [...(r.stops || []), { siteId: id, lo: v.lo, hi: v.hi ?? v.lo }] } });
-      try { await backend.batch(ops); d.close(); toast(r ? `Added to ${r.label}` : 'Address added'); adFind = v.site.name; if (S.tab === 'sites') drawNow(); } catch (e) { toast(errText(e), 'bad'); }
+      try { await backend.batch(ops); d.close(); toast(r ? `Added to ${r.label}` : 'Address added'); adFind = v.site.name; if (S.tab === 'sites' || S.tab === 'addrs') drawNow(); } catch (e) { toast(errText(e), 'bad'); }
     } }]);
   $('#nsRoute').onchange = () => { $('#nsHrs').hidden = !$('#nsRoute').value; };
   wirePinTools(d);
