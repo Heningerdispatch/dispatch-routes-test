@@ -456,8 +456,9 @@ export function docWin(title = '') {
   const make = async () => { const doc = fr.contentDocument, cw = fr.contentWindow;
     if (!cw.html2pdf) await new Promise((res, rej) => { const s = doc.createElement('script'); s.src = PDF_LIB; s.onload = res; s.onerror = () => rej(new Error('Couldn’t load the PDF maker. Are you online?')); (doc.head || doc.documentElement).appendChild(s); });
     const land = /letter\s+landscape|size:\s*landscape/i.test(doc.documentElement.innerHTML);
-    return cw.html2pdf().set({ margin: [0.4, 0.4, 0.5, 0.4], filename: name(), image: { type: 'jpeg', quality: 0.9 }, html2canvas: { scale: 2, useCORS: true, backgroundColor: '#ffffff', windowWidth: land ? 1056 : PAGE },
-      jsPDF: { unit: 'in', format: 'letter', orientation: land ? 'landscape' : 'portrait' }, pagebreak: { mode: ['css', 'legacy'], avoid: ['tr', 'img', '.poc', '.cksec', '.sig'] } }).from(doc.body).outputPdf('blob'); };
+    // Options are rebuilt inside the report's own frame: the PDF maker checks “is this a list?” there, and a list made out here fails that check (“Invalid margin array”).
+    return cw.html2pdf().set(cw.JSON.parse(JSON.stringify({ margin: [0.4, 0.4, 0.5, 0.4], filename: name(), image: { type: 'jpeg', quality: 0.9 }, html2canvas: { scale: 2, useCORS: true, backgroundColor: '#ffffff', windowWidth: land ? 1056 : PAGE },
+      jsPDF: { unit: 'in', format: 'letter', orientation: land ? 'landscape' : 'portrait' }, pagebreak: { mode: ['css', 'legacy'], avoid: ['tr', 'img', '.poc', '.cksec', '.sig'] } }))).from(doc.body).outputPdf('blob'); };
   const prep = () => { if (pdf) return Promise.resolve(pdf); if (!gen) { busy = true; gen = make().then(b => { pdf = b; busy = false; calm = Date.now() + 1500; return b; }, e => { busy = false; gen = null; calm = Date.now() + 1500; throw e; }); } return gen; };
   const share = async () => { const f = new File([pdf], name(), { type: 'application/pdf' });
     if (navigator.canShare && navigator.canShare({ files: [f] })) { await navigator.share({ files: [f], title: name().replace(/\.pdf$/, '') }); return; }
