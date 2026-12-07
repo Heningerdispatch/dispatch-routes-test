@@ -560,3 +560,4 @@ header.top .hdswitch { background: #2f9e44; color: #fff; text-decoration: none; 
 .chtile .chi { font-size: 1.9rem; line-height: 1 } .chtile b { font-size: 1.02rem } .chtile span:not(.chi) { font-size: .8rem; color: var(--muted) }
 .chtile.hot { border-color: #1d5fa8; box-shadow: 0 0 0 2px rgba(29,95,168,.15) } .chtile:active { transform: scale(.98) }
 .chaddr { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 12px; border-top: 1px solid var(--line) }
+.chhosp { padding: 10px 12px; border-top: 1px solid var(--line) } .chhosp:first-child { border-top: 0 } .chhosp.near { background: #fff4f2; border-left: 5px solid #b8323a } .chflag { font-weight: 800; color: #b8323a; font-size: .85rem; margin-bottom: 2px } .chflag.uc { color: #9a6700 }

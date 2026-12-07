@@ -33,6 +33,7 @@ export function showHome() {
       ${c.sf ? tile('docs', '📘', 'Safety documents', 'Manual, policies, forms') : ''}
       ${c.po ? tile('po', '🧾', 'Purchase orders', '') : ''}
       ${c.shop ? tile('wo', '🔧', 'Work orders', 'The shop’s list') : c.eq ? tile('wo', '🔧', 'My equipment reports', 'Pre-use & repairs') : ''}
+      ${tile('hosp', '🏥', 'Hospitals', 'Closest emergency & urgent care')}
       ${tile('me', '👤', 'My profile', 'Contacts, tickets & certificates')}
     </div>`;
   $$('[data-ch]', H.app).forEach(b => b.onclick = () => H.act(b.dataset.ch));
@@ -104,3 +105,38 @@ function certForm() {
   };
   paint();
 }
+
+/* ---------- Hospitals & urgent care (Calgary and the towns we work in) ----------
+   Checked on Alberta Health Services' facility pages, Dec 2026. Emergency departments are open 24/7; urgent care is for injuries that
+   aren't life-threatening and some have set hours. Map pins are approximate, only used to sort by distance; the Directions link goes by the address. */
+export const HOSPITALS = [
+  { n: 'Foothills Medical Centre', k: 'er', a: '1403 29 Street NW, Calgary', ph: '403-944-1110', ll: [51.0650, -114.1334] },
+  { n: 'Peter Lougheed Centre', k: 'er', a: '3500 26 Avenue NE, Calgary', ph: '403-943-4555', ll: [51.0796, -113.9839] },
+  { n: 'Rockyview General Hospital', k: 'er', a: '7007 14 Street SW, Calgary', ph: '403-943-3000', ll: [50.9905, -114.0985] },
+  { n: 'South Health Campus', k: 'er', a: '4448 Front Street SE, Calgary', ph: '403-956-1111', ll: [50.8823, -113.9530] },
+  { n: 'Alberta Children’s Hospital', k: 'er', a: '28 Oki Drive NW, Calgary', ph: '403-955-7211', ll: [51.0745, -114.1471], note: 'Children and teens' },
+  { n: 'Strathmore District Health Services', k: 'er', a: '200 Brent Boulevard, Strathmore', ph: '403-361-7000', ll: [51.0420, -113.3990] },
+  { n: 'Sheldon M. Chumir Health Centre', k: 'uc', a: '1213 4 Street SW, Calgary', ph: '403-955-6200', ll: [51.0411, -114.0717], note: 'Urgent care, 24 hours' },
+  { n: 'South Calgary Health Centre', k: 'uc', a: '31 Sunpark Plaza SE, Calgary', ph: '403-943-9300', ll: [50.8975, -114.0420], note: 'Urgent care, daytime and evening' },
+  { n: 'Cochrane Community Health Centre', k: 'uc', a: '60 Grande Boulevard, Cochrane', ph: '403-851-6000', ll: [51.1690, -114.4580], note: 'Urgent care, daytime and evening' },
+  { n: 'Airdrie Community Health Centre', k: 'uc', a: '604 Main Street S, Airdrie', ph: '403-912-8400', ll: [51.2780, -114.0130], note: 'Urgent care, 24 hours' }];
+const km = (a, b) => { const R = 6371, r = x => x * Math.PI / 180, dLa = r(b[0] - a[0]), dLo = r(b[1] - a[1]); const h = Math.sin(dLa / 2) ** 2 + Math.cos(r(a[0])) * Math.cos(r(b[0])) * Math.sin(dLo / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(h)); };
+const HP = { at: null, busy: false };
+export function showHospitals() {
+  H.title('Hospitals');
+  const here = HP.at, list = HOSPITALS.map(h => ({ ...h, d: here ? km([here.lat, here.lon], h.ll) : null })).sort((a, b) => here ? a.d - b.d : (a.k === b.k ? 0 : a.k === 'er' ? -1 : 1));
+  const nearER = here ? list.find(h => h.k === 'er') : null, nearAny = here ? list[0] : null;
+  const row = h => `<div class="chhosp ${h === nearER ? 'near' : ''}">${h === nearER ? '<div class="chflag">⭐ Closest emergency department</div>' : h === nearAny && nearAny !== nearER ? '<div class="chflag uc">Closest urgent care</div>' : ''}
+    <div><b>${esc(h.n)}</b> <span class="tag ${h.k === 'er' ? 'red' : 'amber'}">${h.k === 'er' ? 'Emergency 24/7' : 'Urgent care'}</span>${h.note && h.k === 'er' ? ` <span class="small muted">${esc(h.note)}</span>` : ''}</div>
+    <div class="small">${esc(h.a)}${h.d != null ? ` · <b>${h.d < 10 ? h.d.toFixed(1) : Math.round(h.d)} km</b> away` : ''}${h.k === 'uc' && h.note ? ` · ${esc(h.note.replace(/^Urgent care, /, ''))}` : ''}</div>
+    <div class="row" style="gap:6px;margin-top:6px"><a class="btn sm" href="tel:${esc(h.ph.replace(/\D/g, ''))}">📞 ${esc(h.ph)}</a><a class="btn sm primary" href="https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(h.n + ', ' + h.a + ', Alberta')}" target="_blank" rel="noopener">📍 Directions</a></div></div>`;
+  H.app.innerHTML = `<a class="btn full danger" href="tel:911" style="margin-top:12px;font-size:1.15rem;padding:14px">📞 Call 911: life-threatening emergency</a>
+    <p class="small muted" style="margin:8px 2px">Emergency departments are open 24/7. Urgent care is for injuries that aren’t life-threatening. Report every injury to your supervisor.</p>
+    <div class="small" style="margin:4px 2px 8px" id="hpWhere">${here ? `📍 Sorted by distance from where you are now.` : HP.busy ? '📍 Finding where you are…' : '<button class="btn sm" type="button" id="hpFind">📍 Find the closest to me</button>'}</div>
+    <div class="card" style="padding:0">${list.map(row).join('')}</div>`;
+  const f = $('#hpFind', H.app); if (f) f.onclick = locate;
+  if (!here && !HP.busy && !HP.tried) locate();
+}
+async function locate() { HP.busy = true; HP.tried = true; if (H.view() === 'hosp') showHospitals();
+  const { getGeo } = await import('./common.js'); const g = await getGeo(); HP.busy = false; if (g) HP.at = g; else if (H.view() === 'hosp') { showHospitals(); const w = $('#hpWhere', H.app); if (w) w.insertAdjacentHTML('afterbegin', '<span style="color:#b8323a">Couldn’t get your location (turn on location for the app). </span>'); return; }
+  if (H.view() === 'hosp') showHospitals(); }

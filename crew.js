@@ -11,7 +11,7 @@ import { startCrewQuiz } from './quiz.js';
 import { startCrewOnboard } from './onboarding.js';
 import { startLock } from './applock.js';
 import { crewIncident } from './crewincident.js';
-import { startCrewHome, showHome, showAddr, showProfile } from './crewhome.js';
+import { startCrewHome, showHome, showAddr, showProfile, showHospitals } from './crewhome.js';
 import { groupsCfg, canUse, groupOf, isOwner, launchedOf } from './groups.js';
 import { startPO, crewPOs, poBadge } from './purchasing.js';
 import { startAssets } from './assets.js';
@@ -467,7 +467,7 @@ const CAN = { po: false, shop: false, eq: false, sf: false };
 function routeInfo() { const pick = lsGet(PICK, null) || {}, ev = S.active.find(e => e.id === pick.eventId), r = ev ? evRoutes(ev).find(x => x.id === pick.routeId) : null; return { running: !!S.active.length, picked: !!r, label: r ? r.label : '' }; }
 function homeAct(k) {
   const ctx = { backend, me: myId, people: () => S.people, sites: () => S.sites || {} };
-  if (k === 'route' || k === 'addr' || k === 'me') { view = k === 'me' ? 'profile' : k; window.scrollTo(0, 0); return render(); }
+  if (k === 'route' || k === 'addr' || k === 'me' || k === 'hosp') { view = k === 'me' ? 'profile' : k; window.scrollTo(0, 0); return render(); }
   if (k === 'pre') return preuseForm(); if (k === 'rep') return reportForm(); if (k === 'wo') return equipMenu();
   if (k === 'inc') return crewIncident(ctx); if (k === 'docs') return $('#docBtn').onclick && $('#docBtn').onclick(); if (k === 'po') return crewPOs();
 }
@@ -491,6 +491,7 @@ function render() {
   if (view === 'home') return showHome();
   if (view === 'addr') return showAddr();
   if (view === 'profile') return showProfile();
+  if (view === 'hosp') return showHospitals();
   if (preview) { if (S.routes.some(r => r.id === preview && viewable(r))) return showPreview(); preview = null; }
   if (!S.active.length) {
     S.event = null; watchVisits();
@@ -802,7 +803,8 @@ function goTo(eventId, routeId, siteId) {
 }
 
 /* ---------- Menu ---------- */
-$('#homeBtn').onclick = () => { view = 'home'; preview = null; window.scrollTo(0, 0); render(); };
+// ‹ Back: out of a route you're only looking at, otherwise back to the home screen.
+$('#homeBtn').onclick = () => { if (preview) { preview = null; } else view = 'home'; window.scrollTo(0, 0); render(); };
 $('#menuBtn').onclick = () => {
   const b = $('#menuBody');
   const ios = /iphone|ipad|ipod/i.test(navigator.userAgent) && !window.navigator.standalone;
