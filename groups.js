@@ -25,7 +25,7 @@ export const limitTxt = l => l == null ? 'No limit' : l > 0 ? '$' + Number(l).to
 /* ---------- Modules not yet turned on for staff ----------
    A module that isn't "launched" (meta/groups.launched[mod]) is only visible to the Owner (Jody), so it can be tried on real data
    first. Once launched, each group's own setting decides. */
-export const MODULES = [['po', 'Purchasing & Inventory'], ['assets', 'Assets, work orders & pre-use inspections'], ['contracts', 'Contracts & billing'], ['time', 'Time tab (timesheets)'], ['tickets', 'Editing field tickets'], ['sforms', 'Safety forms (office)']];
+export const MODULES = [['po', 'Purchasing (POs)'], ['assets', 'Assets, work orders & pre-use inspections'], ['contracts', 'Contracts & billing'], ['time', 'Time tab (timesheets)'], ['tickets', 'Editing field tickets'], ['sforms', 'Safety forms (office)']];
 export const isOwner = p => !!p && (groupId(p) === 'owner' || /^jody\b/i.test((p.name || '').trim()));
 export const launchedOf = m => ({ ...((m && m.launched) || {}) });
 // People who can look at every office module before it's turned on for them, without changing anything (Settings → Groups & access).
