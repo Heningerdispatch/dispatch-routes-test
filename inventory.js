@@ -4,7 +4,8 @@
 //   invtx/{id} = { itemId, item, kind: 'in'|'use'|'return'|'adjust', qty, cost, value, assetId, unit, woId, woNo, poId, poNo, job, note, by, at }
 //     in = into stock (from a PO or by hand), use = taken out for a unit / work order / job, return = back on the shelf, adjust = count fix (+/-)
 import { $, $$, esc, t12, day, toast, errText, twoTap } from './common.js';
-import { assetList, assetLabel } from './assets.js';
+import { assetList, assetLabel, assetByUnit } from './assets.js';
+import { unitPick, wirePick } from './unitpick.js';
 const assetById = id => assetList().find(a => a.id === id) || null;
 import { header as pkHeader, printDoc as pkPrint } from './printkit.js';
 
@@ -158,16 +159,17 @@ export function useForm(pre = {}, back) {
   dlg('📤 Take parts from stock', `${fromWO ? `<p class="small muted" style="margin-top:0">For ${esc(pre.woNo)} · unit ${esc(pre.unit || '')}</p>` : ''}
     <label class="f" for="usI">Item</label><select id="usI">${itemOpts(pre.itemId, false)}</select><div class="small muted" id="usH"></div>
     <label class="f" for="usQ">Quantity <span class="small muted" data-uq></span></label><input id="usQ" type="number" inputmode="decimal" min="0" step="any">
-    ${fromWO ? '' : `<label class="f" for="usU">For unit</label><select id="usU">${unitOpts(pre.assetId)}</select>
+    ${fromWO ? '' : `<label class="f">For unit <span class="small muted">(tap a category, or search)</span></label>${unitPick('usU', pre.assetId ? (assetById(pre.assetId) || {}).unit : '')}
       <label class="f" for="usJ">Or a job / site <span class="small muted">(if not for a unit)</span></label><input id="usJ" placeholder="e.g. Bearspaw ice melt, shop use">`}
     <label class="f" for="usN">Note</label><input id="usN" placeholder="Optional">`,
     [{ label: back ? 'Back' : 'Cancel', run: d => (d.close(), back && back()) }, { label: 'Take out', cls: 'primary', run: async d => {
       const it = I.items.find(x => x.id === $('#usI').value), q = +$('#usQ').value; if (!it) return toast('Pick the item', 'bad'); if (!(q > 0)) return toast('Enter the quantity', 'bad');
-      const aId = fromWO ? pre.assetId : $('#usU').value, a = aId ? assetById(aId) : null, job = fromWO ? '' : $('#usJ').value.trim();
+      const aId = fromWO ? pre.assetId : ((assetByUnit($('#usU').value) || {}).id || ''), a = aId ? assetById(aId) : null, job = fromWO ? '' : $('#usJ').value.trim();
       if (!fromWO && !a && !job) return toast('Pick the unit, or say which job it’s for', 'bad');
       if (q > (+it.qty || 0)) { if (!d._over) { d._over = 1; return toast(`Only ${num(it.qty)} ${uomShort(it)} on hand. Tap Take out again if the count is wrong and you really have them.`, 'bad'); } }
       try { await move(it, 'use', q, { assetId: a ? a.id : '', unit: a ? a.unit : (pre.unit || ''), woId: pre.woId || '', woNo: pre.woNo || '', job, note: $('#usN').value.trim() });
         toast(`${num(q)} ${uomShort(it)} of ${it.name} taken out`); (d.close(), back && back()); } catch (e) { toast(errText(e), 'bad'); } } }]);
+  if (!fromWO) wirePick('usU');
   const h = () => { const it = I.items.find(x => x.id === $('#usI').value); $('#usH').textContent = it ? `${num(it.qty)} ${uomShort(it)} on hand${it.loc ? ' · ' + it.loc : ''}` : ''; $$('[data-uq]').forEach(e => { e.textContent = it ? '(' + uomShort(it) + ')' : ''; }); }; $('#usI').onchange = h; h();
 }
 // Put unused parts back.
