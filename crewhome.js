@@ -47,7 +47,7 @@ export function showHome() {
       c.sf ? tile('inc', '', 'Report an incident', 'Injury, damage, near miss', 'red') : '',
       c.sf ? tile('docs', '', 'Safety', 'FLHA off-route, manual, SDS') : '',
       tile('hosp', '', 'Hospitals', 'Closest emergency & urgent care', 'red')])}
-    ${group('Me', [tile('me', '', 'My profile', 'Contacts, tickets & certificates')])}
+    ${group('Me', [(n => tile('msgs', '', 'Messages', n ? `${n} new` : 'From the office', n ? 'hot' : ''))(H.msgN ? H.msgN() : 0), tile('me', '', 'My profile', 'Contacts, tickets & certificates')])}
     `;
   $$('[data-ch]', H.app).forEach(b => b.onclick = () => H.act(b.dataset.ch));
   if (H.wirePoBack) H.wirePoBack(H.app);
