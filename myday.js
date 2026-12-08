@@ -141,7 +141,7 @@ export function myDayTab(p) {
         const gRow = g => `<li><b>${esc(g[0].t)}</b>${g[0].due ? ` <span class="small muted">by ${esc(dLong(g[0].due))}</span>` : ''}
           <div class="small">${g.map(a => `<span style="white-space:nowrap;margin-right:10px">${a.done ? '✅' : a.status === 'progress' ? '🔄' : a.seenAt ? '👀' : '🔔'} ${esc(X.pname(a.to).split(' ')[0])} <span class="muted">${a.done ? 'done ' + esc(new Date(a.doneAt).toLocaleDateString('en-CA', { month: 'short', day: 'numeric' })) : a.status === 'progress' ? 'in progress' : a.seenAt ? 'seen' : 'not seen yet'}</span> ${cmTag(a)} <button class="link small" type="button" data-atx="${a.id}" style="color:#b8323a">remove</button></span>`).join('')}</div></li>`;
         // Its own block, so tasks for other people never look like my own.
-        return `</div><div class="card mdgiven"><div class="row" style="justify-content:space-between"><h3 style="margin:0">📤 Tasks I’ve given others</h3><span class="small muted">${open} open</span></div>
+        return `</div><div class="card mdgiven"><div class="row" style="justify-content:space-between"><h3 style="margin:0">📤 Tasks – Assigned to Others</h3><span class="small muted">${open} open</span></div>
           <ul class="tclist">${gl.map(gRow).join('') || '<li class="small muted">Nothing open.</li>'}</ul>
           ${fin.length ? `<details><summary class="small">✅ Done (${fin.length})</summary><ul class="tclist">${fin.map(gRow).join('')}</ul></details>` : ''}`; })() : ''}</div>
     <div class="card"><div class="row" style="justify-content:space-between"><h3 style="margin:0">Today & this week</h3><button class="btn sm" type="button" data-go="cal">Calendar ›</button></div>
