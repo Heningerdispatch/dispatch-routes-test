@@ -240,7 +240,7 @@ async function createWO(d) {
 }
 export function newWOForm(pre = {}) {
   const techs = CX.people().filter(p => p.active !== false && groupOf(W.gcfg, p).assets);
-  dlg('New work order', `<label class="f" for="nwU">Unit</label>${unitInput('nwU', pre.unit)}
+  dlg('New work order', `<label class="f">Unit</label>${unitPick('nwU', pre.unit)}
     <div class="two"><div><label class="f" for="nwK">Kind</label><select id="nwK">${Object.entries(KIND).map(([k, l]) => `<option value="${k}" ${k === (pre.kind || 'repair') ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></div>
       <div><label class="f" for="nwP">Priority</label><select id="nwP">${Object.entries(PRI).map(([k, [l]]) => `<option value="${k}" ${k === (pre.pri || 'normal') ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></div></div>
     <label class="f" for="nwT">Title</label><input id="nwT" value="${esc(pre.title || '')}" placeholder="e.g. 250 hr service, replace cutting edge">
@@ -256,7 +256,7 @@ export function newWOForm(pre = {}) {
         toast(`${wo.no} created`); openWO(wo.id);
       } catch (e) { toast(errText(e), 'bad'); }
     } }]);
-  wireUnit('nwU', a => { if (a && !$('#nwT').value && pre.kind === 'scheduled') $('#nwT').value = 'Scheduled service'; });
+  wirePick('nwU'); wireUnit('nwU', a => { if (a && !$('#nwT').value && pre.kind === 'scheduled') $('#nwT').value = 'Scheduled service'; });
 }
 
 /* ---------- Service due (scheduled maintenance) ---------- */
@@ -769,7 +769,7 @@ function shopTopHTML(w, shop) {
   const others = now.filter(t => t.pid !== me());
   const who = now.length ? `<div class="small" style="margin:6px 0">👷 Working on it now: ${now.map(t => `<b>${esc(t.pid === me() ? 'you' : pn(t.pid).split(' ')[0])}</b> since ${esc(t12(t.startMs))}`).join(', ')}</div>` : '';
   if (!(CX.app === 'crew' && shop)) return who;
-  return `<div class="wotop">${who}${mine ? `<button class="btn danger full big" id="wtStop" type="button">■ Stop work · running ${hm2(Date.now() - run.startMs)}</button>`
+  return `<div class="wotop">${who}${mine ? `<button class="btn danger full big" id="wtStop" type="button">■ Stop work · running ${hm2(Date.now() - run.startMs)}</button><div class="small muted" style="margin-top:4px">You can close this and use your phone or the app: your time keeps running. Stop it here or from the Home screen.</div>`
     : isOpen(w) ? `<button class="btn primary full big" id="wtStart" type="button">▶ Start work on unit ${esc(w.unit)}</button>${run ? `<div class="small muted" style="margin-top:4px">This stops your time on ${esc(run.woNo)} (unit ${esc(run.unit)}).</div>` : ''}${others.length ? `<div class="small muted" style="margin-top:4px">You can both work on it: each person’s time is kept separately.</div>` : ''}`
     : '<div class="small muted">This work order is closed. Ask the office to reopen it to add time.</div>'}</div>`;
 }
