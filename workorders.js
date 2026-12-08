@@ -499,15 +499,18 @@ function finishForm(w) {
 const printWin = (title, html, opt) => printDoc(title, `<section class="pg">${html}</section>`, opt);
 const head = (t, sub) => header(t, sub);
 // Printed maintenance checklist: sections in two columns, a box for each rating (A B C D) to tick by hand, or filled in when done in the app.
-function checklistHTML(tplKey, ck) {
+function checklistHTML(tplKey, ck, cols = 2, title = true) {
   const tpl = MAINT[tplKey], r = (ck && ck.r) || {}, misc = (ck && ck.misc) || [];
   const boxes = v => `<span class="ckb">${RATINGS.map(([k]) => `<span class="bx ${v === k ? 'on' : ''}">${v === k ? k : ''}</span>`).join('')}</span>`;
-  return `<h2>${esc(tpl.name)}</h2>
+  const hd = t => `<div class="ckhead"><b>${esc(t)}</b><span class="ckb">${RATINGS.map(([k]) => `<span class="bxh">${k}</span>`).join('')}</span></div>`;
+  const secs = [...tpl.sections.map(([sec, items], si) => ({ n: items.length, h: `<div class="cksec">${hd(sec)}${items.map((it, ii) => `<div class="ckrow"><span>${esc(it)}</span>${boxes(r[si + '.' + ii])}</div>`).join('')}</div>` })),
+    { n: 4, h: `<div class="cksec">${hd('Other items')}${[...misc, ...Array(Math.max(0, 4 - misc.length)).fill(null)].map(m => `<div class="ckrow"><span>${m ? esc(m.t) : '<span class="wline"></span>'}</span>${boxes(m && m.v)}</div>`).join('')}</div>` }];
+  // Split the sections, in order, into columns of about the same height (so there are no big gaps).
+  const tot = secs.reduce((x, c) => x + c.n + 1.5, 0), out = Array.from({ length: cols }, () => []); let ci = 0, acc = 0;
+  secs.forEach(c => { const w2 = c.n + 1.5; if (ci < cols - 1 && acc > 0 && acc + w2 / 2 > tot / cols * (ci + 1)) ci++; out[ci].push(c.h); acc += w2; });
+  return `${title ? `<h2>${esc(tpl.name)}</h2>` : ''}
     <div class="cklegend">${RATINGS.map(([k, l]) => `<span><span class="bx on">${k}</span> ${esc(l)}</span>`).join('')}</div>
-    <div class="ckgrid">${tpl.sections.map(([sec, items], si) => `<div class="cksec"><div class="ckhead"><b>${esc(sec)}</b><span class="ckb">${RATINGS.map(([k]) => `<span class="bxh">${k}</span>`).join('')}</span></div>
-      ${items.map((it, ii) => `<div class="ckrow"><span>${esc(it)}</span>${boxes(r[si + '.' + ii])}</div>`).join('')}</div>`).join('')}
-      <div class="cksec"><div class="ckhead"><b>Other items</b><span class="ckb">${RATINGS.map(([k]) => `<span class="bxh">${k}</span>`).join('')}</span></div>
-      ${[...misc, ...Array(Math.max(0, 4 - misc.length)).fill(null)].map(m => `<div class="ckrow"><span>${m ? esc(m.t) : '<span class="wline"></span>'}</span>${boxes(m && m.v)}</div>`).join('')}</div></div>
+    <div class="ckcols" style="grid-template-columns:repeat(${cols},1fr)">${out.map(c => `<div>${c.join('')}</div>`).join('')}</div>
     ${ck && ck.notes ? `<p><b>Checklist notes:</b> ${esc(ck.notes)}</p>` : ''}`;
 }
 // A work order with its checklist (filled in, or blank to fill by hand), or a blank checklist on its own.
@@ -516,7 +519,7 @@ export function printSheet(w, blankTpl) {
     const tpl = MAINT[blankTpl];
     return printWin(tpl.name, head(tpl.name, 'Fill in by hand, or do it in the app: Work order → Fill out checklist')
       + formTable([['Work order #', ''], ['Unit #', ''], ['Date of inspection', ''], ['Inspected by', ''], ['Hours', ''], ['Odometer', ''], ['Serial / VIN', ''], ['Target date for repairs', '']])
-      + `<div class="ckc">${checklistHTML(blankTpl, null)}</div>` + `<h2>Notes</h2><div class="line"></div><div class="line"></div><div class="line"></div>`
+      + `<div class="ckc">${checklistHTML(blankTpl, null, 3, false)}</div>` + `<h2>Notes</h2><div class="line"></div><div class="line"></div><div class="line"></div>`
       + formTable([['Back in service date', ''], ['Operational status', ''], ['Mechanic', ''], ['Signature', '']]));
   }
   printWin(w.no, woSheetHTML(w));
@@ -544,7 +547,7 @@ export function woSheetHTML(w, blankCk = false) {
         <div><span>Finished</span>${esc(day(w.work.at))}</div><div><span>Next service</span>${esc(w.work.nextDate ? day(ymdMs(w.work.nextDate)) : '–')}</div><div><span>Next at</span>${esc(w.work.nextHrs ?? w.work.nextKm ?? '–')}</div></div>`
       : '<div class="line"></div><div class="line"></div>' + formTable([['Tech hours', ''], ['Hours / km', ''], ['Back in service as', ''], ['Next service', '']])}
     ${insp ? `<h2>From maintenance inspection ${esc(inspNoOf(insp))}</h2><p style="margin:4px 0">${esc(day(insp.at))} by ${esc(pn(insp.by))}. Items rated A or B: ${inspItems(insp).filter(i => i.v === 'A' || i.v === 'B').map(i => `<b>${i.v}</b> ${esc(i.t)}`).join(' · ') || 'none'}.</p>` : ''}
-    ${w.check ? `<div class="ckc">${checklistHTML(tplKey, w.check)}</div>` : ''}
+    ${w.check ? `<div class="ckc">${checklistHTML(tplKey, w.check, 3)}</div>` : ''}
     ${formTable([['Mechanic', esc(w.work && w.work.by ? pn(w.work.by) : '')], ['Date', esc(w.work ? day(w.work.at) : '')], ['Office check', esc(w.checked ? pn(w.checked.by) + ' ' + day(w.checked.at) : '')], ['Signature', '']])}`;
 }
 function printPreuseBlank() {
@@ -991,7 +994,7 @@ export function viewInsp(id) {
     <details><summary class="small">All ${items.length} items</summary>${items.map(i => `<div class="small">${esc(i.sec)} · ${esc(i.t)}: <b>${esc(i.v)}</b></div>`).join('')}</details>`,
     [{ label: '🖨 Print', run: () => printWin(inspNoOf(x), head(tpl.name, `${esc(inspNoOf(x))}`) + `<div class="info"><div><span>Unit</span><b>${esc(x.unit)}</b></div><div><span>Inspected by</span>${esc(pn(x.by))}</div><div><span>Date</span>${esc(day(x.at))}</div><div><span>Hours / km</span>${esc(x.meter ?? '–')}</div><div><span>Work order</span>${esc(x.woNo || '–')}</div><div><span>Status</span>${x.status === 'done' ? 'Finished' : 'Not finished'}</div></div>
         <h2>Needs work (${bad.length})</h2>${bad.length ? `<p style="margin:4px 0">${bad.map(i => `<span class="pill ${i.v === 'A' ? 'red' : 'amber'}">${i.v}</span> ${esc(i.t)} <span class="muted">(${esc(i.sec)})</span>`).join(' &nbsp; ')}</p>` : '<p style="margin:4px 0">Nothing rated A or B.</p>'}
-        <div class="ckc">${checklistHTML(x.tpl, { r: x.r, misc: x.misc })}</div>` + (x.notes ? `<h2>Notes</h2><p>${esc(x.notes)}</p>` : '') + formTable([['Inspector signature', ''], ['Date', '']])) },
+        <h2>Checklist</h2><div class="ckc">${checklistHTML(x.tpl, { r: x.r, misc: x.misc }, 3, false)}</div>` + (x.notes ? `<h2>Notes</h2><p>${esc(x.notes)}</p>` : '') + formTable([['Inspector signature', ''], ['Date', '']])) },
       ...(x.status !== 'done' && shop ? [{ label: 'Continue', cls: 'primary', run: () => inspForm(id) }] : []),
       ...(x.status === 'done' && bad.length && !x.woId && shop ? [{ label: `🔧 Create work order (${bad.length} repair${bad.length > 1 ? 's' : ''})`, cls: 'primary', run: () => inspToWO(x, bad) }] : []),
       ...(isOwner(mePerson()) || canCheck() ? [{ label: 'Delete', cls: 'danger', two: 'Tap again to delete', run: async () => { try { await CX.backend.del('minsp/' + id); W.insp = W.insp.filter(y => y.id !== id); toast('Deleted'); $('#woDlg').close(); } catch (e) { toast(errText(e), 'bad'); } } }] : [])]);
