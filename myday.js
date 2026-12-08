@@ -82,7 +82,7 @@ function todays() {
 function taskForm(t) {
   const tabs = X.tabs();
   const who = X.officePeople ? X.officePeople().filter(p => p.id !== X.me()) : [];
-  X.dialog(t ? 'Task' : 'Add a task', `${!t && who.length ? `<label>For <span class="small muted">(tap everyone it’s for)</span></label><div class="chips" id="tkWho"><button type="button" class="chip on" data-who="">✓ Me</button>${who.map(p => `<button type="button" class="chip" data-who="${esc(p.id)}">${esc(p.name)}</button>`).join('')}</div>` : ''}
+  X.dialog(t ? 'Task' : 'Add a task', `${!t && who.length ? `<label>For <span class="small muted">(Me, or tap the people it’s for)</span></label><div class="chips" id="tkWho"><button type="button" class="chip on" data-who="">✓ Me</button>${who.map(p => `<button type="button" class="chip" data-who="${esc(p.id)}">${esc(p.name)}</button>`).join('')}</div>` : ''}
     <label>Task<input id="tkT" value="${esc((t && t.t) || '')}" placeholder="e.g. Approve timesheets"></label>
     <label id="tkNl" hidden>Note for them (optional)<textarea id="tkN" rows="2" placeholder="Anything they need to know"></textarea></label>
     <div class="two"><label>How often<select id="tkF">${FREQ.map(([v, l]) => `<option value="${v}" ${((t && t.freq) || 'daily') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
@@ -96,13 +96,16 @@ function taskForm(t) {
        if (to.length) { const grp = nid() + nid(), now = Date.now();
          try { for (const id of to) await X.backend.set('atasks/' + nid() + nid(), { to: id, by: X.me(), at: now, grp, n: to.length, t: v, due: $('#tkD').value, link: $('#tkL').value, note: $('#tkN').value.trim(), done: false, seenAt: null });
            toast(`Sent to ${to.map(id => X.pname(id).split(' ')[0]).join(', ')}`); } catch (e) { return toast(errText(e), 'bad'); }
-         if (!meToo) return dd.close(); }
+         return dd.close(); }
        const r = { id: (t && t.id) || nid(), t: v, freq: picked.some(Boolean) ? 'once' : $('#tkF').value, wd: +$('#tkW').value, md: +$('#tkM').value || 1, due: $('#tkD').value, link: $('#tkL').value };
        saveMine({ tasks: t ? mine().tasks.map(x => x.id === t.id ? r : x) : [...(mine().tasks || []), r] }); dd.close(); } }]);
   // Someone else's task is one-off (with an optional date): their own repeating list stays theirs.
   const sh = () => { const other = $('#tkWho') && $$('#tkWho [data-who].on').some(b => b.dataset.who); $('#tkF').closest('label').hidden = !!other; $('#tkNl').hidden = !other; const f = other ? 'once' : $('#tkF').value; $('#tkWl').hidden = f !== 'weekly'; $('#tkMl').hidden = f !== 'monthly'; $('#tkDl').hidden = f !== 'once'; };
   $('#tkF').onchange = sh;
-  $$('#tkWho [data-who]').forEach(b => b.onclick = () => { b.classList.toggle('on'); b.textContent = (b.classList.contains('on') ? '✓ ' : '') + (b.dataset.who ? X.pname(b.dataset.who) : 'Me'); sh(); });
+  // For: either me (my own task) or other people (sent to them, not on my list).
+  $$('#tkWho [data-who]').forEach(b => b.onclick = () => { b.classList.toggle('on');
+    const lbl = x => (x.classList.contains('on') ? '✓ ' : '') + (x.dataset.who ? X.pname(x.dataset.who) : 'Me');
+    if (b.classList.contains('on')) $$('#tkWho [data-who]').forEach(x => { if (x !== b && (!b.dataset.who ? x.dataset.who : !x.dataset.who) && x.classList.contains('on')) { x.classList.remove('on'); x.textContent = lbl(x); } }); b.textContent = (b.classList.contains('on') ? '✓ ' : '') + (b.dataset.who ? X.pname(b.dataset.who) : 'Me'); sh(); });
   sh();
 }
 
@@ -137,8 +140,10 @@ export function myDayTab(p) {
         const all = Object.values(groups).sort((x, y) => y[0].at - x[0].at), gl = all.filter(g => !g.every(a => a.done)).slice(0, 40), fin = all.filter(g => g.every(a => a.done)).slice(0, 40), open = gl.length;
         const gRow = g => `<li><b>${esc(g[0].t)}</b>${g[0].due ? ` <span class="small muted">by ${esc(dLong(g[0].due))}</span>` : ''}
           <div class="small">${g.map(a => `<span style="white-space:nowrap;margin-right:10px">${a.done ? '✅' : a.status === 'progress' ? '🔄' : a.seenAt ? '👀' : '🔔'} ${esc(X.pname(a.to).split(' ')[0])} <span class="muted">${a.done ? 'done ' + esc(new Date(a.doneAt).toLocaleDateString('en-CA', { month: 'short', day: 'numeric' })) : a.status === 'progress' ? 'in progress' : a.seenAt ? 'seen' : 'not seen yet'}</span> ${cmTag(a)} <button class="link small" type="button" data-atx="${a.id}" style="color:#b8323a">remove</button></span>`).join('')}</div></li>`;
-        return `<details class="mdgiven" ${open ? '' : ''}><summary class="small"><b>Tasks I’ve given</b> · ${open} open</summary><ul class="tclist">${gl.map(gRow).join('') || '<li class="small muted">Nothing open.</li>'}</ul>
-          ${fin.length ? `<details style="margin-left:8px"><summary class="small">✅ Done (${fin.length})</summary><ul class="tclist">${fin.map(gRow).join('')}</ul></details>` : ''}</details>`; })() : ''}</div>
+        // Its own block, so tasks for other people never look like my own.
+        return `</div><div class="card mdgiven"><div class="row" style="justify-content:space-between"><h3 style="margin:0">📤 Tasks I’ve given others</h3><span class="small muted">${open} open</span></div>
+          <ul class="tclist">${gl.map(gRow).join('') || '<li class="small muted">Nothing open.</li>'}</ul>
+          ${fin.length ? `<details><summary class="small">✅ Done (${fin.length})</summary><ul class="tclist">${fin.map(gRow).join('')}</ul></details>` : ''}`; })() : ''}</div>
     <div class="card"><div class="row" style="justify-content:space-between"><h3 style="margin:0">Today & this week</h3><button class="btn sm" type="button" data-go="cal">Calendar ›</button></div>
       ${week.length ? `<ul class="mdcal">${week.slice(0, 14).map(i => `<li><span class="mddot" style="background:${SRC[i.src][1]}"></span><span class="small" style="min-width:86px">${i.date === today() ? '<b>Today</b>' : esc(dLong(i.date))}${i.time ? ' ' + esc(i.time) : ''}</span><span>${esc(i.title)}</span></li>`).join('')}</ul>` : '<p class="muted small">Nothing on the calendar this week.</p>'}</div></div>
   <div class="card"><div class="row" style="justify-content:space-between"><h3 style="margin:0">Shortcuts</h3><button class="link small" type="button" id="pnEdit">Change</button></div>
