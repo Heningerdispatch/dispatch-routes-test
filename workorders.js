@@ -932,6 +932,10 @@ const inspNoOf = x => 'MI-' + ymd(new Date(x.at)).slice(2).replace(/-/g, '') + '
 const inspItems = x => { const tpl = MAINT[x.tpl] || { sections: [] }, out = [];
   tpl.sections.forEach(([sec, items], si) => items.forEach((it, ii) => { const v = (x.r || {})[si + '.' + ii]; if (v) out.push({ sec, t: it, v }); }));
   (x.misc || []).forEach(m => out.push({ sec: 'Other', t: m.t, v: m.v })); return out; };
+// Start = when "Start inspection" was tapped; finish = when it was signed and finished.
+const inspEnd = x => x.status === 'done' ? (x.doneAt || x.sigAt || null) : null;
+const inspTimes = x => { const e = inspEnd(x), same = e && new Date(e).toDateString() === new Date(x.at).toDateString();
+  return e ? `${t12(x.at)} – ${same ? t12(e) : day(e) + ' ' + t12(e)} (${hm2(e - x.at)})` : `started ${t12(x.at)}, not finished`; };
 export const inspFor = assetId => W.insp.filter(x => x.assetId === assetId).sort((a, b) => b.at - a.at);
 const IF = { f: 'open', q: '' };
 const INSP_F = [['open', 'Not finished'], ['fix', 'Needs work, no WO yet'], ['done', 'Finished'], ['all', 'All']];
@@ -942,7 +946,7 @@ function inspRows() {
 }
 function inspRowHTML(x) {
   const bad = inspItems(x).filter(i => i.v === 'A' || i.v === 'B'), a = assetById(x.assetId);
-  return `<button type="button" class="porow" data-insp="${x.id}" style="text-align:left;display:block;width:100%"><div class="row" style="justify-content:space-between;gap:6px"><b>${esc(inspNoOf(x))} · ${esc(x.unit)}</b><span class="small">${esc(day(x.at))}</span></div>
+  return `<button type="button" class="porow" data-insp="${x.id}" style="text-align:left;display:block;width:100%"><div class="row" style="justify-content:space-between;gap:6px"><b>${esc(inspNoOf(x))} · ${esc(x.unit)}</b><span class="small">${esc(day(x.at))} · ${esc(inspTimes(x))}</span></div>
     <div class="small">${esc(a ? assetLabel(a) : '')} · ${esc(pn(x.by))}</div>
     <div>${x.status !== 'done' ? '<span class="tag amber">not finished</span>' : bad.length ? `<span class="tag ${bad.some(i => i.v === 'A') ? 'red' : 'amber'}">${bad.length} to fix</span>` : '<span class="tag green">all OK</span>'}${x.woNo ? ` <span class="tag blue">→ ${esc(x.woNo)}</span>` : x.status === 'done' && bad.length ? ' <span class="tag grey">no work order yet</span>' : ''}</div></button>`;
 }
@@ -983,7 +987,7 @@ function inspForm(id) {
   const x = W.insp.find(y => y.id === id); if (!x) return;
   const a = assetById(x.assetId), tpl = MAINT[x.tpl], r = { ...(x.r || {}) }, misc = [...(x.misc || [])], truck = a && a.cat === 'Trucks';
   const total = tpl.sections.reduce((n, [, it]) => n + it.length, 0);
-  const d = dlg(`${x.unit} · ${tpl.name}`, `<p class="small">${RATINGS.map(([k, l, c]) => `<span class="tag ${c}" style="margin:2px">${k}</span> ${esc(l)}`).join(' &nbsp; ')}</p>
+  const d = dlg(`${x.unit} · ${tpl.name}`, `<p class="small" style="margin:0 0 4px">🕒 Started <b>${esc(day(x.at))} ${esc(t12(x.at))}</b>. The finish time is stamped when you sign and finish.</p><p class="small">${RATINGS.map(([k, l, c]) => `<span class="tag ${c}" style="margin:2px">${k}</span> ${esc(l)}`).join(' &nbsp; ')}</p>
     <div class="two"><div><label class="f" for="miM">${truck ? 'Odometer (km)' : 'Hours'}</label><input id="miM" type="number" inputmode="decimal" step="any" value="${esc(x.meter ?? (truck ? a && (a.odo ?? a.meter) : a && (a.hours ?? a.meter)) ?? '')}"></div>
       <div style="align-self:end"><button class="btn sm" id="ckAllC" type="button">Mark the rest C (OK)</button></div></div>
     <p class="small muted" id="miCnt"></p>
@@ -1031,13 +1035,13 @@ function inspStatus(id) {
 export function viewInsp(id) {
   const x = W.insp.find(y => y.id === id); if (!x) return toast('That inspection isn’t loaded', 'bad');
   const items = inspItems(x), bad = items.filter(i => i.v === 'A' || i.v === 'B'), shop = canShop(), tpl = MAINT[x.tpl] || { name: 'Maintenance inspection' };
-  const d = dlg(`${inspNoOf(x)} · ${x.unit}`, `<p class="small muted" style="margin-top:0">${esc(tpl.name)} · ${esc(day(x.at))} ${esc(t12(x.at))} · ${esc(pn(x.by))}${x.meter != null ? ' · meter ' + esc(x.meter) : ''}</p>
+  const d = dlg(`${inspNoOf(x)} · ${x.unit}`, `<p class="small muted" style="margin-top:0">${esc(tpl.name)} · ${esc(day(x.at))} · 🕒 ${esc(inspTimes(x))} · ${esc(pn(x.by))}${x.meter != null ? ' · meter ' + esc(x.meter) : ''}</p>
     ${x.status !== 'done' ? '<div class="banner warn">Not finished yet.</div>' : ''}
     <h3>Needs work (${bad.length})</h3>${bad.length ? `<ul class="tclist">${bad.map(i => `<li><span class="tag ${i.v === 'A' ? 'red' : 'amber'}">${i.v}</span> ${esc(i.t)} <span class="small muted">${esc(i.sec)}</span></li>`).join('')}</ul>` : '<p class="small">Nothing rated A or B. 👍</p>'}
     ${x.notes ? `<p><b>Notes:</b> ${esc(x.notes)}</p>` : ''}
     ${x.woNo ? `<p>Work order: <button class="link" type="button" data-wo="${x.woId}">${esc(x.woNo)}</button></p>` : ''}
     <details><summary class="small">All ${items.length} items</summary>${items.map(i => `<div class="small">${esc(i.sec)} · ${esc(i.t)}: <b>${esc(i.v)}</b></div>`).join('')}</details>`,
-    [{ label: '🖨 Print', run: () => printWin(inspNoOf(x), head(tpl.name, `${esc(inspNoOf(x))}`) + `<div class="info"><div><span>Unit</span><b>${esc(x.unit)}</b></div><div><span>Inspected by</span>${esc(pn(x.by))}</div><div><span>Date</span>${esc(day(x.at))}</div><div><span>Hours / km</span>${esc(x.meter ?? '–')}</div><div><span>Work order</span>${esc(x.woNo || '–')}</div><div><span>Status</span>${x.status === 'done' ? 'Finished' : 'Not finished'}</div></div>
+    [{ label: '🖨 Print', run: () => printWin(inspNoOf(x), head(tpl.name, `${esc(inspNoOf(x))}`) + `<div class="info"><div><span>Unit</span><b>${esc(x.unit)}</b></div><div><span>Inspected by</span>${esc(pn(x.by))}</div><div><span>Date</span>${esc(day(x.at))}</div><div><span>Started</span>${esc(t12(x.at))}</div><div><span>Finished</span>${inspEnd(x) ? esc((new Date(inspEnd(x)).toDateString() === new Date(x.at).toDateString() ? '' : day(inspEnd(x)) + ' ') + t12(inspEnd(x))) : '–'}</div><div><span>Time taken</span>${inspEnd(x) ? esc(hm2(inspEnd(x) - x.at)) : '–'}</div><div><span>Hours / km</span>${esc(x.meter ?? '–')}</div><div><span>Work order</span>${esc(x.woNo || '–')}</div><div><span>Status</span>${x.status === 'done' ? 'Finished' : 'Not finished'}</div></div>
         <h2>Needs work (${bad.length})</h2>${bad.length ? `<p style="margin:4px 0">${bad.map(i => `<span class="pill ${i.v === 'A' ? 'red' : 'amber'}">${i.v}</span> ${esc(i.t)} <span class="muted">(${esc(i.sec)})</span>`).join(' &nbsp; ')}</p>` : '<p style="margin:4px 0">Nothing rated A or B.</p>'}
         <h2>Checklist</h2><div class="ckc">${checklistHTML(x.tpl, { r: x.r, misc: x.misc }, 3, false)}</div>` + (x.notes ? `<h2>Notes</h2><p>${esc(x.notes)}</p>` : '') + `<div class="sigline"><div>${x.sig ? `<img src="${x.sig}" alt="">` : '<span class="sigblank"></span>'}<span>Inspector: ${esc(pn(x.sigBy || x.by))}${x.sigAt ? ' · signed ' + esc(day(x.sigAt)) + ' ' + esc(t12(x.sigAt)) : ''}</span></div>${x.astat ? `<div><b>Unit status after inspection:</b> ${esc(x.astat)}</div>` : ''}</div>`) },
       ...(x.status !== 'done' && shop ? [{ label: 'Continue', cls: 'primary', run: () => inspForm(id) }] : []),
