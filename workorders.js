@@ -968,8 +968,16 @@ function inspForm(id) {
     ${tpl.sections.map(([sec, items], si) => `<h3 style="margin:14px 0 4px">${esc(sec)}</h3>${items.map((it, ii) => { const k = si + '.' + ii; return `<div class="ckitem"><span>${esc(it)}</span><span class="ckr">${RATINGS.map(([v, , c]) => `<button type="button" data-ck="${k}" data-v="${v}" class="${r[k] === v ? 'on ' + c : ''}">${v}</button>`).join('')}</span></div>`; }).join('')}`).join('')}
     <h3 style="margin:14px 0 4px">Other items</h3><div id="ckMisc">${misc.map(m => `<div class="small">${esc(m.t)}: <b>${esc(m.v)}</b></div>`).join('')}</div>
     <div class="row" style="gap:6px"><input id="ckMt" placeholder="Other item checked" style="flex:1"><select id="ckMv" style="width:auto">${RATINGS.map(([v]) => `<option>${v}</option>`).join('')}</select><button class="btn sm" id="ckMa" type="button">Add</button></div>
-    <label class="f" for="ckN">Notes</label><textarea id="ckN" rows="2">${esc(x.notes || '')}</textarea>`,
+    <label class="f" for="ckN">Notes</label><textarea id="ckN" rows="2">${esc(x.notes || '')}</textarea>
+    <label class="f">Inspector signature, ${esc(pn(me()))}</label><canvas id="miSig" width="520" height="150" style="width:100%;aspect-ratio:520/150;border:1px solid var(--line);border-radius:8px;background:#fff;touch-action:none"></canvas>
+    <div class="row" style="justify-content:space-between"><span class="small muted">Sign with your finger. Needed to finish.</span><button class="btn sm" type="button" id="miSigC">Clear</button></div>`,
     [{ label: 'Save for later', run: () => save(false) }, { label: 'Finish inspection', cls: 'primary', run: () => save(true) }]);
+  const sc = $('#miSig', d), sg = sc.getContext('2d'); sg.lineWidth = 2.4; sg.lineCap = 'round'; sg.lineJoin = 'round'; sg.strokeStyle = '#14202b'; let son = false;
+  const spt = e => { const b = sc.getBoundingClientRect(); return [(e.clientX - b.left) * sc.width / b.width, (e.clientY - b.top) * sc.height / b.height]; };
+  sc.onpointerdown = e => { son = true; sc.setPointerCapture(e.pointerId); const [px, py] = spt(e); sg.beginPath(); sg.moveTo(px, py); };
+  sc.onpointermove = e => { if (!son) return; const [px, py] = spt(e); sg.lineTo(px, py); sg.stroke(); sc.dataset.ink = '1'; };
+  sc.onpointerup = sc.onpointercancel = () => { son = false; };
+  $('#miSigC', d).onclick = () => { sg.clearRect(0, 0, sc.width, sc.height); sc.dataset.ink = ''; };
   const cnt = () => { $('#miCnt').textContent = `${Object.keys(r).length} of ${total} items rated`; }; cnt();
   const paint = k => $$(`[data-ck="${k}"]`, d).forEach(b => b.className = r[k] === b.dataset.v ? 'on ' + RATINGS.find(y => y[0] === b.dataset.v)[2] : '');
   $$('[data-ck]', d).forEach(b => b.onclick = () => { const k = b.dataset.ck; if (r[k] === b.dataset.v) delete r[k]; else r[k] = b.dataset.v; paint(k); cnt(); });
@@ -977,11 +985,26 @@ function inspForm(id) {
   $('#ckMa', d).onclick = () => { const t = $('#ckMt').value.trim(); if (!t) return; misc.push({ t, v: $('#ckMv').value }); $('#ckMisc').insertAdjacentHTML('beforeend', `<div class="small">${esc(t)}: <b>${esc($('#ckMv').value)}</b></div>`); $('#ckMt').value = ''; };
   async function save(done) {
     if (done && Object.keys(r).length < total) return toast(`Rate every item first (${total - Object.keys(r).length} left), or tap “Mark the rest C”`, 'bad');
-    const mv = $('#miM').value, data = { r, misc, notes: $('#ckN').value.trim(), meter: mv === '' ? null : +mv, ...(done ? { status: 'done', doneAt: Date.now() } : {}) };
+    if (done && !sc.dataset.ink) { sc.scrollIntoView({ block: 'center' }); return toast('Sign in the box to finish', 'bad'); }
+    const mv = $('#miM').value, data = { r, misc, notes: $('#ckN').value.trim(), meter: mv === '' ? null : +mv, ...(done ? { status: 'done', doneAt: Date.now(), sig: sc.toDataURL('image/png'), sigBy: me(), sigAt: Date.now() } : {}) };
     try { await CX.backend.update('minsp/' + id, data); W.insp = W.insp.map(y => y.id === id ? { ...y, ...data } : y); toast(done ? 'Inspection finished' : 'Saved: finish it later from Maintenance inspections'); }
     catch (e) { return toast(errText(e), 'bad'); }
-    done ? viewInsp(id) : $('#woDlg').close();
+    done ? inspStatus(id) : $('#woDlg').close();
   }
+}
+// After finishing: any A (critical) or B items → ask what the unit's status is now, so Operations sees it right away.
+function inspStatus(id) {
+  const x = W.insp.find(y => y.id === id), a = x && assetById(x.assetId); if (!x || !a) return viewInsp(id);
+  const bad = inspItems(x).filter(i => i.v === 'A' || i.v === 'B'), nA = bad.filter(i => i.v === 'A').length; if (!bad.length) return viewInsp(id);
+  const cur = a.status || 'Operational', def = nA ? 'Non Operational' : cur === 'Operational' ? 'Operating with Defects' : cur;
+  dlg(`Unit ${x.unit}: status now?`, `<p>${nA ? `<b>${nA} item${nA > 1 ? 's' : ''} rated A (critical: must repair)</b>` : ''}${nA && bad.length > nA ? ' and ' : ''}${bad.length > nA ? `${bad.length - nA} rated B (signs of wear)` : ''}.</p>
+    <p class="small">It’s ${esc(cur)} now. ${nA ? 'With a critical item, it usually shouldn’t be used until it’s fixed.' : 'B items can usually wait for the repair, but you decide.'}</p>
+    ${ASTAT.map(st => `<label class="chk" style="display:flex;margin:6px 0"><input type="radio" name="miSt" value="${esc(st)}" ${st === def ? 'checked' : ''}> ${esc(st)}${st === cur ? ' <span class="small muted">(no change)</span>' : ''}</label>`).join('')}
+    <p class="small muted">It goes back to Operational when the mechanic records the work on the work order.</p>`,
+    [{ label: 'Save', cls: 'primary', run: async () => { const st = ($$('[name="miSt"]').find(y => y.checked) || {}).value || cur;
+      if (st !== cur) try { await CX.backend.update('assets/' + a.id, { status: st, statusAt: Date.now(), log: [...(a.log || []), { by: me(), at: Date.now(), what: `Maintenance inspection ${inspNoOf(x)}: ${st}` }] }); toast(`${x.unit} marked ${st}`); } catch (e) { toast(errText(e), 'bad'); }
+      try { await CX.backend.update('minsp/' + id, { astat: st }); W.insp = W.insp.map(y => y.id === id ? { ...y, astat: st } : y); } catch (e) {}
+      viewInsp(id); } }]);
 }
 export function viewInsp(id) {
   const x = W.insp.find(y => y.id === id); if (!x) return toast('That inspection isn’t loaded', 'bad');
@@ -994,7 +1017,7 @@ export function viewInsp(id) {
     <details><summary class="small">All ${items.length} items</summary>${items.map(i => `<div class="small">${esc(i.sec)} · ${esc(i.t)}: <b>${esc(i.v)}</b></div>`).join('')}</details>`,
     [{ label: '🖨 Print', run: () => printWin(inspNoOf(x), head(tpl.name, `${esc(inspNoOf(x))}`) + `<div class="info"><div><span>Unit</span><b>${esc(x.unit)}</b></div><div><span>Inspected by</span>${esc(pn(x.by))}</div><div><span>Date</span>${esc(day(x.at))}</div><div><span>Hours / km</span>${esc(x.meter ?? '–')}</div><div><span>Work order</span>${esc(x.woNo || '–')}</div><div><span>Status</span>${x.status === 'done' ? 'Finished' : 'Not finished'}</div></div>
         <h2>Needs work (${bad.length})</h2>${bad.length ? `<p style="margin:4px 0">${bad.map(i => `<span class="pill ${i.v === 'A' ? 'red' : 'amber'}">${i.v}</span> ${esc(i.t)} <span class="muted">(${esc(i.sec)})</span>`).join(' &nbsp; ')}</p>` : '<p style="margin:4px 0">Nothing rated A or B.</p>'}
-        <h2>Checklist</h2><div class="ckc">${checklistHTML(x.tpl, { r: x.r, misc: x.misc }, 3, false)}</div>` + (x.notes ? `<h2>Notes</h2><p>${esc(x.notes)}</p>` : '') + formTable([['Inspector signature', ''], ['Date', '']])) },
+        <h2>Checklist</h2><div class="ckc">${checklistHTML(x.tpl, { r: x.r, misc: x.misc }, 3, false)}</div>` + (x.notes ? `<h2>Notes</h2><p>${esc(x.notes)}</p>` : '') + `<div class="sigline"><div>${x.sig ? `<img src="${x.sig}" alt="">` : '<span class="sigblank"></span>'}<span>Inspector: ${esc(pn(x.sigBy || x.by))}${x.sigAt ? ' · signed ' + esc(day(x.sigAt)) + ' ' + esc(t12(x.sigAt)) : ''}</span></div>${x.astat ? `<div><b>Unit status after inspection:</b> ${esc(x.astat)}</div>` : ''}</div>`) },
       ...(x.status !== 'done' && shop ? [{ label: 'Continue', cls: 'primary', run: () => inspForm(id) }] : []),
       ...(x.status === 'done' && bad.length && !x.woId && shop ? [{ label: `🔧 Create work order (${bad.length} repair${bad.length > 1 ? 's' : ''})`, cls: 'primary', run: () => inspToWO(x, bad) }] : []),
       ...(isOwner(mePerson()) || canCheck() ? [{ label: 'Delete', cls: 'danger', two: 'Tap again to delete', run: async () => { try { await CX.backend.del('minsp/' + id); W.insp = W.insp.filter(y => y.id !== id); toast('Deleted'); $('#woDlg').close(); } catch (e) { toast(errText(e), 'bad'); } } }] : [])]);
@@ -1007,7 +1030,7 @@ async function inspToWO(x, bad) {
       desc: bad.map(i => `${i.v}: ${i.t}`).join('\n'), repairs: bad.map(i => ({ t: i.t, done: false, from: 'inspection ' + i.v })), inspId: x.id, inspNo: inspNoOf(x) });
     await CX.backend.update('minsp/' + x.id, { woId: wo.id, woNo: wo.no }); W.insp = W.insp.map(y => y.id === x.id ? { ...y, woId: wo.id, woNo: wo.no } : y);
     toast(`${wo.no} created with ${bad.length} repair${bad.length > 1 ? 's' : ''}`);
-    if (crit && a && a.status !== 'Non Operational') return dlg('Take the unit out of service?', `<p>${esc(x.unit)} has ${bad.filter(i => i.v === 'A').length} item${bad.filter(i => i.v === 'A').length > 1 ? 's' : ''} rated <b>A (critical: must repair)</b>.</p>`,
+    if (crit && a && !x.astat && a.status !== 'Non Operational') return dlg('Take the unit out of service?', `<p>${esc(x.unit)} has ${bad.filter(i => i.v === 'A').length} item${bad.filter(i => i.v === 'A').length > 1 ? 's' : ''} rated <b>A (critical: must repair)</b>.</p>`,
       [{ label: 'Leave it as is', run: () => openWO(wo.id) }, { label: 'Mark Non Operational', cls: 'danger', run: async () => { try { await CX.backend.update('assets/' + a.id, { status: 'Non Operational', statusAt: Date.now() }); toast(x.unit + ' marked Non Operational'); } catch (e) { toast(errText(e), 'bad'); } openWO(wo.id); } }]);
     openWO(wo.id);
   } catch (e) { toast(errText(e), 'bad'); }
