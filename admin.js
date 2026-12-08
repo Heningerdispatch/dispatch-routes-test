@@ -945,7 +945,7 @@ function events(p) {
       <label class="f">What are they doing?</label><div class="row" style="gap:6px;flex-wrap:wrap" id="evKind">
         <label class="chk" style="border:1px solid var(--line);border-radius:8px;padding:8px 10px"><input type="radio" name="evK" value="snow" checked> <b>Snow event</b> <span class="small muted">· clearing, plowing, sanding</span></label>
         <label class="chk" style="border:1px solid var(--line);border-radius:8px;padding:8px 10px"><input type="radio" name="evK" value="touch"> <b>Site checks & touch-ups</b> <span class="small muted">· a day or two later: check each site, fix what’s needed</span></label></div>
-      <p class="small muted" style="margin:2px 0 0" id="evKHelp">Crews do the FLHA and 4 photos at every site either way. With <b>Site checks & touch-ups</b> their screen and the field tickets say “Site check & touch-up”.</p>
+      <p class="small muted" style="margin:2px 0 0" id="evKHelp">Crews do the FLHA and at least 2 photos at every site either way. With <b>Site checks & touch-ups</b> their screen and the field tickets say “Site check & touch-up”.</p>
       <label class="f" for="evn">Name</label><input id="evn" value="${esc(def)}">
       ${reasonFields('evRs')}
       ${whenField('evCall', null)}
