@@ -205,7 +205,7 @@ export async function browse(kind) {
     <div class="row" style="gap:6px;flex-wrap:wrap;margin:8px 0"><input type="date" id="hkF" value="${H.from}" style="width:auto"><input type="date" id="hkT" value="${H.to}" style="width:auto"><input id="hkQ" placeholder="Search site, job #, person, task" value="${esc(H.q)}" style="flex:1 1 160px;width:auto"></div>
     <div class="row" style="gap:6px;flex-wrap:wrap;margin:0 0 8px"><select id="hkJ" style="width:auto;max-width:260px"><option value="">All job codes</option>${jobs.map(([j, n]) => `<option value="${esc(j)}" ${j === H.job ? 'selected' : ''}>${esc(j)} · ${esc(n || '')}</option>`).join('')}</select>
       ${clients.length ? `<select id="hkC" style="width:auto;max-width:220px"><option value="">All clients</option>${clients.map(c => `<option ${c === H.client ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>` : ''}
-      ${H.kind === 'daily' ? `<label class="small">Field ticket layout <select id="hkLy" style="width:auto">${[['one', 'One per page'], ['three', '3 per page'], ['list', 'Packed list']].map(([k, l]) => `<option value="${k}" ${H.lay === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>` : ''}
+      ${H.kind === 'daily' ? `<label class="small">Field ticket layout <select id="hkLy" style="width:auto">${[['one', 'One per page'], ['two', '2 per page'], ['three', '3 per page'], ['list', 'Packed list']].map(([k, l]) => `<option value="${k}" ${H.lay === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>` : ''}
       <label class="small">Order <select id="hkS" style="width:auto">${SORTS.map(([k, l]) => `<option value="${k}" ${k === H.sort ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>
     <div class="row" style="gap:6px;flex-wrap:wrap;margin:0 0 8px">${H.kind === 'daily' ? '<button class="btn sm primary" id="hkTk" type="button">🧾 Print as field tickets</button>' : ''}<button class="btn sm" id="hkPr1" type="button">🖨 Print these (one page each)</button><button class="btn sm" id="hkPrL" type="button">🖨 Print list</button><button class="btn sm" id="hkCsv" type="button">CSV</button></div>
     <p class="small muted">${rows.length} shown${rows.length > 300 ? ' (first 300)' : ''}</p>
@@ -268,6 +268,21 @@ function logTicketMini(x) {
     ${d.comments ? `<div class="nkn">${esc(d.comments)}</div>` : ''}</div>`;
 }
 const MINI_CSS = '<style>.nkc{border:1px solid #c9d3cb;border-radius:4px;padding:5px 8px;margin:0 0 5px;font-size:10.5px;line-height:1.35;break-inside:avoid;page-break-inside:avoid}.nkh{font-size:11px;margin-bottom:1px}.nktag{display:inline-block;padding:0 5px;border:1px solid #b5651d;border-radius:8px;color:#8a4a10;font-size:8.5px;font-weight:700}.nkn{color:#333;font-style:italic}</style>';
+// Same look as the app's own field tickets (same window and style), with the FROM NEKTAR tag and footnote.
+function tkSection(x) {
+  const d = x.d || {}, s = (x.siteId && CX.sites && (CX.sites() || {})[x.siteId]) || null, no = `FT-${x.day.replace(/-/g, '').slice(2)}-${x.jobNo || (s && s.jobCode) || 'NK'}`;
+  const addr = s ? (Array.isArray(s.addresses) ? s.addresses : String(s.addresses || '').split(/\n|;/)).map(a => String(a).trim()).filter(Boolean) : [], jc = x.jobNo || (s && s.jobCode) || '';
+  return `<section class="tk">${CX.tkHead()}
+    <div class="ttl"><h1>Field ticket</h1><div><b>${esc(no)}*</b> <span class="nkt">FROM NEKTAR</span><br>${esc(new Date(x.day + 'T12:00').toLocaleDateString(undefined, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' }))}</div></div>
+    <table class="site"><tr><th>Site</th><td><b>${esc(s ? s.name : x.job || '')}</b></td><th>Client</th><td>${esc(s ? s.owner || '' : '')}</td></tr>
+      <tr><th>Address</th><td>${addr.map(esc).join('<br>')}</td><th>Bill to</th><td>${esc(s ? s.billTo || s.owner || '' : '')}</td></tr>
+      ${jc ? `<tr><th>Job code</th><td><b>${esc(jc)}</b></td><th></th><td></td></tr>` : ''}</table>
+    <h2>Services</h2>
+    <table class="svc"><thead><tr><th style="width:30%">Service</th><th style="width:12%">Start</th><th style="width:28%">Crew</th><th>Weather</th></tr></thead><tbody>
+      <tr><td><b>${esc(d.task || 'Snow & ice service')}</b>${d.material ? `<div class="m">Material: ${esc(d.material)}</div>` : ''}${d.comments ? `<div class="m clamp">Note: ${esc(d.comments)}</div>` : ''}</td>
+        <td>${esc(t12(x.at))}</td><td>${(d.crew || []).map(esc).join('<br>') || esc(x.by || '')}</td><td>${esc(d.weather ? (/°|c$/i.test(d.weather) ? d.weather : d.weather + '°C') : '')}</td></tr></tbody></table>
+    <p class="m">* From Nektar: recorded in Nektar (before the HL app) by ${esc(x.by || '')}${d.supervisor ? ' · supervisor ' + esc(d.supervisor) : ''}. Photos and signatures are kept in Nektar.</p></section>`;
+}
 // The full field ticket, three to a letter page (each in its own third, with a cut line between).
 const T3_CSS = '<style>.t3{height:3.18in;overflow:hidden;box-sizing:border-box;padding:2px 0 6px;border-bottom:1px dashed #9aa5ae;margin-bottom:6px;font-size:9.5px;line-height:1.3}.t3:last-child{border-bottom:0;margin-bottom:0}'
   + '.t3 header{gap:10px;padding-bottom:4px;margin-bottom:4px;border-bottom-width:2px}.t3 header img{height:30px}.t3 h1{font-size:13px}.t3 .sub{font-size:9.5px}.t3 .co{font-size:8.5px}.t3 .co b{font-size:10px}'
@@ -275,6 +290,7 @@ const T3_CSS = '<style>.t3{height:3.18in;overflow:hidden;box-sizing:border-box;p
 function printLogTickets(list, title = 'Field tickets') {
   if (!list.length) return;
   H.pack = H.lay === 'list';
+  if (!H.pack && CX.tkPrint && CX.tkHead) return CX.tkPrint(list.length === 1 ? `Field ticket ${list[0].day} ${list[0].job || ''}` : `${title} (Nektar) ${list[0].day} to ${list[list.length - 1].day}`, list.map(tkSection).join(''), list.length, list.length === 1 ? 'one' : H.lay);
   if (H.lay === 'three' && list.length > 1) { const pages = []; for (let i = 0; i < list.length; i += 3) pages.push(`<section class="pg page">${list.slice(i, i + 3).map(x => `<div class="t3">${ticketInner(x, true)}</div>`).join('')}</section>`);
     return printDoc(`${title} (Nektar) ${list[0].day} to ${list[list.length - 1].day}`, T3_CSS + pages.join('')); }
   if (H.pack && list.length > 1) return printDoc(`${title} (Nektar) ${list[0].day} to ${list[list.length - 1].day}`, `${MINI_CSS}<section class="pg">${header(title, `${list.length} from Nektar${H.job ? ' · job ' + esc(H.job) : ''}${H.client ? ' · ' + esc(H.client) : ''}`, CX.company ? CX.company() : {})}

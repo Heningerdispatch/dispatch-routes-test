@@ -122,7 +122,7 @@ function start() {
     tabs: () => navMods().filter(m => m.k !== 'my').flatMap(m => m.tabs.map(([k, l]) => [k, m.tabs.length > 1 ? `${m.label} · ${l}` : m.label])), defaultPins: myPins, flags: myFlags, dispatch: mySnow, calItems: myCal });
   S.unsubs.push(startAssets({ backend, me: () => S.me, people: () => S.people, pname, draw, pos: allPOs, changed: () => { if (S.tab === 'assets' || S.tab === 'wo') draw(); },
     wos: wosFor, shopHrs: assetShopHrs, fuel: fuelFor, openWO, newWO: newWOForm, report: reportForm, preuse: preuseForm, printBlank: a => printSheet(null, maintFor(a)), woHTML: woBlockHTML, woSheet: w => woSheetHTML(w), company: () => S.company || {} }));
-  S.unsubs.push(startNektar({ backend, sites: () => S.sites, dialog, company: () => S.company || {}, owner: () => /^jody\b/i.test(((meP() || {}).name || '').trim()) }));
+  S.unsubs.push(startNektar({ backend, sites: () => S.sites, dialog, tkHead: () => coHeaderHTML(), tkPrint, company: () => S.company || {}, owner: () => /^jody\b/i.test(((meP() || {}).name || '').trim()) }));
   S.unsubs.push(startContracts({ backend, sites: () => S.sites, dialog, draw, tab: () => S.tab, me: () => S.me,
     loadVisits: async (a, b) => (await loadVisits(a, b)).inRange, count: (id, kind, vis) => svcInfo(id, null, kind, vis).count,
     isCheck: v => { const r = routeById(v.routeId); return !!r && (r.plan === 'checks' || (r.plan === 'quick' && r.svc === 'checks')); } }));
@@ -1722,6 +1722,53 @@ function coHeaderHTML() {
 // Was this field changed by the office? Visits edited before `orig` was kept count as changed times.
 // Tickets entered by the office (manual / missed visits) print exactly like the crew's: no “adjusted” marks.
 const tkCh = (v, k) => { if (!v.editedBy || v.manual) return false; if (!v.orig) return k !== 'melt'; return k === 'melt' ? meltBags(v.orig.melt) !== meltBags(v.melt) : (v.orig[k] || null) !== (v[k] || null); };
+const TK_CSS = `
+      @page { size: letter portrait; margin: 0.5in }
+      body { font: 12px/1.35 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #111; margin: 0; background: #e9edf1 }
+      .bar { position: sticky; top: 0; background: #1f2a36; color: #fff; padding: 10px 16px; display: flex; gap: 12px; align-items: center; z-index: 2 }
+      .bar button { font: inherit; font-size: 14px; padding: 7px 14px; border-radius: 8px; border: 0; cursor: pointer } .bar .p { background: #2f6b2a; color: #fff; font-weight: 700 }
+      .tk { background: #fff; width: 8.5in; min-height: 11in; margin: 16px auto; padding: 0.5in; box-sizing: border-box; page-break-after: always; break-after: page; border: 1px solid #c9d1d9; display: flex; flex-direction: column }
+      .tk footer { margin-top: auto; padding-top: 6px }
+      body.two .tk { min-height: 5.5in; padding: 0.3in 0.5in; font-size: 10.5px } body.two .tk:nth-of-type(odd) { page-break-after: auto; break-after: auto; margin-bottom: 0.3in }
+      header { display: flex; justify-content: space-between; gap: 16px; align-items: center; border-bottom: 3px solid #2f5a1f; padding-bottom: 8px }
+      .logo img { height: 100px; max-width: 2.4in; display: block } body.two .logo img { height: 72px }
+      .co { text-align: right; height: 100px; display: flex; flex-direction: column; justify-content: flex-end; font-size: 13px; line-height: 1.35 } .co b { font-size: 19px; line-height: 1.3; color: #2f5a1f }
+      body.two .co { height: 72px; font-size: 11px } body.two .co b { font-size: 16px }
+      .ttl { display: flex; justify-content: space-between; align-items: flex-end; margin: 10px 0 8px } .ttl h1 { font-size: 18px; margin: 0; text-transform: uppercase; letter-spacing: .04em; color: #2f5a1f } .ttl div { text-align: right }
+      body.two .ttl h1 { font-size: 14px }
+      h2 { font-size: 10px; text-transform: uppercase; letter-spacing: .06em; color: #4a5866; margin: 12px 0 4px }
+      table { border-collapse: collapse; width: 100% }
+      .site th { text-align: left; vertical-align: top; color: #4a5866; font-weight: 600; width: 12%; padding: 4px 6px 4px 0 } .site td { vertical-align: top; padding: 4px 10px 4px 0; width: 38% }
+      .site { border-top: 1px solid #c9d1d9; border-bottom: 1px solid #c9d1d9 }
+      .svc th { text-align: left; font-size: 10px; text-transform: uppercase; letter-spacing: .04em; color: #4a5866; border-bottom: 1.5px solid #2f5a1f; padding: 4px 6px 4px 0 }
+      .svc td { vertical-align: top; padding: 6px 6px 6px 0; border-bottom: 1px solid #dde3e8 } .svc tr { break-inside: avoid; page-break-inside: avoid }
+      .m { color: #5b6773; font-size: 10px; margin-top: 2px }
+      .fl { margin: 4px 0 8px; break-inside: avoid } .sgg { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-top: 4px } .sgg figure { margin: 0 } .sgg img { height: .42in; max-width: 1.8in; object-fit: contain; display: block; border-bottom: 1px solid #8a96a3 } .sgg figcaption { font-size: 9.5px; color: #4a5866 } .flt th { text-align: left; font-size: 9.5px; text-transform: uppercase; color: #4a5866; border-bottom: 1px solid #2f5a1f; padding: 3px 6px 3px 0 } .flt td { padding: 3px 6px 3px 0; border-bottom: 1px solid #e5e9ed; font-size: 10.5px }
+      .phg { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px } .phg figure { margin: 0; break-inside: avoid } .phg img { width: 100%; height: 2.6in; object-fit: contain; background: #f2f4f6; border: 1px solid #c9d1d9; display: block }
+      .phg figcaption { font-size: 10px; color: #4a5866; margin-top: 2px } body.two .phg { grid-template-columns: repeat(4, 1fr) } body.two .phg img { height: 1.1in } #phNote { font-size: 13px; opacity: .85 }
+      footer { margin-top: 12px; border-top: 1px solid #c9d1d9; padding-top: 6px }
+      .flnote { margin: 6px 0 0; font-size: 11px; color: #2f5a1f; font-weight: 600 }
+      .tasks { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin: 10px 0 2px } .tasks .lb { font-size: 10px; text-transform: uppercase; letter-spacing: .06em; color: #4a5866; font-weight: 700; margin-right: 4px } .pill { border: 1.5px solid #2f5a1f; border-radius: 999px; padding: 2px 10px; font-weight: 600 }
+      .gen { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px } .gen div { border: 1px solid #c9d1d9; padding: 6px 8px } .gen span { display: block; font-size: 10px; color: #4a5866 } .gen b { font-size: 13px }
+      .bar select { font: inherit; font-size: 14px; padding: 6px 8px; border-radius: 8px }
+      body.m-client .cst, body.m-client .flpage, body.m-client .flhasec,
+      body.m-tickets .flpage, body.m-tickets .flhasec, body.m-separate .flhasec, body.m-combined .flpage, body.m-combined .flnote { display: none }
+      body.m-flha .tk:not(.flpage) { display: none } body.nophotos .pho { display: none }
+      @media print { body { background: #fff } .bar { display: none } .tk { margin: 0; border: 0; width: auto; min-height: 10in; padding: 0 } body.two .tk { min-height: 4.75in; padding: 0 } body.two .tk:nth-of-type(odd) { margin-bottom: 0.5in } }
+      body.three .tk { min-height: 0; height: 3.45in; overflow: hidden; padding: 0.2in 0.5in; font-size: 9.5px; page-break-after: auto; break-after: auto; margin-bottom: 0; border-bottom: 1px dashed #9aa5ae }
+      body.three .tk:nth-of-type(3n) { page-break-after: always; break-after: page; border-bottom: 0 } body.three .logo img { height: 46px } body.three .co { height: 46px; font-size: 9px } body.three .co b { font-size: 12px }
+      body.three .ttl { margin: 4px 0 3px } body.three .ttl h1 { font-size: 12px } body.three h2 { margin: 5px 0 2px; font-size: 9px } body.three .site th, body.three .site td, body.three .svc td { padding-top: 2px; padding-bottom: 2px } body.three .m { font-size: 8.5px }
+      body.three .clamp { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden }
+      .nkt { display: inline-block; padding: 0 6px; border: 1.5px solid #b5651d; border-radius: 8px; color: #8a4a10; font-size: 9px; font-weight: 700; letter-spacing: .03em; vertical-align: 1px }
+      @media print { body.three .tk { height: 3.3in; min-height: 0; padding: 0.06in 0 } }`;
+// Field tickets made elsewhere (Nektar daily logs) printed in this same window and style. lay: one | two | three per page.
+function tkPrint(title, sections, n, lay = 'one') {
+  const w = docWin(); if (!w) return toast('Allow pop-ups for this page to print', 'bad');
+  w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(title)}</title><style>${TK_CSS}</style></head><body class="${lay === 'one' ? '' : lay}"><div class="bar"><b>${n} field ticket${n === 1 ? '' : 's'}</b>
+    <select aria-label="Layout" onchange="document.body.classList.remove('two','three'); if (this.value !== 'one') document.body.classList.add(this.value); try { localStorage.setItem('hl-nk-lay', this.value) } catch (e) {}">${[['one', 'One per page'], ['two', 'Two per page'], ['three', 'Three per page']].map(([k, l]) => `<option value="${k}" ${lay === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
+    <button class="p" onclick="print()">Print / Save as PDF</button></div>${sections}</body></html>`);
+  w.document.close();
+}
 function ticketHTML(vs) {
   const v0 = vs[0], site = S.sites[v0.siteId] || { name: v0.siteName || v0.siteId || '' }, c = S.company || {}, logo = c.logo || LOGO_URL();
   const contact = [c.address || CO_DEFAULT.address, c.phone || CO_DEFAULT.phone, c.email || CO_DEFAULT.email, c.web].filter(Boolean);
@@ -1780,39 +1827,7 @@ async function openTickets(src, title) {
     const two = lsGet('dr-tk-two', false), photos = lsGet('dr-tk-photos', true) !== false;
     let mode = lsGet('dr-tk-mode', 'tickets'); if (!TK_MODES.some(x => x[0] === mode)) mode = 'tickets';
     w.document.open();
-    w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(title || 'Field tickets')}</title><style>
-      @page { size: letter portrait; margin: 0.5in }
-      body { font: 12px/1.35 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #111; margin: 0; background: #e9edf1 }
-      .bar { position: sticky; top: 0; background: #1f2a36; color: #fff; padding: 10px 16px; display: flex; gap: 12px; align-items: center; z-index: 2 }
-      .bar button { font: inherit; font-size: 14px; padding: 7px 14px; border-radius: 8px; border: 0; cursor: pointer } .bar .p { background: #2f6b2a; color: #fff; font-weight: 700 }
-      .tk { background: #fff; width: 8.5in; min-height: 11in; margin: 16px auto; padding: 0.5in; box-sizing: border-box; page-break-after: always; break-after: page; border: 1px solid #c9d1d9; display: flex; flex-direction: column }
-      .tk footer { margin-top: auto; padding-top: 6px }
-      body.two .tk { min-height: 5.5in; padding: 0.3in 0.5in; font-size: 10.5px } body.two .tk:nth-of-type(odd) { page-break-after: auto; break-after: auto; margin-bottom: 0.3in }
-      header { display: flex; justify-content: space-between; gap: 16px; align-items: center; border-bottom: 3px solid #2f5a1f; padding-bottom: 8px }
-      .logo img { height: 100px; max-width: 2.4in; display: block } body.two .logo img { height: 72px }
-      .co { text-align: right; height: 100px; display: flex; flex-direction: column; justify-content: flex-end; font-size: 13px; line-height: 1.35 } .co b { font-size: 19px; line-height: 1.3; color: #2f5a1f }
-      body.two .co { height: 72px; font-size: 11px } body.two .co b { font-size: 16px }
-      .ttl { display: flex; justify-content: space-between; align-items: flex-end; margin: 10px 0 8px } .ttl h1 { font-size: 18px; margin: 0; text-transform: uppercase; letter-spacing: .04em; color: #2f5a1f } .ttl div { text-align: right }
-      body.two .ttl h1 { font-size: 14px }
-      h2 { font-size: 10px; text-transform: uppercase; letter-spacing: .06em; color: #4a5866; margin: 12px 0 4px }
-      table { border-collapse: collapse; width: 100% }
-      .site th { text-align: left; vertical-align: top; color: #4a5866; font-weight: 600; width: 12%; padding: 4px 6px 4px 0 } .site td { vertical-align: top; padding: 4px 10px 4px 0; width: 38% }
-      .site { border-top: 1px solid #c9d1d9; border-bottom: 1px solid #c9d1d9 }
-      .svc th { text-align: left; font-size: 10px; text-transform: uppercase; letter-spacing: .04em; color: #4a5866; border-bottom: 1.5px solid #2f5a1f; padding: 4px 6px 4px 0 }
-      .svc td { vertical-align: top; padding: 6px 6px 6px 0; border-bottom: 1px solid #dde3e8 } .svc tr { break-inside: avoid; page-break-inside: avoid }
-      .m { color: #5b6773; font-size: 10px; margin-top: 2px }
-      .fl { margin: 4px 0 8px; break-inside: avoid } .sgg { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-top: 4px } .sgg figure { margin: 0 } .sgg img { height: .42in; max-width: 1.8in; object-fit: contain; display: block; border-bottom: 1px solid #8a96a3 } .sgg figcaption { font-size: 9.5px; color: #4a5866 } .flt th { text-align: left; font-size: 9.5px; text-transform: uppercase; color: #4a5866; border-bottom: 1px solid #2f5a1f; padding: 3px 6px 3px 0 } .flt td { padding: 3px 6px 3px 0; border-bottom: 1px solid #e5e9ed; font-size: 10.5px }
-      .phg { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px } .phg figure { margin: 0; break-inside: avoid } .phg img { width: 100%; height: 2.6in; object-fit: contain; background: #f2f4f6; border: 1px solid #c9d1d9; display: block }
-      .phg figcaption { font-size: 10px; color: #4a5866; margin-top: 2px } body.two .phg { grid-template-columns: repeat(4, 1fr) } body.two .phg img { height: 1.1in } #phNote { font-size: 13px; opacity: .85 }
-      footer { margin-top: 12px; border-top: 1px solid #c9d1d9; padding-top: 6px }
-      .flnote { margin: 6px 0 0; font-size: 11px; color: #2f5a1f; font-weight: 600 }
-      .tasks { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin: 10px 0 2px } .tasks .lb { font-size: 10px; text-transform: uppercase; letter-spacing: .06em; color: #4a5866; font-weight: 700; margin-right: 4px } .pill { border: 1.5px solid #2f5a1f; border-radius: 999px; padding: 2px 10px; font-weight: 600 }
-      .gen { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px } .gen div { border: 1px solid #c9d1d9; padding: 6px 8px } .gen span { display: block; font-size: 10px; color: #4a5866 } .gen b { font-size: 13px }
-      .bar select { font: inherit; font-size: 14px; padding: 6px 8px; border-radius: 8px }
-      body.m-client .cst, body.m-client .flpage, body.m-client .flhasec,
-      body.m-tickets .flpage, body.m-tickets .flhasec, body.m-separate .flhasec, body.m-combined .flpage, body.m-combined .flnote { display: none }
-      body.m-flha .tk:not(.flpage) { display: none } body.nophotos .pho { display: none }
-      @media print { body { background: #fff } .bar { display: none } .tk { margin: 0; border: 0; width: auto; min-height: 10in; padding: 0 } body.two .tk { min-height: 4.75in; padding: 0 } body.two .tk:nth-of-type(odd) { margin-bottom: 0.5in } }
+    w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(title || 'Field tickets')}</title><style>${TK_CSS}
     </style></head><body class="${two ? 'two' : ''} m-${mode}${photos ? '' : ' nophotos'}"><div class="bar"><b>${list.length} site visit${list.length > 1 ? 's' : ''}</b>
       <select id="mode" aria-label="What to print" onchange="document.body.className = document.body.className.replace(/\\bm-\\w+/, 'm-' + this.value); try { localStorage.setItem('${window.__TEST_COPY ? 'test:' : ''}dr-tk-mode', JSON.stringify(this.value)) } catch (e) {}">
         ${[['tickets', 'Field tickets'], ['client', 'Client copy (no start times)'], ['flha', 'FLHAs'], ['combined', 'Field ticket + FLHA on one page'], ['separate', 'Field ticket, then its FLHA page']].map(([k, l]) => `<option value="${k}" ${mode === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
