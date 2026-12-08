@@ -466,14 +466,16 @@ function checklistForm(id) {
 /* ---------- Record of work and finish ---------- */
 function finishForm(w) {
   const a = assetById(w.assetId), truck = a && a.cat === 'Trucks', left = (w.repairs || []).filter(r => !r.done);
-  dlg(`Record work: ${w.no}`, `${left.length ? `<div class="banner warn small">${left.length} repair${left.length > 1 ? 's' : ''} not ticked off: ${esc(left.map(r => r.t).join(', '))}</div>` : ''}
+  const other = W.wos.filter(x => x.id !== w.id && x.assetId === w.assetId && isOpen(x) && x.status !== 'done'), downOther = other.filter(x => x.astat === 'Non Operational' || x.pri === 'urgent');
+  const defSt = downOther.length ? (a && a.status) || 'Non Operational' : other.length && a && a.status === 'Operating with Defects' ? 'Operating with Defects' : 'Operational';
+  dlg(`Record work: ${w.no}`, `${other.length ? `<div class="banner warn small">Unit ${esc(w.unit)} still has ${other.length} other open work order${other.length > 1 ? 's' : ''}: ${other.map(x => `<b>${esc(x.no)}</b> ${esc(x.title || '')}`).join('; ')}. Only mark it Operational if it’s really safe to use.</div>` : ''}${left.length ? `<div class="banner warn small">${left.length} repair${left.length > 1 ? 's' : ''} not ticked off: ${esc(left.map(r => r.t).join(', '))}</div>` : ''}
     <div class="two"><div><label class="f" for="fwT">Tech hours</label><input id="fwT" type="number" inputmode="decimal" step="0.25" min="0" value="${(h => h ? (Math.round(h * 4) / 4) : '')(woHrs(w.id))}"></div>
       <div><label class="f" for="fwM">${truck ? 'Odometer (km)' : 'Hours'} now</label><input id="fwM" type="number" inputmode="decimal" step="any" value="${esc((truck ? a.odo : a && a.hours) ?? '')}"></div></div>
     <label class="f" for="fwN">What was done</label><textarea id="fwN" rows="3"></textarea>
     <label class="f">Repair / invoice photos (up to 5)</label><input id="fwP" type="file" accept="image/*" capture="environment" multiple>
-    <label class="f" for="fwS">Back in service as</label><select id="fwS">${ASTAT.map(s => `<option ${s === 'Operational' ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select>
+    <label class="f" for="fwS">Back in service as</label><select id="fwS">${ASTAT.map(s => `<option ${s === defSt ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select>
     <h3>Next service due</h3><div class="two"><div><label class="f" for="fwD">Date</label><input id="fwD" type="date"></div><div><label class="f" for="fwH">${truck ? 'At km' : 'At hours'}</label><input id="fwH" type="number" inputmode="decimal" step="any"></div></div>
-    <p class="small muted">The unit’s status, ${truck ? 'odometer' : 'hours'} and next service are updated when you save. The office checks it after.</p>`,
+    <p class="small muted">The unit’s status changes right away when you save, so Operations can see it’s back. Its ${truck ? 'odometer' : 'hours'} and next service update too. The office then checks the work order and closes it.</p>`,
     [{ label: 'Back', run: () => openWO(w.id) }, { label: 'Save & mark done', cls: 'primary', run: async () => {
       const tech = $('#fwT').value, m = $('#fwM').value, notes = $('#fwN').value.trim(), astat = $('#fwS').value, nd = $('#fwD').value, nh = $('#fwH').value;
       if (!notes) return toast('Say what was done', 'bad');
