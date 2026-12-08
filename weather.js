@@ -1,7 +1,7 @@
 // Weather history from Environment Canada (the National Climate Archive at api.weather.gc.ca), made simple:
 // pick a site (or the yard / Calgary airport) and dates → one line per day (high, low, snow, rain, snow on ground, gusts),
 // tap a day for hour by hour. Prints with the logo for a client or an insurance question.
-import { $, $$, esc, toast, YARD } from './common.js';
+import { $, $$, esc, toast, YARD, parseLatLon } from './common.js';
 import { header as pkHeader, printDoc as pkPrint } from './printkit.js';
 
 const GEO = 'https://api.weather.gc.ca/collections/';
@@ -22,16 +22,25 @@ const SV = (k, v) => { try { localStorage.setItem('hl-wx-' + k, JSON.stringify(v
 const MET = [['hi', 'High', '°C', 1], ['lo', 'Low', '°C', 1], ['snow', 'Snow', 'cm', 1], ['rain', 'Rain', 'mm', 1], ['pcp', 'Total precip', 'mm', 1], ['sog', 'Snow on ground', 'cm', 0], ['gust', 'Max gust', 'km/h', 0]];
 const SRC = { ec: 'Environment Canada', om: 'Open-Meteo' }, SRCS = { ec: 'EC', om: 'Open-Meteo' };
 const DIFF = 2;   // flag a day when the two sources' snow differs by this many cm or more
-Object.assign(W, { src: LS('src', 'ec'), cols: LS('cols', ['hi', 'lo', 'snow', 'rain', 'sog', 'gust']), omKey: LS('omkey', ''), ec: null, om: null, errEC: '', errOM: '' });
+Object.assign(W, { custom: LS('custom', null), cq: '', src: LS('src', 'ec'), cols: LS('cols', ['hi', 'lo', 'snow', 'rain', 'sog', 'gust']), omKey: LS('omkey', ''), ec: null, om: null, errEC: '', errOM: '' });
 const useEC = () => W.src !== 'om', useOM = () => W.src !== 'ec';
 
 async function get(u, who = 'Environment Canada') { const c = new AbortController(), t = setTimeout(() => c.abort(), 20000); try { const r = await fetch(u, { signal: c.signal }); if (!r.ok) { let why = ''; try { why = (await r.json()).reason || ''; } catch (e) { } throw new Error(`${who} didn’t answer (${r.status})${why ? ': ' + why : ''}`); } return await r.json(); } catch (e) { throw new Error(e.name === 'AbortError' ? who + ' took too long to answer.' : e.message || 'Couldn’t reach ' + who + '.'); } finally { clearTimeout(t); } }
 
 function places() {
   const sites = Object.values(W.ctx.sites() || {}).filter(s => s.lat != null && s.lon != null && s.active !== false).sort((a, b) => String(a.name).localeCompare(String(b.name)));
-  return [{ id: 'yard', name: `${YARD.name} (the shop)`, lat: YARD.lat, lon: YARD.lon }, { id: 'yyc', name: 'Calgary airport', lat: 51.1139, lon: -114.0203 }, ...sites.map(s => ({ id: s.id, name: s.name, lat: +s.lat, lon: +s.lon }))];
+  const cu = W.custom ? [{ id: 'custom', name: W.custom.name, lat: W.custom.lat, lon: W.custom.lon }] : [];
+  return [...cu, { id: 'yard', name: `${YARD.name} (the shop)`, lat: YARD.lat, lon: YARD.lon }, { id: 'yyc', name: 'Calgary airport', lat: 51.1139, lon: -114.0203 }, ...sites.map(s => ({ id: s.id, name: s.name, lat: +s.lat, lon: +s.lon }))];
 }
-const here = () => places().find(p => p.id === W.where) || places()[0];
+const here = () => places().find(p => p.id === W.where) || places().find(p => p.id === 'yard');
+// A place that isn't in the Address Book: an address (looked up on OpenStreetMap), a "51.05, -114.07" pin, or a Google Maps link.
+async function findPlace(q) {
+  const pin = parseLatLon(q); if (pin) return { name: `Pin ${pin.lat.toFixed(4)}, ${pin.lon.toFixed(4)}`, ...pin };
+  const r = await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=ca&viewbox=-115.2,51.6,-112.8,50.5&q=${encodeURIComponent(q)}`, { headers: { 'Accept-Language': 'en' } }).catch(() => null);
+  const j = r && r.ok ? await r.json() : null, h = j && j[0];
+  if (!h) throw new Error('Couldn’t find that address. Try adding the city, or paste a pin like 51.05, -114.07 or a Google Maps link.');
+  return { name: String(h.display_name || q).split(',').slice(0, 3).join(',').trim(), lat: +(+h.lat).toFixed(5), lon: +(+h.lon).toFixed(5) };
+}
 
 // Climate stations near the place that have daily records for the dates asked; nearest first.
 async function findStations(pl) {
@@ -70,6 +79,7 @@ async function runEC(pl) {
   return d;
 }
 async function run(p) {
+  if (W.where === 'new') return toast('Find the address or pin first', 'bad');
   if (!W.from || !W.to || W.from > W.to) return toast('Pick the dates', 'bad');
   if ((new Date(W.to) - new Date(W.from)) / 864e5 > 186) return toast('Pick 6 months or less at a time', 'bad');
   if (!navigator.onLine) return toast('No internet connection', 'bad');
@@ -123,11 +133,13 @@ export function wxTab(p) {
   const ncol = 2 + C.length * (two ? 2 : 1);
   p.innerHTML = `<div class="card"><h2 style="margin:0">Weather history</h2><p class="small muted" style="margin:2px 0 8px">Environment Canada is measured at the nearest weather station and posts a day or two later. Open-Meteo is a computer estimate for the site’s own map pin. Pick one or compare both.</p>
     <div class="row" style="gap:8px;flex-wrap:wrap;align-items:flex-end">
-      <div style="flex:1 1 220px"><label class="f" for="wxW">Where</label><select id="wxW">${places().map(x => `<option value="${esc(x.id)}" ${x.id === W.where ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></div>
+      <div style="flex:1 1 220px"><label class="f" for="wxW">Where</label><select id="wxW">${places().map(x => `<option value="${esc(x.id)}" ${x.id === W.where ? 'selected' : ''}>${x.id === 'custom' ? '📍 ' : ''}${esc(x.name)}</option>`).join('')}<option value="new" ${W.where === 'new' ? 'selected' : ''}>➕ Custom address or pin…</option></select></div>
       <div><label class="f" for="wxF">From</label><input id="wxF" type="date" value="${W.from}" max="${ymd(new Date())}"></div>
       <div><label class="f" for="wxT">To</label><input id="wxT" type="date" value="${W.to}" max="${ymd(new Date())}"></div>
       <div><label class="f" for="wxSrc">Source</label><select id="wxSrc">${[['ec', 'Environment Canada'], ['om', 'Open-Meteo'], ['both', 'Both, side by side']].map(([k, l]) => `<option value="${k}" ${W.src === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
       <button class="btn primary" id="wxGo" type="button" ${W.busy ? 'disabled' : ''}>${W.busy ? 'Getting it…' : 'Show weather'}</button></div>
+    ${W.where === 'new' ? `<div class="row" style="gap:6px;margin-top:8px;flex-wrap:wrap"><input id="wxCq" style="flex:1 1 260px" placeholder="Address, or a pin like 51.05, -114.07, or a Google Maps link" value="${esc(W.cq)}"><button class="btn" id="wxCf" type="button">Find it</button></div>` : ''}
+    ${W.where === 'custom' && W.custom ? `<p class="small muted" style="margin:6px 0 0">📍 ${esc(W.custom.name)} · pin ${W.custom.lat}, ${W.custom.lon} · <a href="https://www.google.com/maps?q=${W.custom.lat},${W.custom.lon}" target="_blank" rel="noopener">check on the map</a> · <button class="link small" id="wxCn" type="button">change</button></p>` : ''}
     <div class="row" style="gap:6px;flex-wrap:wrap;margin-top:8px">${quick.map(([k, l]) => `<button class="btn sm" data-wq="${k}" type="button">${l}</button>`).join('')}</div>
     ${useOM() ? `<details style="margin-top:8px"><summary class="small muted">Open-Meteo plan key ${W.omKey ? '· <b>saved</b>' : '· none (free, non-commercial use)'}</summary>
       <div class="row" style="gap:6px;margin-top:6px"><input id="wxK" type="password" autocomplete="off" placeholder="Paste the API key from your Open-Meteo plan" value="${esc(W.omKey)}" style="flex:1"><button class="btn sm" id="wxKs" type="button">Save</button></div>
@@ -154,7 +166,11 @@ export function wxTab(p) {
         : '<p class="muted">Nothing has been posted for those dates yet. Try dates a few days back' + (L.includes('ec') || useEC() ? ', or another station' : '') + '.</p>'}
     </div>` : W.busy ? '<div class="card"><p class="muted">Getting the weather…</p></div>' : ''}`;
   const reset = () => { W.ec = W.om = null; W.errEC = W.errOM = ''; W.hourly = {}; };
-  $('#wxW', p).onchange = e => { W.where = e.target.value; W.stn = ''; reset(); wxTab(p); };
+  $('#wxW', p).onchange = e => { W.where = e.target.value; W.stn = ''; reset(); wxTab(p); if (W.where === 'new') $('#wxCq', p).focus(); };
+  if ($('#wxCn', p)) $('#wxCn', p).onclick = () => { W.where = 'new'; W.cq = ''; reset(); wxTab(p); $('#wxCq', p).focus(); };
+  if ($('#wxCq', p)) { const go = async () => { W.cq = $('#wxCq', p).value.trim(); if (!W.cq) return toast('Type an address or paste a pin', 'bad');
+      $('#wxCf', p).disabled = true; try { W.custom = await findPlace(W.cq); SV('custom', W.custom); W.where = 'custom'; W.stn = ''; reset(); wxTab(p); toast('Found: ' + W.custom.name); } catch (e) { toast(e.message, 'bad'); $('#wxCf', p).disabled = false; } };
+    $('#wxCf', p).onclick = go; $('#wxCq', p).onkeydown = e => { if (e.key === 'Enter') go(); }; }
   $('#wxF', p).onchange = e => { W.from = e.target.value; }; $('#wxT', p).onchange = e => { W.to = e.target.value; };
   $('#wxSrc', p).onchange = e => { W.src = e.target.value; SV('src', W.src); reset(); wxTab(p); };
   if ($('#wxKs', p)) $('#wxKs', p).onclick = () => { W.omKey = $('#wxK', p).value.trim(); SV('omkey', W.omKey); toast(W.omKey ? 'Key saved on this computer' : 'Key removed'); wxTab(p); };
