@@ -113,12 +113,13 @@ function start() {
   S.flhaRaw = null; S.flha = flhaCfg(null);
   S.unsubs.push(backend.watch('meta/flha', d => { S.flhaRaw = d; S.flha = flhaCfg(d); if (S.tab === 'flha') draw(); }, () => {}));
   const m0 = new Date(); m0.setDate(1); m0.setHours(0, 0, 0, 0);
+  S.crewTk = []; S.unsubs.push(backend.watchList('visits', [['review', '==', 'new']], vs => { S.crewTk = vs.sort((a, b) => b.startMs - a.startMs); if (['my', 'events', 'dash'].includes(S.tab)) draw(); }, () => {}));
   S.unsubs.push(backend.watchList('visits', [['startMs', '>=', m0.getTime()]], vs => { S.monthVis = vs; if (S.tab === 'dash' || S.tab === 'reports') draw(); }, fail));
   S.gcfg = groupsCfg(null); S.gmeta = null; S.unsubs.push(backend.watch('meta/groups', d => { S.gmeta = d; S.gcfg = groupsCfg(d); draw(); }, () => {}));
   S.unsubs.push(startPO({ backend, app: 'office', me: () => S.me, people: () => S.people, sites: () => S.sites, pname, company: () => S.company || {}, draw, changed: draw, go: t => { S.tab = t; lsSet('dr-admin-tab', t); window.scrollTo(0, 0); drawNow(); } }));
   initAcct({ backend, unsubs: S.unsubs, sites: () => S.sites || {}, me: () => S.me, tab: () => S.tab, pname, draw, dialog });
   S.profiles = {}; S.unsubs.push(backend.watchList('profiles', [], l => { S.profiles = Object.fromEntries(l.map(d => [d.id, d])); }, () => {}));
-  initMyDay({ alerts: () => modOk('po') ? poBackHTML() : '', wireAlerts: r => wirePoBack(r), backend, unsubs: S.unsubs, me: () => S.me, person: meP, officePeople: () => S.people.filter(x => x.active !== false && (x.role === 'admin' || isOwner(x))).sort((x, y) => x.name.localeCompare(y.name)), tab: () => S.tab, draw, dialog, pname, go: t => { S.tab = t; lsSet('dr-admin-tab', t); tabHome(baseTab(t)); window.scrollTo(0, 0); drawNowForce(); },
+  initMyDay({ alerts: () => (modOk('dispatch') ? crewTkHTML() : '') + (modOk('po') ? poBackHTML() : ''), wireAlerts: r => { wirePoBack(r); wireCrewTk(r); }, backend, unsubs: S.unsubs, me: () => S.me, person: meP, officePeople: () => S.people.filter(x => x.active !== false && (x.role === 'admin' || isOwner(x))).sort((x, y) => x.name.localeCompare(y.name)), tab: () => S.tab, draw, dialog, pname, go: t => { S.tab = t; lsSet('dr-admin-tab', t); tabHome(baseTab(t)); window.scrollTo(0, 0); drawNowForce(); },
     tabs: () => navMods().filter(m => m.k !== 'my').flatMap(m => m.tabs.map(([k, l]) => [k, m.tabs.length > 1 ? `${m.label} · ${l}` : m.label])), defaultPins: myPins, flags: myFlags, dispatch: mySnow, calItems: myCal });
   S.unsubs.push(startAssets({ backend, me: () => S.me, people: () => S.people, pname, draw, pos: allPOs, changed: () => { if (S.tab === 'assets' || S.tab === 'wo') draw(); },
     wos: wosFor, shopHrs: assetShopHrs, fuel: fuelFor, openWO, newWO: newWOForm, report: reportForm, preuse: preuseForm, printBlank: a => printSheet(null, maintFor(a)), woHTML: woBlockHTML, woSheet: w => woSheetHTML(w), company: () => S.company || {} }));
@@ -737,6 +738,26 @@ function callForm(siteId, after) {
 /* Manual field ticket: a one-off job or a visit someone forgot to record, without dispatching a route.
    Saved as a finished visit (no route), with svc (the services, as words) and manual: { by, at, why }. It prints like any field ticket. */
 const MT_SVC = ['Snow plowing', 'Sidewalk snow clearing', 'Sanding / ice control', 'Ice melt application', 'Snow removal (haul away)', 'Site inspection', 'Site check & touch-up'];
+// Field tickets crews entered themselves (crew app → Field ticket): the office looks each over before it's billed.
+function crewTkHTML() {
+  const L = S.crewTk || []; if (!L.length) return '';
+  return `<div class="card noprint ctbk"><div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap"><div><h3 style="margin:0">🧾 ${L.length === 1 ? 'A crew entered a field ticket' : L.length + ' field tickets entered by crews'} to check</h3>
+    <p class="small muted" style="margin:2px 0 0">Work done off a route, or when the app was giving them trouble. Look each over, then mark it checked.</p></div><button class="btn" type="button" data-ctk="all">Check them</button></div></div>`;
+}
+function wireCrewTk(root) { $$('[data-ctk]', root).forEach(b => b.onclick = () => crewTkList()); }
+function crewTkList() {
+  const L = S.crewTk || []; if (!L.length) { $('#dlg').close(); return toast('All checked'); }
+  const d = dialog('🧾 Field tickets entered by crews', `<p class="small muted" style="margin-top:0">FLHA and photos were optional on these. Open the ticket to look it over (✏️ Edit ticket in Dispatch fixes times or crew), then mark it checked.</p>
+    ${L.map(v => { const site = S.sites[v.siteId] || { name: v.siteName || '' }, m = v.manual || {};
+      return `<div class="ctrow"><div style="min-width:0"><b>${esc(site.name)}</b>${v.siteId ? '' : ' <span class="tag amber">Not in the Address Book</span>'} · ${esc(dayTime(v.startMs))}–${esc(t12(v.endMs))}
+        <div class="small">${esc(v.svc || '')}${meltText(v) ? ' · ' + esc(meltText(v)) : ''} · ${esc((v.crew || [v.startBy]).map(pname).join(', '))}</div>
+        <div class="small muted">Why: ${esc(m.why || '')}${v.tkNote ? ' · Note: ' + esc(v.tkNote) : ''}${v.startGeo ? ` · <a href="${esc(geoLink(v.startGeo))}" target="_blank" rel="noopener">where they sent it from</a>` : ''}</div></div>
+        <div class="row" style="gap:6px;flex-wrap:nowrap"><button class="btn sm" type="button" data-cto="${esc(v.id)}">Open ticket</button><button class="btn sm primary" type="button" data-ctok="${esc(v.id)}">✓ Checked</button></div></div>`; }).join('')}`,
+    [{ label: 'Close', cls: 'primary' }]);
+  d.classList.add('wide');
+  $$('[data-cto]', d).forEach(b => b.onclick = () => { const v = L.find(x => x.id === b.dataset.cto); if (v) openTickets([v], 'Field ticket'); });
+  $$('[data-ctok]', d).forEach(b => b.onclick = async () => { b.disabled = true; try { await backend.update('visits/' + b.dataset.ctok, { review: 'ok', reviewBy: S.me, reviewAt: Date.now() }); S.crewTk = (S.crewTk || []).filter(x => x.id !== b.dataset.ctok); toast('Marked checked'); crewTkList(); draw(); } catch (e) { b.disabled = false; toast(errText(e), 'bad'); } });
+}
 function manualTicket() {
   const sites = Object.values(S.sites).filter(x => x.name && !x.archived).sort((a, b) => a.name.localeCompare(b.name)), ppl = S.people.filter(p => p.active !== false && p.pinUid).sort((a, b) => a.name.localeCompare(b.name));
   const run = running(), loc = ms => { const d = new Date(ms - new Date(ms).getTimezoneOffset() * 6e4); return d.toISOString().slice(0, 16); }, t0 = Date.now() - 36e5;
@@ -955,7 +976,7 @@ function events(p) {
   const ACT = [['snow', '🚚', 'Snow event', 'Send routes out to clear, plow and sand', DKIND.routes[2]], ['touch', '🧹', 'Site checks & touch-ups', 'A day or two later: FLHA and photos at each site', DKIND.touch[2]],
     ['checks', '👀', 'Follow behind the crews', 'Same day: check sites as crews finish', DKIND.checks[2]], ['quick', '⚡', 'Quick job', 'One or a few sites, one crew', DKIND.quick[2]], ...(canEditTickets() ? [['manual', '🧾', 'Manual field ticket', 'Record a visit after the fact', '#6b4fa8']] : [])];
   const prog = e => { let dn = 0, all = 0; for (const r of evRoutes(e)) { const st = routeStats(r, visitsOf(e.id), e); dn += st.done.length; all += st.stops.length; } return all ? `${dn} of ${all} sites done` : ''; };
-  p.innerHTML = `${run.length ? `<div class="card noprint" style="padding:10px 14px"><div class="small muted" style="margin-bottom:6px">Running now</div>${run.map(e => `<div class="drun" style="--dc:${DKIND[kindOf(e)][2]}"><div style="min-width:0"><b>${esc(e.name)}</b>${reasonTag(e)}
+  p.innerHTML = `${crewTkHTML()}${run.length ? `<div class="card noprint" style="padding:10px 14px"><div class="small muted" style="margin-bottom:6px">Running now</div>${run.map(e => `<div class="drun" style="--dc:${DKIND[kindOf(e)][2]}"><div style="min-width:0"><b>${esc(e.name)}</b>${reasonTag(e)}
         <div class="muted small">${DKIND[kindOf(e)][0]} ${esc(DKIND[kindOf(e)][1])} · started ${esc(dayTime(e.startMs))}${e.callMs ? ' · crews start <b>' + esc(whenTxt(e.callMs)) + '</b>' : ''} · ${evRoutes(e).length} route${evRoutes(e).length === 1 ? '' : 's'}${prog(e) ? ' · <b>' + prog(e) + '</b>' : ''}</div></div>
         <div class="row" style="gap:6px;flex-wrap:nowrap"><button class="btn sm" data-evd="${e.id}" type="button">Details</button><button class="btn sm danger" data-end="${e.id}" type="button">End</button></div></div>`).join('')}</div>` : ''}
     <div class="small muted" style="margin:10px 0 6px">Send something out</div>
@@ -1009,6 +1030,7 @@ function events(p) {
   }));
   wireQuickJob(p); wireChecks(p); wireWhen(p); wireTrig(p); wireRouteTimes(p);
   if ($('#mtNew', p)) $('#mtNew', p).onclick = () => manualTicket();
+  wireCrewTk(p);
   $$('[data-dpick]', p).forEach(b => b.onclick = () => { const k = b.dataset.dpick; if (k === 'manual') return manualTicket(); S.dpick = S.dpick === k ? null : k; drawNow(); setTimeout(() => { const el = $('.dcard:not([hidden])', p); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 50); });
   $$('[data-dclose]', p).forEach(b => b.onclick = () => { S.dpick = null; drawNow(); });
   { const pe = $('#pastEv', p); if (pe) pe.ontoggle = () => { S.pastOpen = pe.open; }; const pq = $('#pastQ', p); if (pq) pq.onchange = () => { S.pastQ = pq.value; S.pastOpen = true; drawNow(); }; }
@@ -1980,6 +2002,7 @@ function vFlags(v, site, stop, svcs) {
   if (!v.startGeo || (v.status === 'done' && !v.endGeo)) f.push('No GPS');
   const d = metres(site, v.startGeo); if (d != null && d > FAR_M) f.push(`Started ${d} m from site`);
   if (v.editedBy) f.push('Edited by ' + first(v.editedBy));
+  if (v.crewTk) f.push(v.review === 'new' ? 'Entered by crew: not checked yet' : 'Entered by crew');
   for (const sv of svcs || []) f.push(svcText(sv) + (sv.extra ? ': EXTRA BILLING' : ''));
   return f.join('; ');
 }
