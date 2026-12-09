@@ -2520,12 +2520,7 @@ function summaryPrint(o) {
   const detail = D.groups.map(g => { const c = D.clientOf(g.st); const h = RP.gclient && c !== lc ? (lc = c, `<div class="sm-cl">${esc(c || 'No client')}</div>`) : ''; return h + site(g); }).join('');
   pkPrint(o.title, SUM_CSS + `<section class="pg">${pkHeader('Dispatch summary', esc(period))}
     <p class="sm-filt">${esc(filt)}</p>
-    <div class="sm-band"><div><b>${D.all.n}</b><span>Visits</span></div><div><b>${D.groups.length}</b><span>Sites</span></div><div><b>${evs}</b><span>Snow events</span></div>${shown.slice(0, 3).map(x => `<div><b>${D.all.c[x]}</b><span>${esc(x)}</span></div>`).join('')}<div><b>${bags(D.all.bags)}</b><span>Ice melt bags</span></div></div>
-    <h2 class="sm-h">Summary by site</h2>
-    <table class="sm-t"><thead><tr><th>Site</th>${RP.gclient ? '' : '<th>Client</th>'}<th>Job</th><th class="n">Visits</th>${shown.map(x => `<th class="n">${esc(x)}</th>`).join('')}<th class="n">Bags</th></tr></thead><tbody>${sumRows}</tbody>
-      <tfoot><tr><td colspan="${cols - 2}">Total · ${D.groups.length} site${D.groups.length === 1 ? '' : 's'}</td><td class="n">${D.all.n}</td>${shown.map(x => `<td class="n">${D.all.c[x] || ''}</td>`).join('')}<td class="n">${bags(D.all.bags)}</td></tr></tfoot></table>
-    ${svcKeys.length > shown.length ? `<p class="sm-filt">Also: ${svcKeys.slice(shown.length).map(x => `${esc(x)} ${D.all.c[x]}`).join(' · ')}</p>` : ''}
-    <h2 class="sm-h" style="break-before:page">Visits by site</h2>${detail}
+    <h2 class="sm-h">Visits by site</h2>${detail}
     <p class="foot">Completed visits recorded in the HL app, ${esc(period)}. Counts are per site for the period. Ice melt in bags. Printed ${esc(day(Date.now()))}.</p></section>`);
 }
 // Visits in the From–To days, for one person and/or one site.
