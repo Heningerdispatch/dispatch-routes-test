@@ -278,12 +278,12 @@ const OSUB = { my: 'Tasks, calendar', snow: 'Live dashboard, dispatch, routes', 
 function drawOfficeHome(mods, y) {
   const me = meP() || {}, hr = new Date().getHours(), fl = myFlags();
   app.innerHTML = `<div class="ohome"><div class="chhead"><h2>Good ${hr < 12 ? 'morning' : hr < 17 ? 'afternoon' : 'evening'}${me.name ? ', ' + esc(me.name.split(' ')[0]) : ''}</h2></div>
-    <section class="otodo" aria-label="To do now"><h3>To do now</h3>${fl.length ? fl.map(f => `<button type="button" class="otrow ${f.color || 'amber'}" data-go="${esc(f.go || '')}"><b>${esc(String(f.n))}</b><span>${esc(f.label)}</span><i aria-hidden="true">›</i></button>`).join('')
+        <div class="chgrid">${mods.map(m => { const b = [...new Set(m.tabs.map(([k]) => badge(baseTab(k))).filter(Boolean))].join('');
+      return `<button type="button" class="chtile${m.k === 'snow' && running().length ? ' hot' : ''}" data-mod="${m.k}"><span class="chi">${m.icon}</span><b>${esc(m.label)}</b><span>${esc(OSUB[m.k] || '')}</span>${b ? `<span>${b}</span>` : ''}</button>`; }).join('')}</div>
+    <section class="otodo" id="otodo" aria-label="To do now"><h3>To do now</h3>${fl.length ? fl.map(f => `<button type="button" class="otrow ${f.color || 'amber'}" data-go="${esc(f.go || '')}"><b>${esc(String(f.n))}</b><span>${esc(f.label)}</span><i aria-hidden="true">›</i></button>`).join('')
       : '<div class="otdone">✓ You’re all caught up</div>'}</section>
     <section class="oquick" aria-label="Start something">${newOpts().map(([k, ic, l]) => `<button type="button" class="oqbtn" data-new="${k}"><span aria-hidden="true">${ic}</span>${esc(l)}</button>`).join('')}</section>
-    <h3 class="ohsub">Everything</h3>
-    <div class="chgrid">${mods.map(m => { const b = [...new Set(m.tabs.map(([k]) => badge(baseTab(k))).filter(Boolean))].join('');
-      return `<button type="button" class="chtile${m.k === 'snow' && running().length ? ' hot' : ''}" data-mod="${m.k}"><span class="chi">${m.icon}</span><b>${esc(m.label)}</b><span>${esc(OSUB[m.k] || '')}</span>${b ? `<span>${b}</span>` : ''}</button>`; }).join('')}</div></div>${botBar('home')}`;
+</div>${botBar('home')}`;
   $$('[data-mod]', app).forEach(b => b.onclick = () => { const m = mods.find(x => x.k === b.dataset.mod); S.ohome = false; S.tab = m.tabs[0][0]; lsSet('dr-admin-tab', S.tab); tabHome(baseTab(S.tab)); window.scrollTo(0, 0); drawNow(); });
   $$('.otrow[data-go]', app).forEach(b => b.onclick = () => { const t = b.dataset.go; S.ohome = false; S.tab = t; lsSet('dr-admin-tab', t); window.scrollTo(0, 0); drawNow(); });
   wireBot(); window.scrollTo(0, y);
@@ -312,7 +312,7 @@ function wireBot() {
   document.body.classList.toggle('hasbot', !!$('.obot', app));
   $$('[data-new]', app).forEach(b => b.onclick = () => startNew(b.dataset.new));
   $$('[data-bot]', app).forEach(b => b.onclick = () => { const k = b.dataset.bot;
-    if (k === 'home') { S.ohome = true; S.ohomeTab = S.tab; window.scrollTo(0, 0); drawNow(); }
+    if (k === 'home') { if (S.ohome && isPhone() && $('#otodo')) return $('#otodo').scrollIntoView({ behavior: 'smooth', block: 'start' }); S.ohome = true; S.ohomeTab = S.tab; window.scrollTo(0, 0); drawNow(); }
     else if (k === 'msgs') { S.ohome = false; S.tab = 'msgs'; lsSet('dr-admin-tab', 'msgs'); window.scrollTo(0, 0); drawNow(); }
     else { const d = dialog('Start something', `<div class="onewgrid">${newOpts().map(([k2, ic, l]) => `<button type="button" class="oqbtn" data-nw="${k2}"><span aria-hidden="true">${ic}</span>${esc(l)}</button>`).join('')}</div>`, [{ label: 'Cancel' }]);
       $$('[data-nw]', d).forEach(x => x.onclick = () => { d.close(); startNew(x.dataset.nw); }); } });
