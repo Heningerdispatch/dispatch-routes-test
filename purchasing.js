@@ -550,3 +550,6 @@ async function printReport(o) {
     <div class="foot">Printed ${esc(new Date().toLocaleString('en-CA', { dateStyle: 'medium', timeStyle: 'short' }))}</div>`;
   pkPrint(title, `<section class="pg">${body}</section>`, { win });
 }
+
+// Start a new PO from anywhere (the phone's ＋ New).
+export const newPOForm = () => poForm(null);
