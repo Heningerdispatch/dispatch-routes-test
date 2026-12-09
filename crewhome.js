@@ -135,6 +135,7 @@ export const HOSPITALS = [
   { n: 'Sheldon M. Chumir Health Centre', k: 'uc', a: '1213 4 Street SW, Calgary', ph: '403-955-6200', ll: [51.0411, -114.0717] },
   { n: 'South Calgary Health Centre', k: 'uc', a: '31 Sunpark Plaza SE, Calgary', ph: '403-943-9300', ll: [50.8975, -114.0420], hrs: [8, 20] },
   { n: 'Cochrane Community Health Centre', k: 'uc', a: '60 Grande Boulevard, Cochrane', ph: '403-851-6000', ll: [51.1690, -114.4580], hrs: [8, 22] },
+  { n: 'Okotoks Health and Wellness Centre', k: 'uc', a: '11 Cimarron Common, Okotoks', ph: '403-995-2600', ll: [50.7262, -113.9890], hrs: [8, 22] },
   { n: 'Airdrie Community Health Centre', k: 'uc', a: '604 Main Street S, Airdrie', ph: '403-912-8400', ll: [51.2780, -114.0130] }];
 // Open right now? Calgary time (the phone's clock). soon: closes within 45 minutes (they may send new patients elsewhere near closing).
 const hAt = (h, n) => { const d = new Date(n); d.setHours(h, 0, 0, 0); return d.getTime(); };
