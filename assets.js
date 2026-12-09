@@ -329,6 +329,9 @@ function shrink(file, max) {
 }
 
 /* ---------- Reports: list, or asset cards (one page each), optionally with full history ---------- */
+// For the Reports Centre.
+export const printAssetCards = (list, hist, docs, pkg) => printCards(list, hist, docs, pkg);
+export const printAssetNotes = (list, cat) => printNotes(list, cat);
 function printForm(list, single) {
   const what = single ? `${list[0].unit}` : `${list.length} asset${list.length === 1 ? '' : 's'}${A.cat ? ' in ' + A.cat : ''}${A.st ? ' · ' + A.st : ''}${A.q ? ' matching “' + A.q + '”' : ''}`;
   const d = dlg(single ? `Print ${list[0].unit}` : 'Print assets', `<p class="small muted" style="margin-top:0">${esc(what)}${single ? '' : ' (what’s showing now: pick a category or search first to narrow it)'}.</p>
@@ -354,8 +357,8 @@ function printList(list) {
   printDoc('Asset list', `<section class="pg">${header(A.cat ? A.cat.toUpperCase() : 'ASSET LIST', `${list.length} assets${A.st ? ' · ' + esc(A.st) : ''}`, co)}${body}</section>`, { landscape: true });
 }
 // Asset list with notes: unit, VIN, plate, year, make, model, and a ruled space to write by each asset. Grouped by category.
-function printNotes(list) {
-  const cats = A.cat ? [A.cat] : CATS.concat(['']), co = CX.company ? CX.company() : {};
+function printNotes(list, cat = A.cat) {
+  const cats = cat ? [cat] : CATS.concat(['']), co = CX.company ? CX.company() : {};
   const css = `<style>
     .an-band{display:flex;border:1px solid #c9d3cb;border-radius:6px;overflow:hidden;margin:8px 0 2px}.an-band div{flex:1;padding:6px 10px;border-left:1px solid #c9d3cb}.an-band div:first-child{border-left:0;background:#20412a;color:#fff;-webkit-print-color-adjust:exact;print-color-adjust:exact}
     .an-band b{display:block;font-size:17px;line-height:1.1}.an-band span{font-size:9px;text-transform:uppercase;letter-spacing:.06em;opacity:.85}
@@ -363,7 +366,7 @@ function printNotes(list) {
     table.an{width:100%;border-collapse:collapse;font-size:10.5px;table-layout:fixed}
     table.an th{background:#eef3ef;border-bottom:2px solid #2f6b3a;text-align:left;padding:4px 6px;font-size:9px;text-transform:uppercase;letter-spacing:.05em;color:#20412a;-webkit-print-color-adjust:exact;print-color-adjust:exact}
     table.an td{border-bottom:1px solid #c9d3cb;padding:5px 6px;vertical-align:top;word-break:break-word}
-    table.an tr{break-inside:avoid}table.an td.nt{background:repeating-linear-gradient(transparent 0 15px,#c9d3cb 15px 16px);-webkit-print-color-adjust:exact;print-color-adjust:exact}
+    table.an tr{break-inside:avoid}
     table.an td.u{font-weight:700;font-size:11.5px}table.an td.v{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:9.5px}
   </style>`;
   const nCat = cats.filter(c => list.some(a => c ? a.cat === c : !CATS.includes(a.cat))).length;
@@ -371,7 +374,7 @@ function printNotes(list) {
     return `<div class="an-cat">${esc(c || 'No category')} · ${g.length}</div><table class="an"><colgroup><col style="width:8%"><col style="width:17%"><col style="width:8%"><col style="width:5%"><col style="width:10%"><col style="width:12%"><col></colgroup>
       <thead><tr><th>Unit #</th><th>Serial / VIN</th><th>Plate</th><th>Year</th><th>Make</th><th>Model</th><th>Notes</th></tr></thead><tbody>
       ${g.map(a => `<tr><td class="u">${esc(a.unit)}</td><td class="v">${esc(a.vin || '')}</td><td>${esc(a.plate || '')}</td><td>${esc(a.year || '')}</td><td>${esc(a.make || '')}</td><td>${esc(a.model || '')}</td><td class="nt" style="height:34px"></td></tr>`).join('')}</tbody></table>`; }).join('');
-  printDoc('Asset list', css + `<section class="pg">${header(A.cat ? A.cat.toUpperCase() : 'ASSET LIST', `Unit, VIN, plate, year, make and model, with room for notes${A.st ? ' · ' + esc(A.st) : ''}`, co)}
+  printDoc('Asset list', css + `<section class="pg">${header(cat ? cat.toUpperCase() : 'ASSET LIST', `Unit, VIN, plate, year, make and model, with room for notes${A.st ? ' · ' + esc(A.st) : ''}`, co)}
     <div class="an-band"><div><b>${list.length}</b><span>Assets</span></div><div><b>${nCat}</b><span>Categories</span></div><div><b>${list.filter(a => a.plate).length}</b><span>Plated</span></div><div><b>${list.filter(a => !a.vin).length}</b><span>Missing VIN</span></div><div><b>${new Date().toLocaleDateString('en-CA', { month: 'short', day: 'numeric', year: 'numeric' })}</b><span>Printed</span></div></div>
     ${body}<p style="font-size:9px;color:#6b7a87;margin-top:10px">From the HL app’s asset list. Write changes in the notes column and update the asset in Fleet &amp; Shop.</p></section>`, { landscape: true });
 }
