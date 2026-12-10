@@ -14,7 +14,7 @@ const BILLED = { start: 'Beginning of month', end: 'End of month', oncall: 'On c
 const LB50 = 22.68;   // a 50 lb bag of ice melt, in kg
 const money = n => n == null || isNaN(n) ? '' : '$' + (Math.round(n * 100) / 100).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const r2 = n => Math.round(n * 100) / 100;
-const C = { list: [], cfg: {}, unsubs: [], view: 'dash', q: '', type: '', month: null, out: null, busy: false };
+const C = { list: [], cfg: {}, unsubs: [], view: 'dash', q: '', type: '', month: null, out: null, busy: false, mf: 'look', pick: {}, tick: {} };
 // One-off jobs (the Job Tracker's "One-Off Job Tracker" tab): quotes and extra work outside the monthly contracts.
 //   oneoffs/{id} = { name, jobType, desc, terms, status, jobCode, siteId, bill, invDate, notes, created, src, by, at }
 const O = { list: [], q: '', st: 'open', jt: '' };
@@ -101,9 +101,10 @@ export function issuesOf(c) {
 export function contractsTab(p) {
   const nM = C.list.filter(c => MONTHLY.includes(c.type)).length, nO = C.list.filter(c => OTHER.includes(c.type)).length, nOO = O.list.filter(ooOpen).length, rdy = oneOffReady();
   const tb = (k, l) => `<button class="btn ${C.view === k ? 'primary' : ''}" data-cv="${k}" type="button">${l}</button>`;
-  p.innerHTML = `<div class="row" style="gap:6px;margin-bottom:10px;flex-wrap:wrap">${tb('dash', '📊 Dashboard')}${tb('list', `Monthly contracts (${nM})`)}${tb('other', `On call & misc (${nO})`)}${tb('oneoff', `One-off jobs (${nOO} open)${rdy ? ` <span class="tag amber" title="Ready to invoice">${rdy}</span>` : ''}`)}${tb('bill', 'Month-end billing')}</div><div id="cvBody"></div>`;
+  p.innerHTML = `<div class="row" style="gap:6px;margin-bottom:10px;flex-wrap:wrap">${tb('dash', '📊 Dashboard')}${tb('list', `Monthly contracts (${nM})`)}${tb('other', `On call & misc (${nO})`)}${tb('oneoff', `One-off jobs (${nOO} open)${rdy ? ` <span class="tag amber" title="Ready to invoice">${rdy}</span>` : ''}`)}${tb('bill', 'Month-end billing')}${tb('match', `🔗 Match to sites${matchCount() ? ` <span class="tag amber">${matchCount()}</span>` : ''}`)}</div><div id="cvBody"></div>`;
   $$('[data-cv]', p).forEach(b => b.onclick = () => { C.view = b.dataset.cv; C.type = ''; CX.draw(); });
   if (C.view === 'bill') return billingView($('#cvBody', p));
+  if (C.view === 'match') return matchView($('#cvBody', p), p);
   if (C.view === 'oneoff') return oneOffView($('#cvBody', p));
   if (C.view === 'dash') return dashView($('#cvBody', p), p);
   const kinds = C.view === 'other' ? OTHER : MONTHLY, mine = C.list.filter(c => kinds.includes(c.type));
@@ -141,7 +142,7 @@ function dashView(el, p) {
     [noCode.length, `approved one-off job${noCode.length === 1 ? '' : 's'} with no job code (add it in the Address Book)`, 'oneoff:open', 'amber'],
     [old.length, `one-off job${old.length === 1 ? '' : 's'} open for more than 30 days`, 'oneoff:open', ''],
     [quotes.filter(o => o.status === 'Quote Sent').length, 'quotes sent and waiting for an answer: follow up', 'oneoff:Quote Sent', ''],
-    [C.list.filter(c => !(c.siteIds || []).length).length, 'contracts not linked to an HL site (their visits won’t count toward billing)', 'list:issues', 'red'],
+    [matchCount(), 'contracts whose job code or linked site needs a look (Match to sites)', 'match', 'red'],
     [C.list.filter(c => issuesOf(c).length).length, 'contracts with details missing (rates, dates, triggers)', 'list:issues', ''],
     [ending.length, 'contracts ending in the next 60 days: plan renewals', 'list:', ''],
     [O.list.filter(o => ooOpen(o) && ooNoAddr(o)).length, 'open one-off jobs with no address or linked site', 'oneoff:noaddr', '']].filter(x => x[0] > 0);
@@ -164,6 +165,83 @@ function dashView(el, p) {
         <h3>Newest one-off jobs</h3>${O.list.slice(0, 5).map(o => `<button type="button" class="sdtodo" data-oo="${esc(o.id)}"><b>${esc(o.name)}</b> <span class="small muted">${esc(o.desc || '').slice(0, 60)}</span> ${o.status ? `<span class="tag ${ooTag(o.status)}" style="white-space:nowrap">${esc(o.status)}</span>` : ''}</button>`).join('') || '<p class="muted">None yet.</p>'}</div></div>`;
   $$('[data-go]', el).forEach(b => b.onclick = () => { const [v, f = ''] = b.dataset.go.split(':'); C.view = v; if (v === 'oneoff') { O.st = f || 'open'; O.jt = ''; O.q = ''; } else C.type = f; contractsTab(p); window.scrollTo(0, 0); });
   $$('[data-oo]', el).forEach(b => b.onclick = () => editOneOff(O.list.find(o => o.id === b.dataset.oo)));
+}
+
+/* ---------- Match contracts to sites (by job code, then by name) ---------- */
+// For each contract: the site with the same job code, the sites it's linked to, and the site whose name/address fits best.
+const mtoks = s => String(s || '').toLowerCase().replace(/(\d+)(st|nd|rd|th)\b/g, '$1').replace(/[–—]/g, ' ').replace(/[^a-z0-9]+/g, ' ').split(' ').filter(w => w.length > 1 && !STOP.has(w) && !/^\d{5,}$/.test(w) && !['ne', 'nw', 'se', 'sw', 'calgary', 'ab'].includes(w));
+const msim = (c, st) => { const A = mtoks(c.name + ' ' + (c.customer || '')), B = new Set(mtoks([st.name, st.owner, ...(st.addresses || [])].join(' '))); if (!A.length || !B.size) return 0;
+  const nm = mtoks(st.name + ' ' + (st.addresses || []).join(' ')), hitN = A.filter(w => nm.includes(w)).length; return hitN ? (A.filter(w => B.has(w)).length + hitN) / (2 * Math.min(A.length, B.size)) : 0; };
+const liveSites = () => Object.values(CX.sites()).filter(st => st.archived !== true);
+const up = x => String(x || '').trim().toUpperCase();
+function matchOf(c) {
+  const ss = liveSites(), code = up(c.jobCode), cs = code ? ss.find(st => up(st.jobCode) === code) : null;
+  const linked = (c.siteIds || []).map(id => CX.sites()[id]).filter(Boolean);
+  const ranked = ss.map(st => [msim(c, st), st]).filter(x => x[0] > 0).sort((a, b) => b[0] - a[0]), best = ranked[0] && ranked[0][0] >= 0.5 ? ranked[0][1] : null, bs = best ? ranked[0][0] : 0;
+  const sc = st => st ? msim(c, st) : 0, cur = cs || linked[0] || null;
+  let st = 'ok', why = '', sug = null;
+  if (cur && best && best !== cur && bs >= sc(cur) + 0.25 && !linked.includes(best)) { st = 'wrong'; sug = best; why = `The name fits <b>${esc(best.name)}</b> better than ${esc(cur.name)}${cur.jobCode ? ' (' + esc(cur.jobCode) + ')' : ''}`; }
+  else if (!code && linked.length) { st = 'nocode'; sug = linked[0]; why = 'No job code: use the linked site’s code'; }
+  else if (!code) { st = 'nocode'; sug = best; why = best ? `No job code and no site. Best fit by name: <b>${esc(best.name)}</b>` : 'No job code and no site found: pick one'; }
+  else if (cs && !linked.includes(cs)) { st = 'relink'; sug = cs; why = `Job code ${esc(code)} belongs to <b>${esc(cs.name)}</b>, but it’s linked to ${linked.length ? esc(linked.map(x => x.name).join(', ')) : 'nothing'}`; }
+  else if (!cs && linked.length) { st = 'code'; sug = linked[0]; why = `No site has job code ${esc(code)}. It’s linked to ${esc(linked[0].name)} (${esc(linked[0].jobCode || 'no code')})`; }
+  else if (!cs) { st = 'nosite'; sug = best; why = `No site has job code ${esc(code)}${best ? `. Best fit by name: <b>${esc(best.name)}</b>` : ': pick one'}`; }
+  if (st !== 'ok' && sug && !sug.jobCode && st !== 'nocode') why += ' · that site has no job code yet';
+  if (sug && linked.length === 1 && linked[0] === sug && up(sug.jobCode) === code) { st = 'ok'; sug = null; }
+  return { c, st, why, sug, linked, cs };
+}
+export const matchCount = () => CX ? C.list.filter(c => matchOf(c).st !== 'ok').length : 0;
+const lastMatch = c => { const l = (c.log || [])[(c.log || []).length - 1]; return l && l.act === 'match' ? l : null; };
+const M_LABEL = { wrong: ['red', 'Wrong site?'], relink: ['amber', 'Link to code’s site'], nocode: ['amber', 'No job code'], code: ['amber', 'Code doesn’t match site'], nosite: ['red', 'No site'], ok: ['green', 'Matched'] };
+function matchView(el, p) {
+  const all = C.list.map(matchOf), bad = all.filter(x => x.st !== 'ok'), ss = liveSites().sort((a, b) => a.name.localeCompare(b.name));
+  const L = C.mf === 'ok' ? all.filter(x => x.st === 'ok') : C.mf === 'all' ? all : bad;
+  const onRoute = new Set(((CX.routes && CX.routes()) || []).flatMap(r => (r.stops || []).map(s2 => s2.siteId)));
+  const used = new Set(C.list.flatMap(c => c.siteIds || [])), noCon = ss.filter(st => !used.has(st.id));
+  const dupes = Object.entries(ss.reduce((o, st) => { const k = up(st.jobCode); if (k) (o[k] = o[k] || []).push(st); return o; }, {})).filter(([, l]) => l.length > 1);
+  const pickOf = x => C.pick[x.c.id] !== undefined ? C.pick[x.c.id] : (x.sug ? x.sug.id : '');
+  const tickOf = x => C.tick[x.c.id] !== undefined ? C.tick[x.c.id] : !!(x.sug && x.st !== 'ok');
+  const opt = (x, cur) => { const sug = x.sug, own = ss.filter(st => lc(st.owner) && lc(st.owner) === lc(x.c.customer));
+    const o = st => `<option value="${st.id}" ${st.id === cur ? 'selected' : ''}>${esc(st.name)}${st.jobCode ? ' · ' + esc(st.jobCode) : ' · no code'}</option>`;
+    return `<option value="">— pick a site —</option>${sug ? `<optgroup label="Suggested">${o(sug)}</optgroup>` : ''}${own.length ? `<optgroup label="${esc(x.c.customer)}'s sites">${own.filter(st => st !== sug).map(o).join('')}</optgroup>` : ''}<optgroup label="All sites">${ss.filter(st => st !== sug && !own.includes(st)).map(o).join('')}</optgroup>`; };
+  const row = x => { const pk = pickOf(x), site = pk && CX.sites()[pk], [cls, lab] = M_LABEL[x.st];
+    const res = site ? `→ code <b>${esc(site.jobCode || x.c.jobCode || '(none)')}</b>, linked to <b>${esc(site.name)}</b>${(x.c.siteIds || []).length > 1 ? ' (its other sites stay linked)' : ''}` : '';
+    return `<tr${x.st === 'ok' ? '' : ' class="mrow"'}><td>${x.st === 'ok' ? '' : `<input type="checkbox" data-mt="${x.c.id}" ${tickOf(x) && pk ? 'checked' : ''} ${pk ? '' : 'disabled'} aria-label="Fix ${esc(x.c.name)}">`}</td>
+      <td><b>${esc(x.c.name)}</b><div class="small muted">${esc(TYPES[x.c.type] || x.c.type || '')}${x.c.customer ? ' · ' + esc(x.c.customer) : ''}</div></td>
+      <td class="small"><div>Code: <b>${esc(x.c.jobCode || '—')}</b></div><div>Site: ${x.linked.length ? x.linked.map(st => `${esc(st.name)} <span class="muted">${esc(st.jobCode || 'no code')}</span>`).join('<br>') : '<span class="muted">none linked</span>'}</div></td>
+      <td><span class="tag ${cls}" style="white-space:nowrap">${lab}</span>${x.why ? `<div class="small muted" style="margin-top:3px">${x.why}</div>` : ''}${lastMatch(x.c) ? `<div class="small" style="margin-top:3px">Fixed ${esc(day(lastMatch(x.c).at))} (was ${esc(lastMatch(x.c).was.jobCode || 'no code')}) <button type="button" class="link" data-mu="${x.c.id}">Undo</button></div>` : ''}</td>
+      <td>${x.st === 'ok' ? '' : `<select data-mp="${x.c.id}" style="min-width:200px">${opt(x, pk)}</select><div class="small" style="margin-top:3px">${res}</div>`}</td></tr>`; };
+  const chip = (k, l) => `<button type="button" class="btn sm ${C.mf === k ? 'primary' : ''}" data-mf="${k}">${l}</button>`;
+  el.innerHTML = `<h2 style="margin:0 0 4px">Match contracts to sites</h2>
+    <p class="small muted" style="margin:0 0 8px">Every contract should point at the site the crews service, with the same job code. This checks the job code first, then the name and address. Tick the ones to fix, change the site if the suggestion is wrong, then tap <b>Fix ticked</b>. Each fix is logged on the contract so it can be undone.</p>
+    <div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:8px">${chip('look', `Needs a look (${bad.length})`)}${chip('ok', `Matched (${all.length - bad.length})`)}${chip('all', `All (${all.length})`)}
+      <span style="flex:1"></span>${C.mf !== 'ok' ? `<button type="button" class="btn sm" id="mtAll">Tick all suggested</button><button type="button" class="btn sm" id="mtNone">Untick all</button><button type="button" class="btn primary" id="mtGo">Fix ticked</button>` : ''}</div>
+    <div class="tscroll"><table class="t"><thead><tr><th></th><th>Contract</th><th>Now</th><th>Problem</th><th>Fix: link to</th></tr></thead><tbody>${L.map(row).join('') || '<tr><td colspan="5" class="muted">Nothing here. Every contract matches a site by job code.</td></tr>'}</tbody></table></div>
+    <div class="sdcols" style="margin-top:12px"><div class="card" style="margin:0"><h3 style="margin-top:0">Sites with no contract (${noCon.length})</h3><p class="small muted" style="margin-top:0">Most clear up once the contracts above are fixed. The rest may need a contract added, or are yards / one-off sites.</p>
+      ${noCon.length ? `<table class="t"><tbody>${noCon.map(st => `<tr><td>${esc(st.name)}${onRoute.has(st.id) ? ' <span class="tag blue">on a route</span>' : ''}<div class="small muted">${esc(siteAddr(st))}</div></td><td class="small">${esc(st.jobCode || 'no code')}</td></tr>`).join('')}</tbody></table>` : '<p class="muted">None.</p>'}</div>
+      <div class="card" style="margin:0"><h3 style="margin-top:0">Site job codes to fix (Address Book)</h3>
+      ${dupes.length ? dupes.map(([k, l]) => `<p style="margin:4px 0"><span class="tag red">${esc(k)}</span> used by ${l.map(st => `<b>${esc(st.name)}</b>`).join(' and ')}: give one of them a new code.</p>`).join('') : ''}
+      ${ss.filter(st => !st.jobCode).map(st => `<p style="margin:4px 0"><span class="tag amber">No code</span> <b>${esc(st.name)}</b> ${esc(siteAddr(st))}</p>`).join('')}
+      ${!dupes.length && !ss.some(st => !st.jobCode) ? '<p class="muted">All sites have their own job code.</p>' : ''}</div></div>`;
+  const redo = () => { matchView(el, p); };
+  $$('[data-mf]', el).forEach(b => b.onclick = () => { C.mf = b.dataset.mf; redo(); });
+  $$('[data-mp]', el).forEach(s2 => s2.onchange = () => { C.pick[s2.dataset.mp] = s2.value; C.tick[s2.dataset.mp] = !!s2.value; redo(); });
+  $$('[data-mt]', el).forEach(b => b.onchange = () => { C.tick[b.dataset.mt] = b.checked; });
+  $$('[data-mu]', el).forEach(b => b.onclick = async () => { const c = C.list.find(x => x.id === b.dataset.mu), l = lastMatch(c); if (!l) return;
+    const log = [...c.log.slice(0, -1)], patch = { jobCode: l.was.jobCode, siteIds: l.was.siteIds, log };
+    try { await CX.backend.update('contracts/' + c.id, patch); Object.assign(c, patch); toast('Put back: ' + c.name); redo(); } catch (e) { toast(errText(e), 'bad'); } });
+  const a = $('#mtAll', el); if (a) a.onclick = () => { L.forEach(x => { if (pickOf(x)) C.tick[x.c.id] = true; }); redo(); };
+  const n = $('#mtNone', el); if (n) n.onclick = () => { L.forEach(x => { C.tick[x.c.id] = false; }); redo(); };
+  const g = $('#mtGo', el); if (g) g.onclick = async () => {
+    const todo = L.filter(x => x.st !== 'ok' && tickOf(x) && pickOf(x)); if (!todo.length) return toast('Tick at least one contract', 'bad');
+    let ok = 0; g.disabled = true;
+    for (const x of todo) { const site = CX.sites()[pickOf(x)], c = x.c, ids = c.siteIds || [];
+      const siteIds = ids.length <= 1 ? [site.id] : ids.includes(site.id) ? ids : [...ids.filter(id => !x.linked.some(st => st.id === id && x.st === 'wrong')), site.id];
+      const jobCode = site.jobCode || c.jobCode || '', log = [...(c.log || []), { at: Date.now(), by: CX.me(), act: 'match', was: { jobCode: c.jobCode || '', siteIds: ids }, now: { jobCode, siteIds } }];
+      try { await CX.backend.update('contracts/' + c.id, { jobCode, siteIds, log }); Object.assign(c, { jobCode, siteIds, log }); delete C.pick[c.id]; delete C.tick[c.id]; ok++; } catch (e) { toast(errText(e), 'bad'); }
+    }
+    g.disabled = false; toast(`Fixed ${ok} contract${ok === 1 ? '' : 's'}`); redo();
+  };
 }
 
 /* ---------- One-off jobs ---------- */
