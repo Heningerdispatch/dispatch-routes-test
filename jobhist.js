@@ -151,8 +151,8 @@ export function jobHistTab(p) {
   const sum = months.map(m => { const x = cur.filter(r => mOf(r.s) === m), pp = x.filter(r => r.fl === 'p').length, nn = x.filter(r => r.fl === 'n').length;
     return `<tr><td>${esc(mLabel(m))}</td><td class="n">${x.length}</td><td class="n">${pp}</td><td class="n">${nn}</td><td class="n">${x.length - pp - nn}</td><td class="n"><b>${x.length ? Math.round(pp / x.length * 100) : 0}%</b></td></tr>`; }).join('');
   const L = filtered(), show = L.slice(0, H.lim), bl = (H.docs._batches || {}).list || [];
-  p.innerHTML = `<div class="card"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><div><h2 style="margin:0">Job history (LMN)</h2>
-      <p class="small muted" style="margin:2px 0 0">Jobs from LMN, before the app: one line per job. Read-only records: no photos, signatures or app FLHA. They don’t count as app FLHAs anywhere.</p></div>
+  p.innerHTML = `<div class="card"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><div><h2 style="margin:0">LMN job history</h2>
+      <p class="small muted" style="margin:2px 0 0">Safety records only: jobs from LMN, before the app, one line per job, to match against the paper FLHAs for the COR audit. Read-only: no photos, signatures or app FLHA, and they aren’t used in dispatch, billing or crew reports.</p></div>
       ${owner ? '<button class="btn primary" type="button" id="jhImp">⬆ Import LMN export</button>' : ''}</div>
     ${rows.length ? `<table class="tbl" style="margin-top:10px"><thead><tr><th>Month</th><th class="n">Jobs</th><th class="n">📄 Paper FLHA on file</th><th class="n">❌ No FLHA found</th><th class="n">Not checked</th><th class="n">Paper FLHA %</th></tr></thead><tbody>${sum}</tbody>
       <tfoot><tr><th>Total</th><th class="n">${cur.length}</th><th class="n">${cur.filter(r => r.fl === 'p').length}</th><th class="n">${cur.filter(r => r.fl === 'n').length}</th><th class="n">${cur.filter(r => !r.fl).length}</th><th class="n">${cur.length ? Math.round(cur.filter(r => r.fl === 'p').length / cur.length * 100) : 0}%</th></tr></tfoot></table>
