@@ -48,9 +48,19 @@ async function ooQuick(o, to) {
   if (to.bill === 'Invoiced - Final') { patch.status = 'Closed'; if (!o.invDate) patch.invDate = today; }
   if (to.bill === 'Invoiced - Partial' && !o.invDate) patch.invDate = today;
   if (to.bill === '') patch.invDate = '';
-  try { await CX.backend.update('oneoffs/' + o.id, patch); toast(to.status ? `${o.name}: ${to.status}` : `${o.name}: ${to.bill || 'Not invoiced'}${patch.status === 'Closed' ? ' · closed' : ''}`); return true; } catch (e) { toast(errText(e), 'bad'); return false; }
+  try { await CX.backend.update('oneoffs/' + o.id, patch); toast(to.status ? `${o.name}: ${to.status}${to.status === 'Approved' && !(o.disp && o.disp.eid) ? ' · sent to Dispatch to set up' : ''}` : `${o.name}: ${to.bill || 'Not invoiced'}${patch.status === 'Closed' ? ' · closed' : ''}`); return true; } catch (e) { toast(errText(e), 'bad'); return false; }
 }
 const ooOpen = o => o.status !== 'Closed' && o.bill !== 'Invoiced - Final';
+/* ---------- Approved one-off jobs go to Dispatch to be set up for a crew ---------- */
+export const oneOffsToSetUp = () => O.list.filter(o => o.status === 'Approved' && o.bill !== 'Invoiced - Final' && !(o.disp && (o.disp.eid || o.disp.skip)));
+export const oneOffSite = o => o && o.siteId && CX ? CX.sites()[o.siteId] : null;
+export const openOneOff = id => { const o = O.list.find(x => x.id === id); if (o) editOneOff(o); };
+export async function oneOffSent(o, disp) {   // disp = { eid, crew, callMs } or { skip: true }
+  const patch = { disp: { ...disp, at: Date.now(), by: CX.me() }, ...(disp.eid && o.status === 'Approved' ? { status: 'In Progress' } : {}),
+    log: [...(o.log || []), { by: CX.me(), at: Date.now(), ...(disp.eid ? { status: 'In Progress', note: 'Set up in Dispatch' } : { note: 'Taken off the Dispatch list' }) }].slice(-30) };
+  await CX.backend.update('oneoffs/' + o.id, patch); Object.assign(o, patch);
+}
+const dispTag = o => o.disp && o.disp.eid ? `<div class="small"><span class="tag green" style="margin-left:0">🚚 Sent to crew ${esc(day(o.disp.at))}</span></div>` : o.status === 'Approved' && !(o.disp && o.disp.skip) ? '<div class="small"><span class="tag amber" style="margin-left:0">📋 Waiting in Dispatch</span></div>' : '';
 const ooReady = o => o.status === 'Ready to Invoice' && o.bill !== 'Invoiced - Final';
 const siteAddr = st => st ? ((st.addresses || [])[0] || st.address || '') : '';
 const ooAddr = o => o.addr || (o.siteId && CX && siteAddr(CX.sites()[o.siteId])) || '';
@@ -79,7 +89,7 @@ export function startContracts(ctx) {
   CX = ctx; C.unsubs.forEach(u => u()); C.unsubs = [];
   if (!C.month) { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 1); C.month = mKey(d); }
   C.unsubs.push(ctx.backend.watchList('contracts', [], cs => { C.list = cs.sort((a, b) => a.name.localeCompare(b.name)); C.out = null; if (ctx.tab() === 'contracts') ctx.draw(); }, e => toast(errText(e), 'bad')));
-  C.unsubs.push(ctx.backend.watchList('oneoffs', [], os => { O.list = os.sort((a, b) => (b.created || '').localeCompare(a.created || '') || a.name.localeCompare(b.name)); if (ctx.tab() === 'contracts') ctx.draw(); }, () => {}));
+  C.unsubs.push(ctx.backend.watchList('oneoffs', [], os => { O.list = os.sort((a, b) => (b.created || '').localeCompare(a.created || '') || a.name.localeCompare(b.name)); ctx.draw(); }, () => {}));
   C.unsubs.push(ctx.backend.watch('meta/billing', d => { C.cfg = d || {}; }, () => {}));
   return () => C.unsubs.forEach(u => u());
 }
@@ -275,7 +285,7 @@ function ooRows(L) {
   return L.map(o => `<tr><td style="text-align:left;min-width:200px">${o.client ? `<div class="small muted">${esc(o.client)}</div>` : ''}<button class="link" data-oo="${esc(o.id)}" type="button" style="text-align:left;padding-left:0"><b>${esc(o.name)}</b></button>
     <div class="small">${ooAddr(o) ? '📍 ' + esc(ooAddr(o)) : '<span class="tag amber" title="Add an address or link an HL site" style="margin-left:0">No address</span>'}</div><div class="small muted">${o.siteId ? '🔗 ' : ''}${esc(o.jobCode || 'No job code')}</div></td><td class="small">${esc(o.jobType || '')}</td>
     <td class="small" style="max-width:320px">${esc(o.desc || '')}${o.notes ? `<div class="muted">${esc(o.notes)}</div>` : ''}</td><td class="small">${esc(o.terms || '')}</td>
-    <td><select class="ooq st-${ooTag(o.status) || 'none'}" data-oost="${esc(o.id)}" aria-label="Job status">${o.status ? '' : '<option value="" selected>– pick –</option>'}${OO_STATUS.map(x => `<option ${x === o.status ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select></td>
+    <td><select class="ooq st-${ooTag(o.status) || 'none'}" data-oost="${esc(o.id)}" aria-label="Job status">${o.status ? '' : '<option value="" selected>– pick –</option>'}${OO_STATUS.map(x => `<option ${x === o.status ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>${dispTag(o)}</td>
     <td class="small"><select class="ooq ${o.bill ? 'st-green' : ''}" data-oobi="${esc(o.id)}" aria-label="Billing status"><option value="">Not invoiced</option>${OO_BILL.map(x => `<option ${x === o.bill ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>${o.invDate ? '<div class="muted">' + esc(day(ymdMs(o.invDate))) + '</div>' : ''}</td><td class="small">${o.created ? esc(day(ymdMs(o.created))) : ''}</td></tr>`).join('')
     || '<tr><td colspan="7" class="muted">No one-off jobs here. Import the Job Tracker workbook, or add one.</td></tr>';
 }
