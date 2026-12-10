@@ -680,11 +680,14 @@ function corLocal(from, to, ext) {
   o.meetAll = (o.meet || 0) + (o.nTool || 0) + (o.pTool || 0); o.train = (o.orient || 0) + (o.pTrain || 0); o.inspAll = (o.siteInsp || 0) + (o.pInsp || 0); o.preAll = (o.hlPre || 0) + (o.pPre || 0); o.flhaAll = (o.hlFlha || 0) + (o.nFlha || 0) + (o.pFlha || 0);
   return o;
 }
-const COR = { preset: 'ytd', from: '', to: '', ext: null, extKey: '', busy: false, more: false };
+// The period picked is remembered on this computer (e.g. the audit year, Jan 1 to Dec 31).
+const corLs = (() => { try { return JSON.parse(localStorage.getItem('hl-cor-range')) || {}; } catch (e) { return {}; } })();
+const COR = { preset: corLs.preset || 'ytd', from: corLs.from || '', to: corLs.to || '', ext: null, extKey: '', busy: false, more: false };
+const corKeep = () => { try { localStorage.setItem('hl-cor-range', JSON.stringify({ preset: COR.preset, from: COR.from, to: COR.to })); } catch (e) {} };
 function corRange() {
   const t = today(), y = t.slice(0, 4), m = t.slice(0, 7);
   if (COR.preset === 'month') return [m + '-01', t]; if (COR.preset === 'm3') return [addMonths(m, -2) + '-01', t]; if (COR.preset === 'm12') return [addMonths(m, -11) + '-01', t];
-  if (COR.preset === 'lastyr') return [(+y - 1) + '-01-01', (+y - 1) + '-12-31']; if (COR.preset === 'custom' && COR.from && COR.to) return [COR.from, COR.to]; return [y + '-01-01', t];
+  if (COR.preset === 'lastyr') return [(+y - 1) + '-01-01', (+y - 1) + '-12-31']; if (COR.preset === 'thisyr') return [y + '-01-01', y + '-12-31']; if (COR.preset === 'custom' && COR.from && COR.to) return [COR.from, COR.to]; return [y + '-01-01', t];
 }
 function addMonths(m, n) { const d = new Date(m + '-15T12:00'); d.setMonth(d.getMonth() + n); return d.toISOString().slice(0, 7); }
 function monthsIn(from, to) { const out = []; let m = from.slice(0, 7); while (m <= to.slice(0, 7) && out.length < 24) { out.push(m); m = addMonths(m, 1); } return out; }
@@ -703,7 +706,7 @@ export function corTab(p) {
   const rec = o => (o.medical || 0) + (o.lost || 0) + (o.modified || 0);
   const paper = (SF.paper && SF.paper.m) || {}, pm = ms.filter(m => paper[m] && (PAPER.some(([k]) => +paper[m][k]) || (paper[m].files || []).length || Object.keys(paper[m].x || {}).length));
   p.innerHTML = `<div class="card"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><div><h2 style="margin:0">COR stats</h2><p class="small muted" style="margin:2px 0 0">Safety statistics by month, laid out like the office spreadsheet. Counted from the app, the HL crew app, Nektar, the time clock and paper records.</p></div>
-      <div class="row" style="gap:6px;flex-wrap:wrap"><select id="corP">${[['month', 'This month'], ['m3', 'Last 3 months'], ['ytd', 'Year to date'], ['m12', 'Last 12 months'], ['lastyr', 'Last year'], ['custom', 'Pick dates']].map(([v, l]) => `<option value="${v}" ${COR.preset === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
+      <div class="row" style="gap:6px;flex-wrap:wrap"><select id="corP">${[['month', 'This month'], ['m3', 'Last 3 months'], ['ytd', 'Year to date'], ['thisyr', `Audit year ${today().slice(0, 4)} (Jan 1 – Dec 31)`], ['m12', 'Last 12 months'], ['lastyr', `Last year (${+today().slice(0, 4) - 1})`], ['custom', 'Pick dates']].map(([v, l]) => `<option value="${v}" ${COR.preset === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
         ${COR.preset === 'custom' ? `<input type="date" id="corF" value="${esc(COR.from || from)}" style="width:auto"><input type="date" id="corT" value="${esc(COR.to || to)}" style="width:auto">` : ''}<button class="btn sm primary" type="button" id="corPaper">✍️ Paper records</button><button class="btn sm" type="button" id="corPrint">Print</button><button class="btn sm" type="button" id="corCsv">Spreadsheet (CSV)</button></div></div>
     <p class="small muted">${esc(dLong(from))} to ${esc(dLong(to))}${ext && ext.err ? ' · <b style="color:#b8323a">Couldn’t load crew app, Nektar or time clock numbers</b>' : !ext ? ' · loading crew app, Nektar and time clock numbers…' : ''}</p>
     <h3 style="margin:10px 0 4px">Incidents</h3>
@@ -716,8 +719,8 @@ export function corTab(p) {
     ${COR.more ? `<div class="tscroll"><table class="t cor">${head}<tbody>${rows(COR_MORE)}${ext && tot.hlVisits ? `<tr><td>FLHA rate in the HL crew app</td><td class="n"><b>${Math.round((tot.hlFlha || 0) / tot.hlVisits * 100)}%</b></td>${multi ? byM.map(o => `<td class="n">${o.hlVisits ? Math.round((o.hlFlha || 0) / o.hlVisits * 100) + '%' : ''}</td>`).join('') : ''}</tr>` : ''}</tbody></table></div>` : ''}
     ${pm.length ? `<p class="small" style="margin:10px 0 0"><b>Paper records:</b> ${pm.map(m => `<button class="link small" type="button" data-corpm="${m}">${esc(moShort(m))}${(paper[m].files || []).length ? ' 📎' + paper[m].files.length : ''}</button>`).join(' · ')}</p>` : ''}
     <p class="small muted" style="margin:6px 0 0">Workers and hours come from the time clock. Incident numbers come from each report’s classification and its “Outcome” boxes. Hazard reports are reports classed as “Hazard report” (crews can send one from the ⚠️ button).</p></div>`;
-  $('#corP', p).onchange = e => { COR.preset = e.target.value; X.draw(); };
-  const f = $('#corF', p), t = $('#corT', p); if (f) f.onchange = () => { COR.from = f.value; X.draw(); }; if (t) t.onchange = () => { COR.to = t.value; X.draw(); };
+  $('#corP', p).onchange = e => { COR.preset = e.target.value; if (COR.preset === 'custom' && !COR.from) { COR.from = from; COR.to = to; } corKeep(); X.draw(); };
+  const f = $('#corF', p), t = $('#corT', p); if (f) f.onchange = () => { COR.from = f.value; corKeep(); X.draw(); }; if (t) t.onchange = () => { COR.to = t.value; corKeep(); X.draw(); };
   $('#corMore', p).onclick = () => { COR.more = !COR.more; X.draw(); };
   $('#corPaper', p).onclick = () => paperForm(ms[ms.length - 1] || today().slice(0, 7));
   $$('[data-corpm]', p).forEach(b => b.onclick = () => paperForm(b.dataset.corpm));
