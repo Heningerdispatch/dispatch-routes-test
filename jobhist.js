@@ -143,7 +143,7 @@ async function setFl(ids, fl) {
 function filtered() {
   const f = H.f, q = f.q.trim().toLowerCase();
   return allRows().filter(r => (f.old || !r.o) && (!f.m || mOf(r.s) === f.m) && (!f.fm || r.f === f.fm) && (!f.tk || r.t === f.tk) && (f.st === '' || f.st == null || (r.fl || '') === f.st.replace('x', ''))
-    && (!q || [r.c, r.j, r.a, siteName(r)].join(' ').toLowerCase().includes(q))).sort((a, b) => a.s - b.s);
+    && (!q || [r.c, r.j, r.a, siteName(r), r.f, r.t, dShort(r.s), new Date(r.s).toLocaleDateString('en-CA', { month: 'long', day: 'numeric' }), new Date(r.s).toLocaleDateString('en-CA'), tkNo(r)].join(' | ').toLowerCase().includes(q))).sort((a, b) => a.s - b.s);
 }
 export function jobHistTab(p) {
   const rows = allRows(), cur = rows.filter(r => !r.o), owner = X.isOwner();
@@ -160,7 +160,7 @@ export function jobHistTab(p) {
       : `<p class="muted" style="margin-top:10px">Nothing imported yet.${owner ? ' Tap <b>Import LMN export</b> and pick the Job History Service Data files (.xlsx or .csv). You’ll see a preview before anything is saved.' : ''}</p>`}</div>
   ${rows.length ? `<div class="card"><div class="row" style="gap:8px;flex-wrap:wrap;align-items:flex-end">
       <label>Month<select id="jhM"><option value="">All months</option>${months.map(m => `<option value="${m}" ${H.f.m === m ? 'selected' : ''}>${esc(mLabel(m))}</option>`).join('')}</select></label>
-      <label class="grow">Site, client or address<input id="jhQ" type="search" value="${esc(H.f.q)}" placeholder="e.g. Youth Singers"></label>
+      <label class="grow">Search<input id="jhQ" type="search" value="${esc(H.f.q)}" placeholder="Site, client, date (e.g. May 5), foreman"></label>
       <label>Foreman<select id="jhF"><option value="">Everyone</option>${fms.map(x => `<option ${H.f.fm === x ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select></label>
       <label>Task<select id="jhT"><option value="">All tasks</option>${tks.map(x => `<option ${H.f.tk === x ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select></label>
       <label>FLHA<select id="jhS"><option value="">Any</option><option value="x" ${H.f.st === 'x' ? 'selected' : ''}>Not checked</option><option value="p" ${H.f.st === 'p' ? 'selected' : ''}>Paper FLHA on file</option><option value="n" ${H.f.st === 'n' ? 'selected' : ''}>No FLHA found</option></select></label>
@@ -176,14 +176,16 @@ export function jobHistTab(p) {
     ${L.length > show.length ? `<p class="small"><button class="link" type="button" id="jhMore">Show more (${(L.length - show.length).toLocaleString()} left)</button> or narrow the filters.</p>` : ''}</div>` : ''}`;
   const on = (id, ev, fn) => { const el = $(id, p); if (el) el[ev] = fn; };
   on('#jhImp', 'onclick', pickFiles);
-  const fset = (k, v) => { H.f[k] = v; H.lim = 300; H.sel.clear(); X.draw(); };
+  // Redraw this page right away: the office app's normal redraw waits while a box or list is still selected, so filters would look stuck.
+  const redo = keep => { jobHistTab(p); if (keep) { const el = $(keep, p); if (el) { el.focus(); if (el.setSelectionRange && el.value != null) try { el.setSelectionRange(el.value.length, el.value.length); } catch (e) {} } } };
+  const fset = (k, v) => { H.f[k] = v; H.lim = 300; H.sel.clear(); redo(); };
   on('#jhM', 'onchange', e => fset('m', e.target.value)); on('#jhF', 'onchange', e => fset('fm', e.target.value)); on('#jhT', 'onchange', e => fset('tk', e.target.value));
   on('#jhS', 'onchange', e => fset('st', e.target.value)); on('#jhO', 'onchange', e => fset('old', e.target.checked));
-  let tq; on('#jhQ', 'oninput', e => { clearTimeout(tq); tq = setTimeout(() => { H.f.q = e.target.value; H.lim = 300; X.draw(); setTimeout(() => { const q = $('#jhQ'); if (q) { q.focus(); q.setSelectionRange(q.value.length, q.value.length); } }, 0); }, 350); });
-  on('#jhMore', 'onclick', () => { H.lim += 500; X.draw(); });
-  on('#jhAll', 'onchange', e => { show.forEach(r => e.target.checked ? H.sel.add(r.i) : H.sel.delete(r.i)); X.draw(); });
+  let tq; on('#jhQ', 'oninput', e => { clearTimeout(tq); tq = setTimeout(() => { H.f.q = e.target.value; H.lim = 300; H.sel.clear(); redo('#jhQ'); }, 350); });
+  on('#jhMore', 'onclick', () => { H.lim += 500; redo(); });
+  on('#jhAll', 'onchange', e => { show.forEach(r => e.target.checked ? H.sel.add(r.i) : H.sel.delete(r.i)); redo(); });
   on('#jhPrint', 'onclick', () => printList(L));
-  $$('[data-jhs]', p).forEach(c => c.onchange = () => { c.checked ? H.sel.add(c.dataset.jhs) : H.sel.delete(c.dataset.jhs); X.draw(); });
+  $$('[data-jhs]', p).forEach(c => c.onchange = () => { c.checked ? H.sel.add(c.dataset.jhs) : H.sel.delete(c.dataset.jhs); const y = window.scrollY; redo(); window.scrollTo(0, y); });
   $$('[data-jhset]', p).forEach(b => b.onclick = () => { const ids = [...H.sel], fl = b.dataset.jhset;
     X.dialog('Set FLHA status', `<p>Mark <b>${ids.length} job${ids.length === 1 ? '' : 's'}</b> as <b>${FL[fl][0]}</b>?</p>${fl === 'p' ? '<p class="small">Only for jobs whose paper FLHA you’ve found in the binder (same date, site and crew). An auditor can ask to see any of them.</p>' : ''}`,
       [{ label: 'Cancel' }, { label: 'Yes, mark them', cls: 'primary', run: d => { d.close(); setFl(ids, fl); } }]); });
