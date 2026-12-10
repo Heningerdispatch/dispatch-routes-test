@@ -20,7 +20,7 @@ const C = { list: [], cfg: {}, unsubs: [], view: 'dash', q: '', type: '', month:
 const O = { list: [], q: '', st: 'open', jt: '' };
 export const OO_STATUS = ['Estimating', 'Quote Sent', 'Approved', 'In Progress', 'Complete - Pending Review', 'Ready to Invoice', 'Closed'];
 export const OO_BILL = ['Invoiced - Partial', 'Invoiced - Final'];
-const OO_TYPES = ['Construction', 'Snow Removal', 'Lot Plow', 'Bobcat Plow', 'Sanding', 'Landscape Maintenance', 'Other'];
+const OO_TYPES = ['Landscape Maintenance', 'Snow Removal', 'Construction'];
 const OO_TERMS = ['On Completion', 'Per Visit', 'Progress / Milestone', 'Per Quote', 'Hourly', 'Other'];
 // Job entry rules: what a one-off job needs before it can be saved or moved along. One place, used by the form and the quick status lists.
 const AT_LEAST = { 'Approved': 2, 'In Progress': 3, 'Complete - Pending Review': 4, 'Ready to Invoice': 5, 'Closed': 6 };
@@ -271,7 +271,7 @@ function editOneOff(o, want) {
   return d;
 }
 function rowsHTML(rows) {
-  return rows.map(c => { const is = issuesOf(c), ns = (c.siteIds || []).length; return `<tr><td><button class="link" data-con="${c.id}" type="button"><b>${esc(c.name)}</b></button><div class="small muted">${esc(c.jobCode || '')}${c.po ? ' · PO ' + esc(c.po) : ''}</div></td>
+  return rows.map(c => { const is = issuesOf(c), ns = (c.siteIds || []).length; return `<tr><td><button class="link" data-con="${c.id}" type="button"><b>${esc(c.name)}</b></button><div class="small muted">${esc(c.jobCode || 'No job code')}</div>${c.po ? `<div class="small muted">PO ${esc(c.po)}</div>` : ''}</td>
     <td>${esc(TYPES[c.type] || c.type)}${c.type === 'retainer' ? `<div class="small muted">${c.mode === 'dollars' ? 'draws down $' : 'visit limits'}</div>` : ''}</td><td class="small">${esc(BILLED[c.billed] || '')}</td><td>${money(c.monthly)}</td><td class="small">${esc(c.trigger || '')}</td>
     <td class="small">${c.start ? esc(day(ymdMs(c.start))) : ''}${c.end ? ' – ' + esc(day(ymdMs(c.end))) : ''}</td><td class="small">${c.fuel ? `${c.fuel.pct}% over $${(+c.fuel.thr).toFixed(2)}` : ''}</td><td class="small">${c.holdback ? c.holdback + '%' : ''}</td>
     <td class="small">${ns ? ns + ' site' + (ns > 1 ? 's' : '') : ''}</td><td>${is.length ? `<span class="tag amber" title="${esc(is.join('\n'))}">${is.length}</span>` : '<span class="tag green">OK</span>'}</td></tr>`; }).join('') || '<tr><td colspan="10" class="muted">None. Import the Job Tracker workbook, or add a contract.</td></tr>';
