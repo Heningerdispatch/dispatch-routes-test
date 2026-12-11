@@ -165,7 +165,8 @@ const running = () => S.events.filter(e => e.active === true).sort((a, b) => (a.
 function ensureVisits(eid) {
   if (!eid || S.watchers[eid]) return;
   S.watchers[eid] = backend.watchList('visits', [['eventId', '==', eid]], vs => { S.visitsBy[eid] = vs; if (S.tab === 'dash' || S.tab === 'reports') draw(); });
-  S.watchers[eid + '-crews'] = backend.watchList('crews', [['eventId', '==', eid]], cs => { S.crewsBy[eid] = Object.fromEntries(cs.map(c => [c.routeId, c])); if (S.tab === 'dash') draw(); });
+  // Only real sign-ons: the person who tapped Start route is on the crew they signed on (someone who only opened the route isn't).
+  S.watchers[eid + '-crews'] = backend.watchList('crews', [['eventId', '==', eid]], cs => { S.crewsBy[eid] = Object.fromEntries(cs.filter(c => !c.by || (c.crew || []).includes(c.by)).map(c => [c.routeId, c])); if (S.tab === 'dash') draw(); });
 }
 const visitsOf = eid => S.visitsBy[eid] || [];
 const pname = id => (S.people.find(p => p.id === id) || {}).name || id || '';
@@ -626,7 +627,7 @@ function routeCard(r, ev) {
   const tonight = ci ? ci.crew : own ? own.crew : null;
   const assigned = !r.temp && ev.assign && ev.assign[r.id];
   const crewLine = tonight && tonight.length
-    ? `<b>Crew:</b> ${esc(tonight.map(pname).join(', '))}${ci ? (ci.by && !ci.crew.includes(ci.by) ? ` <span class="muted">· ${esc(first(ci.by))} opened this route ${t12(ci.at)} (not on this crew)</span>` : ` <span class="muted">· signed on ${t12(ci.at)}${ci.by && ci.crew.length > 1 ? ' on ' + esc(first(ci.by)) + '’s phone' : ''}</span>`) : ''}`
+    ? `<b>Crew:</b> ${esc(tonight.map(pname).join(', '))}${ci ? ` <span class="muted">· signed on ${t12(ci.at)}${ci.by && ci.crew.length > 1 ? ' on ' + esc(first(ci.by)) + '’s phone' : ''}</span>` : ''}`
     : assigned && assigned.length ? `<b>Assigned:</b> ${esc(assigned.map(pname).join(', '))} <span class="muted">· not signed on yet</span>`
     : `<span class="muted">${r.temp ? 'Crew' : 'Usual crew'}: ${esc((r.members || []).map(pname).join(', ') || r.crewLabel || 'none set')}</span>`;
   const live = ev.active === true, started = !!ci || st.all.length > 0, call = callOf(ev, r.id), mach = machineOf(ev, r), ml = (ev.machines || {})[r.id];
@@ -2318,7 +2319,7 @@ async function rpBilling() {
 }
 async function rpHours() {
   const from = dayMs(RP.from), to = nextDay(RP.to), L = await loadVisits(from - 864e5, to + 864e5);
-  const crews = (await backend.list('crews', [['at', '>=', from - 864e5], ['at', '<', to + 864e5]])).filter(c => c.at >= from - 864e5 && c.at < to + 864e5);
+  const crews = (await backend.list('crews', [['at', '>=', from - 864e5], ['at', '<', to + 864e5]])).filter(c => c.at >= from - 864e5 && c.at < to + 864e5 && (!c.by || (c.crew || []).includes(c.by)));
   const acts = {}, add = (id, o) => { (acts[id] = acts[id] || []).push(o); };
   for (const c of crews) for (const id of c.crew || []) add(id, { t: c.at, signOn: true, routeId: c.routeId });
   for (const v of L.all.filter(v => v.startMs >= from - 864e5 && v.startMs < to + 864e5)) for (const id of (v.crew || [v.startBy])) add(id, { t: v.startMs, end: v.endMs || null, v });
