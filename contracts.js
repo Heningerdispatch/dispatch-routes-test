@@ -4,6 +4,7 @@
 // Month-end billing counts each contract's services from HL field tickets and works out the monthly rate, extras, fuel and holdback.
 // Imports the "Job Tracker" workbook (Recurring Billing, Service Limits, Client Sites tabs) so nothing is retyped.
 import { $, $$, esc, day, toast, errText, twoTap, slug } from './common.js';
+import { custView, startClients } from './clients.js';
 
 export const SERVICES = [
   ['plow', 'Lot plow', 'per plow', 'plow'], ['plowH', 'Lot heavy', 'per plow', null], ['walk', 'Ped. walk', 'per visit', 'sidewalk'], ['walkH', 'Ped. heavy', 'per visit', null],
@@ -90,6 +91,7 @@ export function startContracts(ctx) {
   if (!C.month) { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 1); C.month = mKey(d); }
   C.unsubs.push(ctx.backend.watchList('contracts', [], cs => { C.list = cs.sort((a, b) => a.name.localeCompare(b.name)); C.out = null; if (ctx.tab() === 'contracts') ctx.draw(); }, e => toast(errText(e), 'bad')));
   C.unsubs.push(ctx.backend.watchList('oneoffs', [], os => { O.list = os.sort((a, b) => (b.created || '').localeCompare(a.created || '') || a.name.localeCompare(b.name)); ctx.draw(); }, () => {}));
+  C.unsubs.push(startClients(ctx));
   C.unsubs.push(ctx.backend.watch('meta/billing', d => { C.cfg = d || {}; }, () => {}));
   return () => C.unsubs.forEach(u => u());
 }
@@ -111,8 +113,9 @@ export function issuesOf(c) {
 export function contractsTab(p) {
   const nM = C.list.filter(c => MONTHLY.includes(c.type)).length, nO = C.list.filter(c => OTHER.includes(c.type)).length, nOO = O.list.filter(ooOpen).length, rdy = oneOffReady();
   const tb = (k, l) => `<button class="btn ${C.view === k ? 'primary' : ''}" data-cv="${k}" type="button">${l}</button>`;
-  p.innerHTML = `<div class="row" style="gap:6px;margin-bottom:10px;flex-wrap:wrap">${tb('dash', '📊 Dashboard')}${tb('list', `Monthly contracts (${nM})`)}${tb('other', `On call & misc (${nO})`)}${tb('oneoff', `Jobs (${nOO} open)${rdy ? ` <span class="tag amber" title="Ready to invoice">${rdy}</span>` : ''}`)}${tb('bill', 'Month-end billing')}${tb('match', `🔗 Match to sites${matchCount() ? ` <span class="tag amber">${matchCount()}</span>` : ''}`)}</div><div id="cvBody"></div>`;
+  p.innerHTML = `<div class="row" style="gap:6px;margin-bottom:10px;flex-wrap:wrap">${tb('dash', '📊 Dashboard')}${tb('list', `Monthly contracts (${nM})`)}${tb('other', `On call & misc (${nO})`)}${tb('oneoff', `Jobs (${nOO} open)${rdy ? ` <span class="tag amber" title="Ready to invoice">${rdy}</span>` : ''}`)}${tb('cust', '👥 Customers')}${tb('bill', 'Month-end billing')}${tb('match', `🔗 Match to sites${matchCount() ? ` <span class="tag amber">${matchCount()}</span>` : ''}`)}</div><div id="cvBody"></div>`;
   $$('[data-cv]', p).forEach(b => b.onclick = () => { C.view = b.dataset.cv; C.type = ''; CX.draw(); });
+  if (C.view === 'cust') return custView($('#cvBody', p));
   if (C.view === 'bill') return billingView($('#cvBody', p));
   if (C.view === 'match') return matchView($('#cvBody', p), p);
   if (C.view === 'oneoff') return oneOffView($('#cvBody', p));
@@ -666,3 +669,7 @@ async function importTracker(file) {
       try { await CX.backend.batch([...list.map(({ id, ...data }) => ({ op: 'set', path: 'contracts/' + id, data })), ...ooNew.map(({ id, ...data }) => ({ op: 'set', path: 'oneoffs/' + id, data }))]); d.close(); toast(`Imported ${list.length} contracts and ${ooNew.length} jobs`); } catch (e) { toast(errText(e), 'bad'); }
     } }]);
 }
+
+// For customer profiles (clients.js)
+export const CI = { contracts: () => C.list, jobs: () => O.list, readWorkbook, xDate, TYPES,
+  openContract: id => { const c = C.list.find(x => x.id === id); if (c) editContract(c); }, openJob: id => { const o = O.list.find(x => x.id === id); if (o) editOneOff(o); } };

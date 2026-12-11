@@ -855,3 +855,5 @@ tr.cnon td { background: color-mix(in srgb, var(--accent) 12%, transparent) } tr
 /* Jobs tab: edit in the list */
 .ooin { font-size: .88rem; padding: 4px 6px; min-height: 0 } textarea.ooin { width: 100%; min-width: 200px; resize: vertical } select.ooq.ooin[data-ooe] { max-width: 190px } input.ooin.small { width: 100% }
 select.ooq.st-amber { background: #fff4e0; border-color: #d08a1e }
+/* Customer profiles */
+.cucons { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 8px } .cucon { border: 1px solid var(--line); border-radius: 10px; padding: 10px } .cucon a { text-decoration: none }
