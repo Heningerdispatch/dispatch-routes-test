@@ -130,7 +130,7 @@ function start() {
   S.unsubs.push(startNektar({ backend, sites: () => S.sites, dialog, tkHead: () => coHeaderHTML(), tkPrint, company: () => S.company || {}, owner: () => /^jody\b/i.test(((meP() || {}).name || '').trim()) }));
   S.unsubs.push(startContracts({ backend, sites: () => S.sites, routes: () => (S.routes || []).filter(r => !r.archived), dialog, draw, tab: () => S.tab, me: () => S.me,
     loadVisits: async (a, b) => (await loadVisits(a, b)).inRange, count: (id, kind, vis) => svcInfo(id, null, kind, vis).count,
-    isCheck: v => { const r = routeById(v.routeId); return !!r && (r.plan === 'checks' || (r.plan === 'quick' && qjSvcs(r).includes('checks'))); } }));
+    isCheck: v => { const r = routeById(v.routeId); return !!r && (r.plan === 'checks' || (r.plan === 'quick' && qjSvcs(r).includes('checks') && (!r.bill || r.bill === 'contract'))); } }));
   initWeather({ sites: () => S.sites || {} });
   initJobHist({ backend, sub: u => S.unsubs.push(u), sites: () => S.sites || {}, isOwner: () => isOwner(meP()) || groupId(meP()) === 'safety', dialog, draw: () => draw(), tab: () => S.tab, me: () => S.me, pname });
   S.unsubs.push(startMsgs({ backend, app: 'office', me: () => S.me, people: () => S.people, pname, gcfg: () => S.gcfg, redraw: () => { if (S.tab === 'msgs' || S.tab === 'my') draw(); } }));
