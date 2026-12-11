@@ -255,16 +255,17 @@ function matchView(el, p) {
 }
 
 /* ---------- One-off jobs ---------- */
+const ooBadType = o => !OO_TYPES.includes(o.jobType || '');
 function oneOffView(el) {
   const q = O.q.trim().toLowerCase(), cnt = st => O.list.filter(o => o.status === st && !(st !== 'Closed' && o.bill === 'Invoiced - Final')).length;
-  const L = O.list.filter(o => (O.st === 'all' || (O.st === 'open' ? ooOpen(o) : O.st === 'ready' ? ooReady(o) : O.st === 'invoiced' ? !!o.bill : O.st === 'noaddr' ? ooNoAddr(o) : o.status === O.st))
+  const L = O.list.filter(o => (O.st === 'all' || (O.st === 'open' ? ooOpen(o) : O.st === 'ready' ? ooReady(o) : O.st === 'invoiced' ? !!o.bill : O.st === 'noaddr' ? ooNoAddr(o) : O.st === 'badtype' ? ooBadType(o) : o.status === O.st))
     && (!O.jt || o.jobType === O.jt) && (!q || [o.name, o.desc, o.jobCode, o.notes, o.terms, ooAddr(o)].join(' ').toLowerCase().includes(q)));
   const jts = [...new Set(O.list.map(o => o.jobType).filter(Boolean))].sort();
   const chip = (k, l, n) => `<button class="btn sm ${O.st === k ? 'primary' : ''}" data-oos="${esc(k)}" type="button">${esc(l)}${n != null ? ` (${n})` : ''}</button>`;
   el.innerHTML = `<div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><h2 style="margin:0">Jobs</h2><div class="row" style="gap:6px">
       <label class="btn">Import Job Tracker workbook<input type="file" id="ooImp" accept=".xlsx,.xlsm" hidden></label><button class="btn primary" id="ooNew" type="button">+ New job</button></div></div>
-    <p class="small muted">Quotes and extra work outside the monthly contracts, from quote to invoice. Change status and billing right in the list. <button class="link small" id="ooRules" type="button">Job entry rules</button> · ${O.list.length} jobs · ${O.list.filter(ooOpen).length} open · <b>${oneOffReady()} ready to invoice</b></p>
-    <div class="row" style="gap:6px;flex-wrap:wrap;margin:8px 0">${chip('open', 'Open', O.list.filter(ooOpen).length)}${chip('ready', 'Ready to invoice', oneOffReady())}${OO_STATUS.filter(x => x !== 'Ready to Invoice').map(x => chip(x, x, cnt(x))).join('')}${chip('invoiced', 'Invoiced', O.list.filter(o => o.bill).length)}${chip('all', 'All', O.list.length)}${O.list.some(ooNoAddr) ? chip('noaddr', '📍 Needs address', O.list.filter(ooNoAddr).length) : ''}</div>
+    <p class="small muted">Quotes and extra work outside the monthly contracts, from quote to invoice. Click into any box in the list to change it: it saves as soon as you move on. Tap the job name for the full job (site, address, dates). <button class="link small" id="ooRules" type="button">Job entry rules</button> · ${O.list.length} jobs · ${O.list.filter(ooOpen).length} open · <b>${oneOffReady()} ready to invoice</b></p>
+    <div class="row" style="gap:6px;flex-wrap:wrap;margin:8px 0">${chip('open', 'Open', O.list.filter(ooOpen).length)}${chip('ready', 'Ready to invoice', oneOffReady())}${OO_STATUS.filter(x => x !== 'Ready to Invoice').map(x => chip(x, x, cnt(x))).join('')}${chip('invoiced', 'Invoiced', O.list.filter(o => o.bill).length)}${chip('all', 'All', O.list.length)}${O.list.some(ooBadType) ? chip('badtype', '⚠ Fix job type', O.list.filter(ooBadType).length) : ''}${O.list.some(ooNoAddr) ? chip('noaddr', '📍 Needs address', O.list.filter(ooNoAddr).length) : ''}</div>
     <div class="row" style="gap:6px;flex-wrap:wrap;margin:0 0 8px;align-items:center"><label class="small" style="display:flex;gap:6px;align-items:center">Job type <select id="ooJT" style="width:auto"><option value="">All</option>${jts.map(x => `<option ${O.jt === x ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select></label>
       <input id="ooQ" type="search" placeholder="Search site, description, job code, notes" value="${esc(O.q)}" style="flex:1 1 220px;width:auto"></div>
     <div class="tscroll"><table class="t"><thead><tr><th>Property / site</th><th>Job type</th><th>Description</th><th>Billing terms</th><th>Status</th><th>Billing</th><th>Created</th></tr></thead><tbody id="ooRows">${ooRows(L)}</tbody></table></div>`;
@@ -276,15 +277,37 @@ function oneOffView(el) {
   $('#ooNew', el).onclick = () => editOneOff(null);
   $$('[data-oo]', el).forEach(b => b.onclick = () => editOneOff(O.list.find(o => o.id === b.dataset.oo)));
   const back = (sel, o, k) => { sel.value = o[k] || ''; };
+  $$('[data-ooe]', el).forEach(x => x.onchange = async () => { const o = O.list.find(j => j.id === x.dataset.id); if (!o) return; const k = x.dataset.ooe;
+    if (await ooSet(o, k, x.value)) { if (x.tagName === 'SELECT' && (k === 'jobType' || k === 'terms')) x.classList.remove('st-amber'); const old = x.querySelector('option[value=""]'); if (x.tagName === 'SELECT' && old && x.value) old.remove(); if (k === 'jobType') { const bad = [...x.options].find(op => op.textContent.startsWith('⚠')); if (bad && x.value !== bad.value) bad.remove(); } }
+    else x.value = o[k] || '';
+    if (k === 'jobCode' || k === 'client') redo(); });
   $$('[data-oost]', el).forEach(x => x.onchange = async () => { const o = O.list.find(j => j.id === x.dataset.oost); if (!(await ooQuick(o, { status: x.value }))) back(x, o, 'status'); });
   $$('[data-oobi]', el).forEach(x => x.onchange = async () => { const o = O.list.find(j => j.id === x.dataset.oobi); if (!(await ooQuick(o, { bill: x.value }))) back(x, o, 'bill'); });
   const r = $('#ooRules', el); if (r) r.onclick = () => CX.dialog('Job entry rules', `<ol>${OO_RULES.map(x => `<li style="margin:6px 0">${esc(x)}</li>`).join('')}</ol><p class="small muted">The app checks these when a job is saved and when its status or billing changes. A job that doesn’t pass opens so you can fill in what’s missing.</p>`, [{ label: 'Close', cls: 'primary' }]);
 }
 const ooTag = st => st === 'Ready to Invoice' ? 'amber' : st === 'Closed' ? 'grey' : st === 'Approved' || st === 'In Progress' ? 'green' : st === 'Complete - Pending Review' ? 'blue' : '';
+// In-list editing: job type and terms as dropdowns (an imported value that isn't on the list shows in amber so it can be fixed),
+// description, notes, job code and client right in the row. Each change saves on its own and is logged on the job.
+const inlSel = (o, k, list, lab) => { const v = o[k] || '', bad = v && !list.includes(v);
+  return `<select class="ooq ooin${bad || !v ? ' st-amber' : ''}" data-ooe="${k}" data-id="${esc(o.id)}" aria-label="${esc(lab)}">${!v ? '<option value="" selected>– pick –</option>' : ''}${bad ? `<option value="${esc(v)}" selected>⚠ ${esc(v)} (old: pick one)</option>` : ''}${list.map(x => `<option ${x === v ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>`; };
+async function ooSet(o, k, v) {
+  v = String(v || '').trim(); if ((o[k] || '') === v) return true;
+  if (k === 'desc' && !v) { toast('A job needs a description', 'bad'); return false; }
+  if (k === 'jobCode' && !v && OO_STATUS.indexOf(o.status) >= OO_STATUS.indexOf('Approved')) { toast('Approved and later jobs need a job code', 'bad'); return false; }
+  const patch = { [k]: k === 'jobCode' ? v.toUpperCase() : v, by: CX.me(), at: Date.now() };
+  if (k === 'jobCode' && v) { const st = codeSite(v); if (st && st.id !== o.siteId) { patch.siteId = st.id; if (!o.addr) patch.addr = siteAddr(st); } }
+  const lab = { jobType: 'Job type', terms: 'Billing terms', desc: 'Description', notes: 'Notes', jobCode: 'Job code', client: 'Client' }[k];
+  patch.log = [...(o.log || []), { by: CX.me(), at: Date.now(), note: `${lab}: ${patch[k] || '(blank)'}` }].slice(-30);
+  try { await CX.backend.update('oneoffs/' + o.id, patch); Object.assign(o, patch); toast(`${o.name}: ${lab.toLowerCase()} saved${patch.siteId ? ' · linked to ' + (CX.sites()[patch.siteId] || {}).name : ''}`); return true; } catch (e) { toast(errText(e), 'bad'); return false; }
+}
 function ooRows(L) {
+  const CN = clientNames();
   return L.map(o => `<tr><td style="text-align:left;min-width:200px">${o.client ? `<div class="small muted">${esc(o.client)}</div>` : ''}<button class="link" data-oo="${esc(o.id)}" type="button" style="text-align:left;padding-left:0"><b>${esc(o.name)}</b></button>
-    <div class="small">${ooAddr(o) ? '📍 ' + esc(ooAddr(o)) : '<span class="tag amber" title="Add an address or link an HL site" style="margin-left:0">No address</span>'}</div><div class="small muted">${o.siteId ? '🔗 ' : ''}${esc(o.jobCode || 'No job code')}</div></td><td class="small">${esc(o.jobType || '')}</td>
-    <td class="small" style="max-width:320px">${esc(o.desc || '')}${o.notes ? `<div class="muted">${esc(o.notes)}</div>` : ''}</td><td class="small">${esc(o.terms || '')}</td>
+    <div class="small">${ooAddr(o) ? '📍 ' + esc(ooAddr(o)) : '<span class="tag amber" title="Add an address or link an HL site" style="margin-left:0">No address</span>'}</div><div class="small row" style="gap:4px;flex-wrap:nowrap;margin-top:3px">${o.siteId ? '🔗' : ''}<input class="ooin" data-ooe="jobCode" data-id="${esc(o.id)}" value="${esc(o.jobCode || '')}" placeholder="Job code" aria-label="Job code" style="width:110px;text-transform:uppercase"></div>
+      <select class="ooin small" data-ooe="client" data-id="${esc(o.id)}" aria-label="Client" style="margin-top:3px;max-width:200px"><option value="">Client…</option>${CN.concat(o.client && !CN.includes(o.client) ? [o.client] : []).map(c => `<option ${c === o.client ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></td>
+    <td>${inlSel(o, 'jobType', OO_TYPES, 'Job type')}</td>
+    <td style="min-width:240px"><textarea class="ooin" data-ooe="desc" data-id="${esc(o.id)}" rows="2" aria-label="Description" placeholder="Description / scope">${esc(o.desc || '')}</textarea><input class="ooin small" data-ooe="notes" data-id="${esc(o.id)}" value="${esc(o.notes || '')}" placeholder="Notes" aria-label="Notes" style="margin-top:3px"></td>
+    <td>${inlSel(o, 'terms', OO_TERMS, 'Billing terms')}</td>
     <td><select class="ooq st-${ooTag(o.status) || 'none'}" data-oost="${esc(o.id)}" aria-label="Job status">${o.status ? '' : '<option value="" selected>– pick –</option>'}${OO_STATUS.map(x => `<option ${x === o.status ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>${dispTag(o)}</td>
     <td class="small"><select class="ooq ${o.bill ? 'st-green' : ''}" data-oobi="${esc(o.id)}" aria-label="Billing status"><option value="">Not invoiced</option>${OO_BILL.map(x => `<option ${x === o.bill ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>${o.invDate ? '<div class="muted">' + esc(day(ymdMs(o.invDate))) + '</div>' : ''}</td><td class="small">${o.created ? esc(day(ymdMs(o.created))) : ''}</td></tr>`).join('')
     || '<tr><td colspan="7" class="muted">No jobs here. Import the Job Tracker workbook, or add one.</td></tr>';
