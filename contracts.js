@@ -137,6 +137,8 @@ export function contractsTab(p) {
 
 /* ---------- Dashboard: a high-level look at contracts, jobs and billing ---------- */
 const mk = (d = new Date()) => mKey(d), prevMk = () => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 1); return mKey(d); };
+// The contract revenue tile is hidden for now (Jody's call). Set to true to show it again.
+const SHOW_VALUE = false;
 function dashView(el, p) {
   const mon = C.list.filter(c => MONTHLY.includes(c.type)), oth = C.list.filter(c => OTHER.includes(c.type)), now = Date.now(), today = new Date().toISOString().slice(0, 10);
   const open = O.list.filter(ooOpen), ready = O.list.filter(ooReady), quotes = O.list.filter(o => ['Estimating', 'Quote Sent'].includes(o.status)), working = O.list.filter(o => ['Approved', 'In Progress', 'Complete - Pending Review'].includes(o.status) && o.bill !== 'Invoiced - Final');
@@ -160,7 +162,7 @@ function dashView(el, p) {
   el.innerHTML = `<h2 style="margin:0 0 4px">Sales & Invoicing at a glance</h2><p class="small muted" style="margin:0 0 12px">Tap any number to open the list behind it.</p>
     <div class="sdgrid">
       ${tile('list:', mon.length, 'Monthly contracts', `${mon.filter(c => c.type === 'retainer').length} retainer · ${mon.filter(c => c.type === 'allin').length} all inclusive`)}
-      ${tile('list:', money(mon.reduce((a, c) => a + (+c.monthly || 0), 0)), 'Monthly contract value', 'per month, before extras')}
+      ${SHOW_VALUE ? tile('list:', money(mon.reduce((a, c) => a + (+c.monthly || 0), 0)), 'Monthly contract value', 'per month, before extras') : ''}
       ${tile('other:', oth.length, 'On call & misc', 'billed as used')}
       ${tile('oneoff:open', open.length, 'Open jobs', `${quotes.length} quoting · ${working.length} approved / in progress`)}
       ${tile('oneoff:ready', ready.length, 'Ready to invoice', 'jobs', ready.length ? 'amber' : '')}
