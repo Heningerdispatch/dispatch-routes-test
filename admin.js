@@ -918,7 +918,7 @@ function routeDetail(rid, eid) {
       ${acts ? `<div class="small noprint" style="margin-top:3px">${acts}</div>` : ''}</div><span></span></div>`;
   }).join('');
   const again = () => routeDetail(rid, eid);
-  const d = dialog(`${r.label} · ${st.done.length}/${st.stops.length} done`, body, [...(live ? [{ label: '✎ Pick sites & order', run: () => pickTonight(rid, eid) }, { label: '+ Add a site', run: () => addForm(r, again, ev) }, { label: '📝 Note to crew', run: () => noteForm(eid, rid, again) }] : []), ...(st.done.length ? [{ label: '🧾 Field tickets / FLHAs', run: () => printChooser(visitsOf(eid).filter(v => v.routeId === rid), `Field tickets · ${r.label} · ${ev.name}`) }] : []), { label: 'Close', cls: 'primary' }]);
+  const d = dialog(`${r.label} · ${st.done.length}/${st.stops.length} done`, body, [...(live && ev.quick ? [{ label: '✎ Rename', run: () => renameQuick(eid, again) }] : []), ...(live ? [{ label: '✎ Pick sites & order', run: () => pickTonight(rid, eid) }, { label: '+ Add a site', run: () => addForm(r, again, ev) }, { label: '📝 Note to crew', run: () => noteForm(eid, rid, again) }] : []), ...(st.done.length ? [{ label: '🧾 Field tickets / FLHAs', run: () => printChooser(visitsOf(eid).filter(v => v.routeId === rid), `Field tickets · ${r.label} · ${ev.name}`) }] : []), { label: 'Close', cls: 'primary' }]);
   $$('[data-close]', d).forEach(b => twoTap(b, 'Tap again to close it now', () => upd(b.dataset.close, { status: 'done', endMs: Date.now(), endBy: S.me, editedBy: S.me, editedMs: Date.now() }, rid, eid)));
   $$('[data-del]', d).forEach(b => twoTap(b, 'Tap again to delete this visit', () => backend.del('visits/' + b.dataset.del).then(() => { toast('Visit deleted'); again(); }).catch(e => toast(errText(e), 'bad'))));
   $$('[data-edit]', d).forEach(b => b.onclick = () => editVisit(b.dataset.edit, rid, eid));
@@ -931,6 +931,14 @@ function routeDetail(rid, eid) {
   $$('[data-move]', d).forEach(b => b.onclick = () => moveSite(rid, eid, b.dataset.move));
   $$('[data-scall]', d).forEach(b => b.onclick = () => callForm(b.dataset.scall, again));
   $$('[data-callok]', d).forEach(b => b.onclick = () => resolveCall(b.dataset.callok, again));
+}
+/* Rename a running quick job: the event and its route both carry the name (crews see it at the top of their app). */
+function renameQuick(eid, after) {
+  const ev = evById(eid); if (!ev) return; const rs = S.routes.filter(r => (ev.routes || []).includes(r.id) && r.temp);
+  dialog('Rename quick job', `<label class="f" for="rqN">Name</label><input id="rqN" value="${esc(ev.name || '')}"><p class="small muted">Crews see the new name right away. Tickets and reports use it too.</p>`, [{ label: 'Cancel', run: after }, { label: 'Save', cls: 'primary', run: async d => {
+    const name = $('#rqN').value.trim(); if (!name) return toast('Type a name', 'bad'); if (name === ev.name) { d.close(); return after && after(); }
+    try { await backend.batch([{ op: 'update', path: 'events/' + eid, data: { name, renamed: { from: ev.name || '', by: S.me, at: Date.now() } } }, ...rs.map(r => ({ op: 'update', path: 'routes/' + r.id, data: { label: name } }))]); toast('Renamed'); d.close(); if (after) after(); else drawNow(); } catch (e) { toast(errText(e), 'bad'); } } }]);
+  setTimeout(() => { const i = $('#rqN'); if (i) { i.focus(); i.select(); } }, 50);
 }
 /* Run only some of a route's sites, in a different order, for this event only (e.g. sanding: 20 of the 41 sites).
    Unticked sites are skipped with "Not on this run" (pick: true); the order is ev.mods[rid].order. The route itself never changes,
@@ -1080,7 +1088,7 @@ function events(p) {
   const prog = e => { let dn = 0, all = 0; for (const r of evRoutes(e)) { const st = routeStats(r, visitsOf(e.id), e); dn += st.done.length; all += st.stops.length; } return all ? `${dn} of ${all} sites done` : ''; };
   p.innerHTML = `${ooSetupHTML()}${crewTkHTML()}${run.length ? `<div class="card noprint" style="padding:10px 14px"><div class="small muted" style="margin-bottom:6px">Running now</div>${run.map(e => `<div class="drun" style="--dc:${DKIND[kindOf(e)][2]}"><div style="min-width:0"><b>${esc(e.name)}</b>${reasonTag(e)}
         <div class="muted small">${DKIND[kindOf(e)][0]} ${esc(DKIND[kindOf(e)][1])} · started ${esc(dayTime(e.startMs))}${e.callMs ? ' · crews start <b>' + esc(whenTxt(e.callMs)) + '</b>' : ''} · ${evRoutes(e).length} route${evRoutes(e).length === 1 ? '' : 's'}${prog(e) ? ' · <b>' + prog(e) + '</b>' : ''}</div></div>
-        <div class="row" style="gap:6px;flex-wrap:nowrap"><button class="btn sm" data-evd="${e.id}" type="button">Details</button><button class="btn sm danger" data-end="${e.id}" type="button">End</button></div></div>`).join('')}</div>` : ''}
+        <div class="row" style="gap:6px;flex-wrap:nowrap">${e.quick ? `<button class="btn sm" data-qjren="${e.id}" type="button">✎ Rename</button>` : ''}<button class="btn sm" data-evd="${e.id}" type="button">Details</button><button class="btn sm danger" data-end="${e.id}" type="button">End</button></div></div>`).join('')}</div>` : ''}
     <div class="small muted" style="margin:10px 0 6px">Send something out</div>
     <div class="dacts noprint">${ACT.map(([k, ic, t, sub, c]) => `<button type="button" class="dact ${pick === k ? 'on' : ''}" data-dpick="${k}" style="--dc:${c}"><b>${ic} ${esc(t)}</b><span>${esc(sub)}</span></button>`).join('')}</div>
     <div class="card dcard" id="evCard" style="--dc:${DKIND[isTouch ? 'touch' : 'routes'][2]}" ${pick === 'snow' || pick === 'touch' ? '' : 'hidden'}><div class="row" style="justify-content:space-between;align-items:flex-start">${dHead(isTouch ? 'touch' : 'routes', isTouch ? 'Site checks & touch-ups' : 'Snow event', isTouch ? 'Send routes back out to check each site and touch up (FLHA and photos at every site)' : 'Send out whole routes for a snow event')}<button class="btn sm" type="button" data-dclose>✕</button></div>
@@ -1125,6 +1133,7 @@ function events(p) {
       ensureVisits(id); S.viewEventId = null; S.dpick = null; S.tab = 'dash'; lsSet('dr-admin-tab', 'dash'); toast(callMs ? 'Job started · crews start ' + whenTxt(callMs) : 'Job started'); drawNow();
     } catch (e) { toast(errText(e), 'bad'); }
   });
+  $$('[data-qjren]', p).forEach(b => b.onclick = () => renameQuick(b.dataset.qjren));
   $$('[data-end]', p).forEach(b => twoTap(b, 'Tap again to end it', async () => {
     const ev = evById(b.dataset.end);
     // A quick job's route is only for that job: put it away when the job ends (it stays in that event's report).
