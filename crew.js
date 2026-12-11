@@ -731,9 +731,10 @@ function showCrew() {
   const ppl = S.people.filter(p => p.active !== false).sort((a, b) => (pre.has(b.id) - pre.has(a.id)) || a.name.localeCompare(b.name));
   $('#title').textContent = r.label;
   app.innerHTML = `${callBanner(S.event, r.id)}<h2>Who’s with you tonight?</h2><p class="muted small">${helping ? `You’re doing a site on ${esc(r.label)}. Tick anyone who’s with you.` : `${esc(r.label)}. Untick anyone who isn’t here and tick anyone filling in.`}</p>
-    <div class="checks">${ppl.map(p => `<label><input type="checkbox" value="${esc(p.id)}" ${pre.has(p.id) ? 'checked' : ''} ${p.id === me ? 'disabled' : ''}>${esc(p.name)}${p.id === me ? ' (you)' : ''}</label>`).join('')}</div>
-    <p><button class="btn primary full" id="crewGo" type="button">${helping ? 'Go to the site' : 'Start route'}</button></p>
-    ${helping ? '' : `<p><button class="btn full" id="crewLook" type="button">👀 Just looking (don’t sign on)</button></p>`}<p><button class="link" id="back" type="button">Pick a different route</button></p>`;
+    <div class="crewtop"><p style="margin:8px 0 6px"><button class="btn primary full" id="crewGo" type="button">${helping ? 'Go to the site' : 'Start route'}</button></p>
+    ${helping ? '' : `<p style="margin:0 0 6px"><button class="btn full" id="crewLook" type="button">👀 Just looking (don’t sign on)</button></p>`}</div>
+    <h3 style="margin:12px 0 4px">Who’s with you</h3><div class="checks">${ppl.map(p => `<label><input type="checkbox" value="${esc(p.id)}" ${pre.has(p.id) ? 'checked' : ''} ${p.id === me ? 'disabled' : ''}>${esc(p.name)}${p.id === me ? ' (you)' : ''}</label>`).join('')}</div>
+    <p><button class="link" id="back" type="button">Pick a different route</button></p>`;
   // Just looking: show the route read-only, without telling the office this phone's crew is on it.
   const look = () => { const id = r.id; lsSet(PICK, null); lsSet(HOME, null); preview = id; window.scrollTo(0, 0); render(); };
   if ($('#crewLook')) $('#crewLook').onclick = look;
