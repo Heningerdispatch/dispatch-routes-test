@@ -1883,7 +1883,7 @@ function jobCodesCard() {
 
 /* ---------- Field tickets: one page per site per visit, as proof of service (insurance, customers, with invoices) ----------
    Company name, address and logo come from Import & backup → Company details (settings/company). */
-const SVC_LONG = { landscape: 'Landscape maintenance', construction: 'Construction', touch: 'Site check & touch-up', plow: 'Snow plowing', drivelanes: 'Snow plowing (drive lanes)', sidewalk: 'Sidewalk snow clearing', sanding: 'Sanding / ice control', checks: 'Site inspection', melt: 'Ice melt application', other: 'Snow & ice service' };
+const SVC_LONG = { landscape: 'Landscape maintenance', construction: 'Construction', touch: 'Site check & touch-up', plow: 'Snow plowing', drivelanes: 'Snow plowing (drive lanes)', sidewalk: 'Sidewalk snow clearing', sanding: 'Sanding / ice control', checks: 'Site inspection', melt: 'Ice melt application', other: 'Other work' };
 const svcLines = r => !r ? [] : r.plan === 'drivelanes' ? [SVC_LONG.drivelanes] : r.plan === 'checks' ? [SVC_LONG.checks] : r.plan === 'day' ? [SVC_LONG.plow, SVC_LONG.sidewalk, SVC_LONG.sanding]
   : r.plan === 'quick' ? (qjSvcs(r).length ? qjSvcs(r).map(k => SVC_LONG[k] || k) : ['Snow & ice service']) : [SVC_LONG[r.plan] || PLANS[r.plan] && PLANS[r.plan].label || 'Snow & ice service'];
 /* One ticket per site per day. Ticket number: FT-date-site code, e.g. FT-261129-K7Q2 = field ticket, Nov 29 2026, that site.
