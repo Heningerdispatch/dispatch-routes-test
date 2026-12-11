@@ -1019,10 +1019,11 @@ function goTo(eventId, routeId, siteId) {
 
 /* ---------- Menu ---------- */
 // ‹ Back: out of a route you're only looking at, otherwise back to the home screen.
-$('#homeBtn').onclick = () => { if (onRoute()) return openHomePanel(); if (preview) { preview = null; } else view = 'home'; window.scrollTo(0, 0); render(); };
+$('#homeBtn').onclick = () => { if (onRoute()) return openHomePanel(); preview = null; view = 'home'; window.scrollTo(0, 0); render(); };
 // On the route: ☰ Home slides the home screen in from the left, over the route. ✕ (or tapping outside) slides it away and the route is
 // exactly as it was (same place on the page, nothing reloaded). Tapping a tile closes the panel and opens that thing.
-const onRoute = () => !!S.user && !preview && !['home', 'addr', 'profile', 'hosp', null].includes(view);
+// On a route = they actually picked one on this phone (just looking at a route doesn't count).
+const onRoute = () => !!S.user && !preview && !!lsGet(PICK, null) && !['home', 'addr', 'profile', 'hosp', null].includes(view);
 function openHomePanel() {
   let ov = $('#chPanel');
   if (!ov) { ov = document.createElement('div'); ov.id = 'chPanel'; ov.className = 'chpanel';
