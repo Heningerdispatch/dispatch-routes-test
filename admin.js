@@ -1250,8 +1250,12 @@ function quickJobCard() {
 }
 function qjListHTML() {
   if (!QJ.sites.length) return '<p class="small muted">No sites added yet.</p>';
-  return `<ol class="small" style="padding-left:20px">${QJ.sites.map((id, i) => { const s = S.sites[id] || { name: id };
-    return `<li style="margin:4px 0"><b>${esc(s.name)}</b> <span class="muted">${addrList(s.addresses).map(esc).join(' / ')}</span> <button class="link" data-qjrm="${i}" type="button">Remove</button></li>`; }).join('')}</ol>`;
+  // The order here is the order the crew goes in: move a site with ▲ ▼.
+  const n = QJ.sites.length;
+  return `<p class="small muted" style="margin:6px 0 2px">The crew goes in this order. Use ▲ ▼ to change it.</p><div class="qjseq">${QJ.sites.map((id, i) => { const s = S.sites[id] || { name: id };
+    return `<div class="qjrow"><span class="qjn">${i + 1}</span><div class="qjs"><b>${esc(s.name)}</b><div class="small muted">${addrList(s.addresses).map(esc).join(' / ')}</div></div>
+      <button class="btn sm" data-qjmv="${i}" data-d="-1" type="button" ${i === 0 ? 'disabled' : ''} aria-label="Move ${esc(s.name)} up">▲</button><button class="btn sm" data-qjmv="${i}" data-d="1" type="button" ${i === n - 1 ? 'disabled' : ''} aria-label="Move ${esc(s.name)} down">▼</button>
+      <button class="btn sm danger" data-qjrm="${i}" type="button" aria-label="Remove ${esc(s.name)}">✕</button></div>`; }).join('')}</div>`;
 }
 function qjHitsHTML() {
   const words = QJ.q.toLowerCase().split(/\s+/).filter(Boolean); if (!words.length) return '';
@@ -1268,6 +1272,7 @@ function wireQuickJob(p) {
     $('#qjHits').innerHTML = qjHitsHTML(); $('#qjList').innerHTML = qjListHTML();
     $$('[data-qjadd]', p).forEach(b => b.onclick = () => { QJ.sites.push(b.dataset.qjadd); refresh(); });
     $$('[data-qjrm]', p).forEach(b => b.onclick = () => { QJ.sites.splice(+b.dataset.qjrm, 1); refresh(); });
+    $$('[data-qjmv]', p).forEach(b => b.onclick = () => { const i = +b.dataset.qjmv, j = i + +b.dataset.d; if (j < 0 || j >= QJ.sites.length) return; [QJ.sites[i], QJ.sites[j]] = [QJ.sites[j], QJ.sites[i]]; refresh(); const nb = $(`[data-qjmv="${j}"][data-d="${b.dataset.d}"]`, p); (nb && !nb.disabled ? nb : $(`[data-qjmv="${j}"]`, p))?.focus(); });
   };
   $('#qjName').oninput = e => { QJ.name = e.target.value; };
   $('#qjSvc').onchange = e => { QJ.svc = e.target.value; };
