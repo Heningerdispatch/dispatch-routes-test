@@ -626,7 +626,7 @@ function routeCard(r, ev) {
   const tonight = ci ? ci.crew : own ? own.crew : null;
   const assigned = !r.temp && ev.assign && ev.assign[r.id];
   const crewLine = tonight && tonight.length
-    ? `<b>Crew:</b> ${esc(tonight.map(pname).join(', '))}${ci ? ` <span class="muted">· signed on ${t12(ci.at)}${ci.by && ci.crew.length > 1 ? ' on ' + esc(first(ci.by)) + '’s phone' : ''}</span>` : ''}`
+    ? `<b>Crew:</b> ${esc(tonight.map(pname).join(', '))}${ci ? (ci.by && !ci.crew.includes(ci.by) ? ` <span class="muted">· ${esc(first(ci.by))} opened this route ${t12(ci.at)} (not on this crew)</span>` : ` <span class="muted">· signed on ${t12(ci.at)}${ci.by && ci.crew.length > 1 ? ' on ' + esc(first(ci.by)) + '’s phone' : ''}</span>`) : ''}`
     : assigned && assigned.length ? `<b>Assigned:</b> ${esc(assigned.map(pname).join(', '))} <span class="muted">· not signed on yet</span>`
     : `<span class="muted">${r.temp ? 'Crew' : 'Usual crew'}: ${esc((r.members || []).map(pname).join(', ') || r.crewLabel || 'none set')}</span>`;
   const live = ev.active === true, started = !!ci || st.all.length > 0, call = callOf(ev, r.id), mach = machineOf(ev, r), ml = (ev.machines || {})[r.id];
