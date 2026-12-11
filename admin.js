@@ -522,8 +522,8 @@ const SVC = { plow: 'Plow', sidewalk: 'Sidewalk', sanding: 'Sanding' };
 // Other quick-job types: shown on tickets and reports, but not counted toward the monthly plow/sidewalk/sanding services.
 const QJ_EXTRA = { checks: 'Site check', melt: 'Apply ice melt' };
 // Quick job: what the crew is doing (task) and how it's billed, picked separately.
-const QJ_DESC = { plow: 'Parking lots and drive lanes', sidewalk: 'Walks, entrances and stairs', sanding: 'Sand / ice control on lots', melt: 'Ice melt on walks and entrances', checks: 'Inspect the site and report', other: 'Anything else snow and ice' };
-const QJ_TASKS = [['plow', 'Plowing'], ['sidewalk', 'Sidewalk clearing'], ['sanding', 'Sanding'], ['melt', 'Ice melt only'], ['checks', 'Site check'], ['other', 'Other snow & ice work']];
+const QJ_DESC = { plow: 'Parking lots and drive lanes', sidewalk: 'Walks, entrances and stairs', sanding: 'Sand / ice control on lots', melt: 'Ice melt on walks and entrances', checks: 'Inspect the site and report', other: 'Anything else' };
+const QJ_TASKS = [['plow', 'Plowing'], ['sidewalk', 'Sidewalk clearing'], ['sanding', 'Sanding'], ['melt', 'Ice melt only'], ['checks', 'Site check'], ['other', 'Other work']];
 const QJ_BILL = [['contract', 'Contract service: counts toward the monthly services'], ['extra', 'Extra billing: bill on top of the contract'], ['nocharge', 'No charge: call-back or warranty'], ['none', 'Not on a Contract - On Call Basis']];
 const BILL_NOTE = { extra: 'Extra service: billed separately', nocharge: 'No charge' };
 // A quick job can have more than one task (e.g. plow and sand): r.svcs, with r.svc = the first one for older screens.
