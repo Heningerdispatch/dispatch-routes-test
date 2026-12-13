@@ -10,7 +10,7 @@ import { initCtl, ctlTab, jhscTab, ctlAlerts, jhscAlerts } from './safetyctl.js'
 import { putFile, delFile } from './filestore.js';
 import { inspectHTML, wireInspect } from './safetyforms.js';
 import { initAudit, auditTab, auditNote } from './coraudit.js';
-import { initAcct, acctTab, codeTab, billsTab, acctCounts, acctNewHTML, wireAcctNew } from './accounting.js';
+import { initAcct, acctTab, codeTab, billsTab, acctCounts, acctNewHTML, wireAcctNew, lastStmtAt } from './accounting.js';
 import { initMyDay, myDayTab, calTab, newTaskCount, newTaskForm, newNoticeCount, noticesNewHTML, wireNotices } from './myday.js';
 import { startLock } from './applock.js';
 import { safetyDue, certExpiries } from './safetyforms.js';
@@ -21,7 +21,7 @@ import { header as pkHeader, printDoc as pkPrint, formTable } from './printkit.j
 const pkTable = pairs => formTable(pairs.map(([l, v]) => [l, esc(v)]));
 import { fmtPhone, registerSW, appLook, appSwitch, whoHTML } from './common.js';
 registerSW(); appLook('office'); appSwitch(document.getElementById('crewBtn'), 'office');
-import { timeFlags, timeLeaveAll, abHolidays as hols, LEAVE as LEAVE_K } from './timeclock.js';
+import { timeFlags, timeLeaveAll, abHolidays as hols, LEAVE as LEAVE_K, periodOf } from './timeclock.js';
 import { initPlan, planTab, planNote, planStats, auditCopies } from './improve.js';
 import { initOnboard, onbRender, onbViewing, onbCount, onbDash, startOnboard } from './onboarding.js';
 import { onbFacts } from './safetyforms.js';
@@ -40,7 +40,8 @@ import { startWO, woTab, openWO, wosFor, newWOForm, reportForm, preuseForm, prin
 import { maintFor } from './checklists.js';
 import { startNektar, fuelFor, historyCard, wireHistory, browse as nektarBrowse } from './nektar.js';
 import { initEstimates } from './estimates.js';
-import { contractsView, startContracts, meltBagKg, contractsTab, oneOffsToSetUp, oneOffSite, openOneOff, oneOffSent } from './contracts.js';
+import { initWorkflow, workflowHTML, wireWorkflow } from './workflow.js';
+import { contractsView, setContractsView, contractInvState, fuelAvgOf, oneOffReady, startContracts, meltBagKg, contractsTab, oneOffsToSetUp, oneOffSite, openOneOff, oneOffSent } from './contracts.js';
 import { GROUPS, GROUP_FLAGS, groupsCfg, groupId, groupOf, limitTxt, MODULES, isOwner, launchedOf, canUse, isPreview, setPv, levelOf, LEVEL_MODS } from './groups.js';
 import { startTickets, canEditTickets, editTicket, meltBags, addMissedVisit } from './ticketedit.js';
 
@@ -126,7 +127,8 @@ function start() {
   initAcct({ backend, unsubs: S.unsubs, sites: () => S.sites || {}, me: () => S.me, tab: () => S.tab, pname, draw, dialog, cardsOk, go: t => { S.tab = t; lsSet('dr-admin-tab', t); tabHome(baseTab(t)); window.scrollTo(0, 0); drawNowForce(); } });
   S.profiles = {}; S.unsubs.push(backend.watchList('profiles', [], l => { S.profiles = Object.fromEntries(l.map(d => [d.id, d])); }, () => {}));
   initMyDay({ isOwner: () => isOwner(meP()), alerts: () => (modOk('po') && cardsOk() ? acctNewHTML() : '') + (modOk('dispatch') ? crewTkHTML() : '') + (modOk('po') ? poBackHTML() : ''), wireAlerts: r => { wireAcctNew(r); wirePoBack(r); wireCrewTk(r); }, backend, unsubs: S.unsubs, me: () => S.me, person: meP, officePeople: () => S.people.filter(x => x.active !== false && (x.role === 'admin' || isOwner(x))).sort((x, y) => x.name.localeCompare(y.name)), tab: () => S.tab, draw, dialog, pname, go: t => { S.tab = t; lsSet('dr-admin-tab', t); tabHome(baseTab(t)); window.scrollTo(0, 0); drawNowForce(); },
-    tabs: () => navMods().filter(m => m.k !== 'my').flatMap(m => m.tabs.map(([k, l]) => [k, m.tabs.length > 1 ? `${m.label} · ${l}` : m.label])), defaultPins: myPins, flags: myFlags, dispatch: mySnow, calItems: myCal });
+    tabs: () => navMods().filter(m => m.k !== 'my').flatMap(m => m.tabs.map(([k, l]) => [k, m.tabs.length > 1 ? `${m.label} · ${l}` : m.label])), defaultPins: myPins, flags: myFlags, dispatch: mySnow, calItems: myCal, workflow: workflowHTML, wireWorkflow });
+  initWorkflow(wfCtx());
   S.unsubs.push(startAssets({ backend, me: () => S.me, people: () => S.people, pname, draw, pos: allPOs, changed: () => { if (S.tab === 'assets' || S.tab === 'wo') draw(); },
     wos: wosFor, shopHrs: assetShopHrs, fuel: fuelFor, openWO, newWO: newWOForm, report: reportForm, preuse: preuseForm, printBlank: a => printSheet(null, maintFor(a)), woHTML: woBlockHTML, woSheet: w => woSheetHTML(w), preSheet: r => preSheetHTML(r), company: () => S.company || {} }));
   S.unsubs.push(startNektar({ backend, sites: () => S.sites, dialog, tkHead: () => coHeaderHTML(), tkPrint, company: () => S.company || {}, owner: () => /^jody\b/i.test(((meP() || {}).name || '').trim()) }));
@@ -3766,6 +3768,23 @@ function myPins() {
   const g = groupOf(S.gcfg || groupsCfg(null), meP()).id, all = navMods().flatMap(m => m.tabs.map(([k]) => k));
   const want = { ops: ['dash', 'events', 'time', 'wo', 'fdash'], office: ['time', 'contracts', 'podash', 'sdash', 'people'], cfo: ['podash', 'poacct', 'contracts'], owner: ['dash', 'podash', 'fdash', 'sdash', 'time'], shop: ['wo', 'fdash', 'po'] }[g] || ['dash', 'events'];
   return want.filter(k => all.includes(k));
+}
+// My Day workflows (workflow.js): what the app can see, and where each item's "Open" goes.
+function wfCtx() {
+  const mk = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; }, lastMk = () => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; };
+  const cnt = (n, what) => ({ done: !n, txt: `${n} ${what}` });
+  const H = {
+    events: () => { const n = running().filter(e => (e.startMs || 0) < Date.now() - 12 * 36e5).length; return { done: !n, txt: `${n} still running from before` }; },
+    crewtk: () => cnt((S.crewTk || []).length, 'to check'), time: () => cnt((timeFlags() || {}).review || 0, 'to review'), wo: () => cnt(allWOs().filter(w => w.status === 'new').length, 'new'),
+    msgs: () => cnt(msgNewReplies() || 0, 'new replies'), poapp: () => cnt(poBadge() || 0, 'waiting'), code: () => cnt(acctCounts().code, 'waiting'), bills: () => cnt(acctCounts().bills, 'to enter'),
+    ready: () => cnt(oneOffReady(), 'ready'), cbinv: () => { const s2 = contractInvState(mk()); if (!s2.n) return null; return { done: s2.n > 0 && s2.d >= s2.n, txt: `${s2.d} of ${s2.n} invoiced` }; },
+    fuel: () => { const v = fuelAvgOf(lastMk()); return v != null ? { done: true } : { done: false, txt: 'not entered' }; },
+    ccup: () => { const a = lastStmtAt(), d = new Date(); d.setDate(1); d.setHours(0, 0, 0, 0); return a >= d.getTime() ? { done: true } : { done: false, txt: 'none uploaded this month' }; } };
+  return { backend, unsubs: S.unsubs, me: () => S.me, people: () => S.people, tab: () => S.tab, draw, dialog, isOwner: () => isOwner(meP()), period: ms => periodOf(ms),
+    hint: k => H[k] ? H[k]() : null,
+    goTo: g => { const [t, v, f] = g.split(':'); if (t === 'contracts' && v) setContractsView(v, f); S.tab = t; lsSet('dr-admin-tab', t); tabHome(baseTab(t)); window.scrollTo(0, 0); drawNowForce(); },
+    screens: () => [['my', 'My day'], ['dash', 'Dispatch: live dashboard'], ['events', 'Dispatch: events & field tickets'], ['time', 'Time Clock'], ['wo', 'Work orders'], ['fdash', 'Fleet dashboard'], ['msgs', 'Messages'], ['cal', 'Calendar'], ['po', 'Purchase orders'], ['pocode', 'PO coding review'], ['pobills', 'Bills'], ['poacct', 'Credit cards'],
+      ['contracts:oneoff', 'Jobs'], ['contracts:bill', 'Contract billing'], ['contracts:mend', 'Month-end billing'], ['contracts:est', 'Estimates'], ['contracts:rep', 'Billing reports'], ['reports', 'Reports Centre'], ['sdash', 'Safety dashboard'], ['sites', 'Address Book']] };
 }
 function myFlags() {
   const out = [], add = (n, label, go, color) => { if (n) out.push({ n, label, go, color }); };

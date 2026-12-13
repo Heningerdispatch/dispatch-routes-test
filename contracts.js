@@ -95,6 +95,10 @@ const ymdMs = s => { if (!s) return null; const [y, m, d] = s.split('-').map(Num
 export const contractsFor = siteId => C.list.filter(c => (c.siteIds || []).includes(siteId));
 
 export const contractsView = () => C.view;
+// For My Day workflows: open a part of Contracts & billing, and what the app can see about billing.
+export const setContractsView = (v, f) => { C.view = v; if (v === 'oneoff' && f) O.st = f; };
+export const contractInvState = mk => { const L = C.list.filter(c => ['retainer', 'allin', 'misc'].includes(c.type) && (c.billed || 'start') === 'start' && +c.monthly > 0); return { n: L.length, d: L.filter(c => (c.inv || {})[mk]).length }; };
+export const fuelAvgOf = mk => (C.cfg.fuelAvg || {})[mk];
 export function startContracts(ctx) {
   CX = ctx; C.unsubs.forEach(u => u()); C.unsubs = [];
   if (!C.month) { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 1); C.month = mKey(d); }
