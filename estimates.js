@@ -5,7 +5,7 @@
 // (equipment from the Alberta guide rates), materials at cost, then each section's work type adds its markup. The quote can show line items
 // with prices, sections with subtotals, or one price with the scope written out: picked for each quote.
 //
-//   meta/estimating = { labour: [{ id, name, rate }], crews: [{ id, name, labour: [{ r, n }], equip: [ids] }], equip: [{ id, name, rate, src }],
+//   estimates/_settings (office only, so crews never see rates or markups) = { labour: [{ id, name, rate }], crews: [{ id, name, labour: [{ r, n }], equip: [ids] }], equip: [{ id, name, rate, src }],
 //                       mats: [{ id, name, unit, cost, waste }], mk: { workType: % }, asm: [assembly], seq, saved, terms, incl, excl }
 //   assembly = { id, name, unit, wt, lab: [{ r, h }], eq: [{ r, h }], mat: [{ r, q }], sub, note }
 //   estimates/{id} = { no, title, client, siteId, addr, jobCode, status, date, valid, layout, cont, sections: [{ id, name, wt, opt, items: [item] }],
@@ -79,12 +79,12 @@ DEF.asm = [
 
 export function initEstimates(ctx) {
   X = ctx;
-  ctx.unsubs.push(ctx.backend.watch('meta/estimating', d => { E.cfg = d; if (ctx.view() === 'est') ctx.draw(); }, () => {}));
-  ctx.unsubs.push(ctx.backend.watchList('estimates', [], l => { E.list = l.sort((a, b) => String(b.no || '').localeCompare(String(a.no || ''))).map(e => E.cur && E.cur.id === e.id && E.dirty ? E.cur : e); if (ctx.view() === 'est' && !E.dirty) ctx.draw(); }, () => {}));
+  ctx.unsubs.push(ctx.backend.watch('estimates/_settings', d => { E.cfg = d; if (ctx.view() === 'est') ctx.draw(); }, () => {}));
+  ctx.unsubs.push(ctx.backend.watchList('estimates', [], l => { E.list = l.filter(e => e.id !== '_settings').sort((a, b) => String(b.no || '').localeCompare(String(a.no || ''))).map(e => E.cur && E.cur.id === e.id && E.dirty ? E.cur : e); if (ctx.view() === 'est' && !E.dirty) ctx.draw(); }, () => {}));
 }
 const cfg = () => ({ ...DEF, ...(E.cfg || {}), mk: { ...DEF.mk, ...((E.cfg || {}).mk || {}) } });
 const R = (c, kind, id) => (c[kind] || []).find(x => x.id === id);
-async function saveCfg(patch) { E.cfg = { ...cfg(), ...patch, saved: true }; try { await X.backend.set('meta/estimating', E.cfg); } catch (e) { toast(errText(e), 'bad'); } }
+async function saveCfg(patch) { E.cfg = { ...cfg(), ...patch, saved: true }; try { await X.backend.set('estimates/_settings', E.cfg); } catch (e) { toast(errText(e), 'bad'); } }
 
 /* ---------- The maths ---------- */
 // Rates: an estimate that has been sent uses the rates frozen at that moment.
