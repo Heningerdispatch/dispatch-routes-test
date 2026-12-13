@@ -1,7 +1,7 @@
 // Winter contracts and month-end contract billing (office app, Contracts tab).
 // A contract: customer, sites, season, monthly rate, type (retainer / all inclusive / on call / misc), and for each service:
 // included or extra, snowfall trigger, limit (per month or season) and extra rate. Plus fuel surcharge, holdback and invoice details.
-// Month-end billing counts each contract's services from HL field tickets and works out the monthly rate, extras, fuel and holdback.
+// Month-end billing counts each contract's services from HL field tickets and works out the monthly rate, extras and fuel (holdback is a note only: billed at 100%).
 // Imports the "Job Tracker" workbook (Recurring Billing, Service Limits, Client Sites tabs) so nothing is retyped.
 import { $, $$, esc, day, toast, errText, twoTap, slug, docWin } from './common.js';
 import { custView, startClients } from './clients.js';
@@ -538,7 +538,8 @@ export function billOf(c, mk, n, seasonUsed, xj = [], part = '') {
   }
   const sub = r2(monthly + extras), avg = (C.cfg.fuelAvg || {})[mk], fuel = c.fuel && avg != null && +avg > +c.fuel.thr ? r2(sub * c.fuel.pct / 100) : 0;
   if (c.fuel && avg == null) flags.push('Enter this month’s diesel average for the fuel surcharge');
-  const total = r2(sub + fuel), hold = c.holdback ? r2(total * c.holdback / 100) : 0;
+  // Holdback: billed at 100%, the customer pays less on their side. Shown as a note only, no math.
+  const total = r2(sub + fuel), hold = 0;
   return { monthly, extras: r2(extras), lines, flags, fuel, hold, total, due: r2(total - hold), counts: Object.fromEntries(SERVICES.map(([k]) => [k, cnt(k)])) };
 }
 async function runBilling() {
@@ -580,7 +581,7 @@ function outHTML() {
     ${rows.map(({ c, b, m }) => { const inv = (c.inv || {})[C.month], n = b.counts; return `<tr style="${b.flags.length && !inv ? 'background:var(--warn-bg)' : ''}"><td><button class="link" data-con="${c.id}" type="button"><b>${esc(c.name)}</b></button><div class="small muted">${esc(TYPES[c.type] || '')}${c.po ? ' · PO ' + esc(c.po) : ''}</div></td>
       <td class="small">${SERVICES.filter(([k]) => n[k]).map(([k, l]) => `${esc(l)} ${n[k]}${k === 'melt' ? ' kg' : ''}`).join(' · ') || '<span class="muted">nothing</span>'}</td><td>${money(b.monthly)}</td>
       <td class="small">${m && m.extras ? `<span class="muted">${money(m.extras)} on Month-end billing</span>` : ''}${b.flags.map(f => `<div style="color:#9a4a00">${esc(f)}</div>`).join('')}</td>
-      <td>${b.fuel ? money(b.fuel) : ''}</td><td><b>${money(b.total)}</b></td><td>${b.hold ? money(b.hold) + '<div class="small muted">due now ' + money(b.due) + '</div>' : ''}</td>
+      <td>${b.fuel ? money(b.fuel) : ''}</td><td><b>${money(b.total)}</b></td><td class="small muted">${c.holdback ? `${c.holdback}% (bill 100%)` : ''}</td>
       <td class="small">${inv ? `✓ ${esc(inv.qb || '')}<div class="muted">${esc(day(inv.at))}</div>` : ''}</td>
       <td style="white-space:nowrap"><button class="btn sm" data-adj="${c.id}" type="button">Adjust</button> ${inv ? '' : `<button class="btn sm primary" data-inv="${c.id}" type="button">Invoiced</button>`}</td></tr>`; }).join('')}</tbody></table></div>`).join('');
 }
@@ -603,8 +604,8 @@ function markInvoiced(id) {
 }
 function exportCsv() {
   const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
-  const head = ['Contract', 'Customer', 'Job code', 'Customer PO', 'Billed', 'Month', 'Monthly rate', 'Extras', 'Extras detail', 'Fuel surcharge', 'Total before GST', 'Holdback', 'Due now (before GST)', 'Attention / WCB', 'Invoice style', 'Needs a look', 'Invoiced', 'QB #'];
-  const rows = conRows().map(({ c, b }) => { const inv = (c.inv || {})[C.month]; return [c.name, c.customer, c.jobCode, c.po, BILLED[c.billed], C.month, b.monthly.toFixed(2), b.extras.toFixed(2), b.lines.join('; '), b.fuel.toFixed(2), b.total.toFixed(2), b.hold.toFixed(2), b.due.toFixed(2), c.attn, c.invStyle, b.flags.join('; '), inv ? 'Yes' : '', inv ? inv.qb : ''].map(q).join(','); });
+  const head = ['Contract', 'Customer', 'Job code', 'Customer PO', 'Billed', 'Month', 'Monthly rate', 'Extras', 'Extras detail', 'Fuel surcharge', 'Total before GST', 'Holdback % (note only)', 'Attention / WCB', 'Invoice style', 'Needs a look', 'Invoiced', 'QB #'];
+  const rows = conRows().map(({ c, b }) => { const inv = (c.inv || {})[C.month]; return [c.name, c.customer, c.jobCode, c.po, BILLED[c.billed], C.month, b.monthly.toFixed(2), b.extras.toFixed(2), b.lines.join('; '), b.fuel.toFixed(2), b.total.toFixed(2), c.holdback ? c.holdback + '%' : '', c.attn, c.invStyle, b.flags.join('; '), inv ? 'Yes' : '', inv ? inv.qb : ''].map(q).join(','); });
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['﻿' + [head.map(q).join(','), ...rows].join('\r\n')], { type: 'text/csv' })); a.download = `contract-billing-${C.month}.csv`; a.click();
 }
 
@@ -785,7 +786,7 @@ export function printInvoicing(list, what) {
   const sec = ([l, L]) => { const tot = L.reduce((a, c) => a + (+c.monthly || 0), 0);
     return `<section><h2><span>${esc(l)}</span><span>${L.length} contract${L.length === 1 ? '' : 's'}${tot ? ' · ' + money(tot) + ' monthly' : ''}</span></h2><table><colgroup><col class="c-ck"><col class="c-nm"><col class="c-mo"><col class="c-in"><col class="c-ex"><col class="c-tf"><col class="c-nt"><col class="c-iv"><col class="c-ii"></colgroup>
       <thead><tr><th></th><th>Customer / site</th><th class="n">Monthly</th><th>Included in monthly</th><th>Extra rates</th><th>Trigger · fuel</th><th>Notes</th><th>Invoice #</th><th>Init.</th></tr></thead><tbody>
-      ${L.sort((a, b) => a.name.localeCompare(b.name)).map(c => `<tr><td class="ck"><span class="box"></span></td><td><b>${esc(c.name)}</b><div class="m">${esc([c.jobCode, c.po ? 'PO ' + c.po : ''].filter(Boolean).join(' · '))}</div></td>
+      ${L.sort((a, b) => a.name.localeCompare(b.name)).map(c => `<tr><td class="ck"><span class="box"></span></td><td><b>${esc(c.name)}</b><div class="m">${esc([c.jobCode, c.po ? 'PO ' + c.po : '', c.holdback ? c.holdback + '% holdback (bill 100%)' : ''].filter(Boolean).join(' · '))}</div></td>
         <td class="n">${+c.monthly ? money(c.monthly) : '—'}</td><td>${esc(incl(c)) || '<span class="m">—</span>'}</td><td>${esc(extra(c)) || '<span class="m">—</span>'}</td>
         <td>${esc([c.trigger, c.fuel ? `fuel ${c.fuel.pct}% > $${(+c.fuel.thr).toFixed(2)}` : ''].filter(Boolean).join(' · '))}</td><td class="nt">${esc(c.notes || '')}</td><td class="wr"></td><td class="wr"></td></tr>`).join('')}</tbody></table></section>`; };
   const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Invoicing checklist ${esc(mon)}</title><style>
@@ -851,7 +852,7 @@ function mendHTML() {
   return `<div class="sdtiles" style="margin-bottom:10px"><div class="sdtile ${D.inv.length > invDone ? 'amber' : 'green'}"><b>${money(invT)}</b><span>${D.inv.length} propert${D.inv.length === 1 ? 'y' : 'ies'} to invoice · ${invDone} done</span></div><div class="sdtile blue"><b>${D.rows.length}</b><span>Sites with work</span></div><div class="sdtile"><b>${kgT} kg</b><span>Ice melt at ${melt.length} sites</span></div><div class="sdtile ${xjobs.length ? 'amber' : ''}"><b>${xjobs.length}</b><span>On-call & extra-billing jobs</span></div><div class="sdtile ${D.noCon.length + D.clean.length ? 'red' : ''}"><b>${D.noCon.length + D.clean.length}</b><span>To clean up</span></div></div>
   <div class="card"><h3 style="margin-top:0">Month-end invoices, by property</h3><p class="small muted" style="margin-top:0">One invoice per property for what goes over the contract, extra-billing and on-call jobs, and ice melt. Open the field tickets to match each line.</p>
     ${D.inv.length ? `<div class="tscroll"><table class="t"><thead><tr><th>Property</th><th>What to bill</th><th class="n">Fuel</th><th class="n">Total before GST</th><th>Invoiced</th><th></th></tr></thead><tbody>${D.inv.sort((a, b) => a.c.name.localeCompare(b.c.name)).map(({ c, m }) => { const iv = (c.xinv || {})[C.month];
-      return `<tr style="${m.flags.some(f => !/diesel/i.test(f)) && !iv ? 'background:var(--warn-bg)' : ''}"><td>${conLink(c)}<div class="small muted">${esc(siteNames(c))}${c.jobCode ? ' · ' + esc(c.jobCode) : ''}${c.po ? ' · PO ' + esc(c.po) : ''}</div></td>
+      return `<tr style="${m.flags.some(f => !/diesel/i.test(f)) && !iv ? 'background:var(--warn-bg)' : ''}"><td>${conLink(c)}<div class="small muted">${esc(siteNames(c))}${c.jobCode ? ' · ' + esc(c.jobCode) : ''}${c.po ? ' · PO ' + esc(c.po) : ''}${c.holdback ? ` · ${c.holdback}% holdback (bill 100%)` : ''}</div></td>
         <td class="small">${m.lines.map(l => `<div>${esc(l)}</div>`).join('')}${m.flags.map(f => `<div style="color:#9a4a00">⚠ ${esc(f)}</div>`).join('')}</td><td class="n">${m.fuel ? money(m.fuel) : ''}</td>
         <td class="n"><b>${money(m.total)}</b>${m.hold ? `<div class="small muted">holdback ${money(m.hold)} · due ${money(m.due)}</div>` : ''}</td><td class="small">${iv ? `✓ ${esc(iv.qb || '')}<div class="muted">${esc(day(iv.at))}</div>` : ''}</td>
         <td style="white-space:nowrap"><button class="btn sm" type="button" data-metk="${c.id}">🧾 Field tickets</button> ${iv ? '' : `<button class="btn sm primary" type="button" data-mexi="${c.id}">Invoiced</button>`}</td></tr>`; }).join('')}</tbody></table></div>` : '<p class="muted" style="margin:0">Nothing to bill on top of the contracts this month.</p>'}
@@ -897,7 +898,7 @@ function printBillingRun() {
     return `<section><h2><span>${esc(l)}</span><span>${L.length} contract${L.length === 1 ? '' : 's'} · ${money(t)} before GST</span></h2><table><colgroup><col class="c-ck"><col class="c-nm"><col class="c-dn"><col class="c-mo"><col class="c-ex"><col class="c-fu"><col class="c-to"><col class="c-iv"><col class="c-ii"></colgroup>
       <thead><tr><th></th><th>Customer / site</th><th>Done this month</th><th class="n">Monthly</th><th>Notes</th><th class="n">Fuel</th><th class="n">Total before GST</th><th>Invoice #</th><th>Init.</th></tr></thead><tbody>
       ${L.sort((a, b) => a.c.name.localeCompare(b.c.name)).map(({ c, b }) => { const inv = (c.inv || {})[C.month];
-        return `<tr><td class="ck">${inv ? '<span class="box on">✓</span>' : '<span class="box"></span>'}</td><td><b>${esc(c.name)}</b><div class="m">${esc([c.jobCode, c.po ? 'PO ' + c.po : ''].filter(Boolean).join(' · '))}</div>${c.notes ? `<div class="m nt">${esc(c.notes)}</div>` : ''}</td>
+        return `<tr><td class="ck">${inv ? '<span class="box on">✓</span>' : '<span class="box"></span>'}</td><td><b>${esc(c.name)}</b><div class="m">${esc([c.jobCode, c.po ? 'PO ' + c.po : '', c.holdback ? c.holdback + '% holdback (bill 100%)' : ''].filter(Boolean).join(' · '))}</div>${c.notes ? `<div class="m nt">${esc(c.notes)}</div>` : ''}</td>
         <td>${esc(done(b.counts || {})) || '<span class="m">nothing logged</span>'}</td><td class="n">${b.monthly ? money(b.monthly) : '—'}</td>
         <td>${b.flags.length ? b.flags.map(f => `<div class="fl">⚠ ${esc(f)}</div>`).join('') : '<span class="m">—</span>'}</td>
         <td class="n">${b.fuel ? money(b.fuel) : '—'}</td><td class="n"><b>${money(b.total)}</b>${b.hold ? `<div class="m">holdback ${money(b.hold)}<br>due ${money(b.due)}</div>` : ''}</td><td class="wr">${inv ? esc(inv.qb || '✓') : ''}</td><td class="wr"></td></tr>`; }).join('')}</tbody></table></section>`; };
