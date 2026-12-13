@@ -129,8 +129,11 @@ function start() {
     wos: wosFor, shopHrs: assetShopHrs, fuel: fuelFor, openWO, newWO: newWOForm, report: reportForm, preuse: preuseForm, printBlank: a => printSheet(null, maintFor(a)), woHTML: woBlockHTML, woSheet: w => woSheetHTML(w), preSheet: r => preSheetHTML(r), company: () => S.company || {} }));
   S.unsubs.push(startNektar({ backend, sites: () => S.sites, dialog, tkHead: () => coHeaderHTML(), tkPrint, company: () => S.company || {}, owner: () => /^jody\b/i.test(((meP() || {}).name || '').trim()) }));
   S.unsubs.push(startContracts({ backend, sites: () => S.sites, routes: () => (S.routes || []).filter(r => !r.archived), dialog, draw, tab: () => S.tab, me: () => S.me,
-    loadVisits: async (a, b) => (await loadVisits(a, b)).inRange, count: (id, kind, vis) => svcInfo(id, null, kind, vis).count,
-    isCheck: v => { const r = routeById(v.routeId); return !!r && (r.plan === 'checks' || (r.plan === 'quick' && qjSvcs(r).includes('checks') && (!r.bill || r.bill === 'contract'))); } }));
+    loadVisits: async (a, b) => (await loadVisits(a, b)).inRange, count: (id, kind, vis, oc) => svcInfo(id, null, kind, vis, oc).count,
+    isCheck: (v, oc) => { const r = routeById(v.routeId); return !!r && (r.plan === 'checks' || (r.plan === 'quick' && qjSvcs(r).includes('checks') && (!r.bill || r.bill === 'contract' || (oc && r.bill === 'none')))); },
+    // What a completed visit was, for Month-end billing: the job's name, its services and how the dispatcher said to bill it.
+    job: v => { const r = routeById(v.routeId); if (!r) return null; const q = r.plan === 'quick';
+      return { name: q ? r.label || 'Quick job' : `${(PLANS[r.plan] || {}).label || r.plan}${r.label ? ' · ' + r.label : ''}`, quick: q, plan: r.plan, svcs: q ? qjSvcs(r) : ({ day: ['plow', 'sidewalk', 'sanding'], drivelanes: ['plow'] }[r.plan] || [r.plan]), lines: svcLines(r), bill: q ? r.bill || 'contract' : 'contract' }; } }));
   initWeather({ sites: () => S.sites || {} });
   initJobHist({ backend, sub: u => S.unsubs.push(u), sites: () => S.sites || {}, isOwner: () => isOwner(meP()) || groupId(meP()) === 'safety', dialog, draw: () => draw(), tab: () => S.tab, me: () => S.me, pname });
   S.unsubs.push(startMsgs({ backend, app: 'office', me: () => S.me, people: () => S.people, pname, gcfg: () => S.gcfg, redraw: () => { if (S.tab === 'msgs' || S.tab === 'my' || String(S.tab).startsWith('time')) draw(); } }));
@@ -531,13 +534,14 @@ const QJ_BILL = [['contract', 'Contract service: counts toward the monthly servi
 const BILL_NOTE = { extra: 'Extra service: billed separately', nocharge: 'No charge' };
 // A quick job can have more than one task (e.g. plow and sand): r.svcs, with r.svc = the first one for older screens.
 const qjSvcs = r => r && r.svcs && r.svcs.length ? r.svcs : r && r.svc ? [r.svc] : [];
-const kindsOf = r => !r ? [] : r.svc !== undefined && r.plan === 'quick' ? (!r.bill || r.bill === 'contract' ? qjSvcs(r).filter(k => SVC[k]) : []) : ({ sidewalk: ['sidewalk'], plow: ['plow'], drivelanes: ['plow'], sanding: ['sanding'], day: ['plow', 'sidewalk', 'sanding'] }[r.plan] || []);
+// oc: an on-call contract also counts quick jobs billed "Not on a contract – on call".
+const kindsOf = (r, oc) => !r ? [] : r.svc !== undefined && r.plan === 'quick' ? (!r.bill || r.bill === 'contract' || (oc && r.bill === 'none') ? qjSvcs(r).filter(k => SVC[k]) : []) : ({ sidewalk: ['sidewalk'], plow: ['plow'], drivelanes: ['plow'], sanding: ['sanding'], day: ['plow', 'sidewalk', 'sanding'] }[r.plan] || []);
 const maxOf = (siteId, kind) => { const mm = (S.sites[siteId] || {}).monthMax; return mm && typeof mm === 'object' ? +mm[kind] || 0 : 0; };
-function svcInfo(siteId, eid, kind, vis = S.monthVis) {   // vis: that month's visits (reports pass older months)
+function svcInfo(siteId, eid, kind, vis = S.monthVis, oc = false) {   // vis: that month's visits (reports pass older months)
   const evs = {};   // eventId -> { t: first completed visit, full: had more than drive lanes }
   for (const v of vis) {
     if (v.siteId !== siteId || v.status !== 'done' || !evById(v.eventId)) continue;
-    const r = S.routes.find(x => x.id === v.routeId); if (!kindsOf(r).includes(kind)) continue;
+    const r = S.routes.find(x => x.id === v.routeId); if (!kindsOf(r, oc).includes(kind)) continue;
     const e = evs[v.eventId] = evs[v.eventId] || { t: Infinity, full: false };
     e.t = Math.min(e.t, v.startMs || 0); if (kind !== 'plow' || r.plan !== 'drivelanes') e.full = true;
   }

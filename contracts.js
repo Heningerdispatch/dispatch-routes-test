@@ -121,10 +121,11 @@ export function issuesOf(c) {
 export function contractsTab(p) {
   const nM = C.list.filter(c => MONTHLY.includes(c.type)).length, nO = C.list.filter(c => OTHER.includes(c.type)).length, nOO = O.list.filter(ooOpen).length, rdy = oneOffReady();
   const tb = (k, l) => `<button class="btn ${C.view === k ? 'primary' : ''}" data-cv="${k}" type="button">${l}</button>`;
-  p.innerHTML = `<div class="row" style="gap:6px;margin-bottom:10px;flex-wrap:wrap">${tb('dash', '📊 Dashboard')}${tb('list', `Monthly contracts (${nM})`)}${tb('other', `On call & misc (${nO})`)}${tb('oneoff', `Jobs (${nOO} open)${rdy ? ` <span class="tag amber" title="Ready to invoice">${rdy}</span>` : ''}`)}${tb('cust', '👥 Customers')}${tb('bill', 'Contract billing')}${tb('match', `🔗 Match to sites${matchCount() ? ` <span class="tag amber">${matchCount()}</span>` : ''}`)}</div><div id="cvBody"></div>`;
+  p.innerHTML = `<div class="row" style="gap:6px;margin-bottom:10px;flex-wrap:wrap">${tb('dash', '📊 Dashboard')}${tb('list', `Monthly contracts (${nM})`)}${tb('other', `On call & misc (${nO})`)}${tb('oneoff', `Jobs (${nOO} open)${rdy ? ` <span class="tag amber" title="Ready to invoice">${rdy}</span>` : ''}`)}${tb('cust', '👥 Customers')}${tb('bill', 'Contract billing')}${tb('mend', 'Month-end billing')}${tb('match', `🔗 Match to sites${matchCount() ? ` <span class="tag amber">${matchCount()}</span>` : ''}`)}</div><div id="cvBody"></div>`;
   $$('[data-cv]', p).forEach(b => b.onclick = () => { C.view = b.dataset.cv; C.type = ''; CX.draw(); });
   if (C.view === 'cust') return custView($('#cvBody', p));
   if (C.view === 'bill') return billingView($('#cvBody', p));
+  if (C.view === 'mend') return mendView($('#cvBody', p));
   if (C.view === 'match') return matchView($('#cvBody', p), p);
   if (C.view === 'oneoff') return oneOffView($('#cvBody', p));
   if (C.view === 'dash') return dashView($('#cvBody', p), p);
@@ -484,18 +485,26 @@ function editContract(c) {
 
 /* ---------- Month-end billing ---------- */
 function meltKg(v) { const m = v.melt; if (!m || m.amt == null) return 0; const a = +m.amt || 0; return m.unit === 'bags' ? a * bagKg() : m.unit === 'bins' ? a * 3 * bagKg() : m.unit === 'bin' ? a / 100 * 3 * bagKg() : a; }
+// On-call contracts also count quick jobs the dispatcher marked "on call". Ice melt counts on every visit except no-charge ones.
+const jobOf = v => (CX.job && CX.job(v)) || { name: 'Visit', svcs: [], lines: [], bill: 'contract' };
 function countsFor(c, vis) {
-  const n = Object.fromEntries(SERVICES.map(([k]) => [k, 0]));
+  const n = Object.fromEntries(SERVICES.map(([k]) => [k, 0])), oc = c.type === 'oncall';
   for (const id of c.siteIds || []) {
-    n.plow += CX.count(id, 'plow', vis); n.walk += CX.count(id, 'sidewalk', vis); n.sand += CX.count(id, 'sanding', vis);
-    n.safety += vis.filter(v => v.siteId === id && v.status === 'done' && CX.isCheck(v)).length;
-    n.melt += vis.filter(v => v.siteId === id && v.status === 'done').reduce((s, v) => s + meltKg(v), 0);
+    n.plow += CX.count(id, 'plow', vis, oc); n.walk += CX.count(id, 'sidewalk', vis, oc); n.sand += CX.count(id, 'sanding', vis, oc);
+    n.safety += vis.filter(v => v.siteId === id && v.status === 'done' && CX.isCheck(v, oc)).length;
+    n.melt += vis.filter(v => v.siteId === id && v.status === 'done' && jobOf(v).bill !== 'nocharge').reduce((s, v) => s + meltKg(v), 0);
   }
   n.melt = Math.round(n.melt * 10) / 10;
   return n;
 }
 const activeIn = (c, mk) => { const [y, m] = mk.split('-').map(Number), a = new Date(y, m - 1, 1).getTime(), b = new Date(y, m, 1).getTime(); return (!c.start || ymdMs(c.start) < b) && (!c.end || ymdMs(c.end) >= a); };
-export function billOf(c, mk, n, seasonUsed) {
+// Quick jobs the dispatcher marked "Extra billing": one per job per site, each service at the contract's rate, on top of the monthly.
+const XJ_SVC = { plow: 'plow', sidewalk: 'walk', sanding: 'sand', checks: 'safety' };
+export function extraJobs(c, vis) {
+  const seen = new Set();
+  return vis.filter(v => v.status === 'done' && (c.siteIds || []).includes(v.siteId) && jobOf(v).bill === 'extra').filter(v => { const k = v.eventId + '|' + v.siteId; if (seen.has(k)) return false; seen.add(k); return true; }).sort((a, b) => a.startMs - b.startMs);
+}
+export function billOf(c, mk, n, seasonUsed, xj = []) {
   const adj = ((c.adj || {})[mk]) || {}, cnt = k => (adj[k] != null ? +adj[k] : n[k]) || 0, lines = [], flags = [];
   const monthly = ['retainer', 'allin', 'misc'].includes(c.type) && activeIn(c, mk) ? +c.monthly || 0 : 0;
   let extras = 0;
@@ -515,6 +524,10 @@ export function billOf(c, mk, n, seasonUsed) {
       extras += bill * s.rate; lines.push(`${l} ${bill}${k === 'melt' ? ' kg' : ''}${s.inc && s.limit != null ? ` over ${s.limit}/${s.per === 'season' ? 'season' : 'month'}` : ''} × ${money(s.rate)}`);
     }
   }
+  for (const v of xj) { const j = jobOf(v), d = new Date(v.startMs).toLocaleDateString('en-CA', { month: 'short', day: 'numeric' });
+    for (const k of j.svcs) { if (k === 'melt') continue; const sk = XJ_SVC[k], sv = sk ? (c.svc || {})[sk] || {} : {};
+      if (!sk || sv.rate == null) { flags.push(`Extra billing ${d} (${j.name}): ${k === 'other' ? 'other work' : (SVC_N[sk] || [])[1] || k}, price it by hand`); continue; }
+      extras += +sv.rate; lines.push(`Extra billing ${d}: ${SVC_N[sk][1]} × ${money(sv.rate)}`); } }
   const sub = r2(monthly + extras), avg = (C.cfg.fuelAvg || {})[mk], fuel = c.fuel && avg != null && +avg > +c.fuel.thr ? r2(sub * c.fuel.pct / 100) : 0;
   if (c.fuel && avg == null) flags.push('Enter this month’s diesel average for the fuel surcharge');
   const total = r2(sub + fuel), hold = c.holdback ? r2(total * c.holdback / 100) : 0;
@@ -526,7 +539,8 @@ async function runBilling() {
     const [y, m] = C.month.split('-').map(Number), a = new Date(y, m - 1, 1).getTime(), b = new Date(y, m, 1).getTime();
     const seasonStart = new Date(m >= 7 ? y : y - 1, 6, 1).getTime();   // season counts from July 1
     const all = await CX.loadVisits(seasonStart, b), vis = all.filter(v => v.startMs >= a && v.startMs < b), before = all.filter(v => v.startMs < a);
-    C.out = C.list.filter(c => c.type === 'oncall' || activeIn(c, C.month)).map(c => { const n = countsFor(c, vis), su = countsFor(c, before); return { c, n, b: billOf(c, C.month, n, su) }; });
+    C.vis = vis; C.outMonth = C.month;
+    C.out = C.list.filter(c => c.type === 'oncall' || activeIn(c, C.month)).map(c => { const n = countsFor(c, vis), su = countsFor(c, before), xj = extraJobs(c, vis); return { c, n, xj, b: billOf(c, C.month, n, su, xj) }; });
   } catch (e) { toast(errText(e), 'bad'); C.out = null; }
   C.busy = false; CX.draw();
 }
@@ -783,6 +797,56 @@ export function printInvoicing(list, what) {
     ${groups.map(sec).join('')}</body></html>`;
   const w = docWin(); if (!w) return toast('Allow pop-ups for this page to print', 'bad');
   w.document.open(); w.document.write(html); w.document.close();
+}
+
+/* ---------- Month-end billing: every job by site, what goes over the retainers, ice melt, on-call and extra-billing jobs, and what to clean up ---------- */
+const BILL_TAG = { contract: ['Contract', 'green'], oncallc: ['On call contract', 'blue'], extra: ['Extra billing', 'amber'], nocharge: ['No charge', ''], none: ['On call · no contract', 'red'] };
+function mendData() {
+  const sites = CX.sites(), conOf = id => C.out.filter(x => (x.c.siteIds || []).includes(id)).map(x => x.c), vis = (C.vis || []).filter(v => v.status === 'done');
+  const by = {}; vis.forEach(v => (by[v.siteId] = by[v.siteId] || []).push(v));
+  const rows = Object.entries(by).map(([id, vs]) => { const cs = conOf(id), c = cs[0];
+    const jobs = []; vs.sort((a, b) => a.startMs - b.startMs).forEach(v => { const j = jobOf(v), k = v.eventId + '|' + (v.routeId || ''); let x = jobs.find(y => y.k === k);
+      if (!x) jobs.push(x = { k, v, j, kg: 0, bill: j.bill === 'contract' && c && c.type === 'oncall' ? 'oncallc' : j.bill === 'none' && c && c.type === 'oncall' ? 'oncallc' : j.bill }); x.kg += meltKg(v); });
+    return { id, s: sites[id] || { name: 'Unknown site' }, c, cs, jobs, kg: Math.round(jobs.filter(x => x.bill !== 'nocharge').reduce((a, x) => a + x.kg, 0) * 10) / 10 }; })
+    .sort((a, b) => String(a.s.name).localeCompare(String(b.s.name)));
+  return { rows, over: C.out.filter(x => ['retainer', 'allin'].includes(x.c.type) && (x.b.extras > 0 || x.b.flags.length)), noCon: rows.filter(r => !r.c),
+    clean: C.out.filter(x => (x.c.siteIds || []).some(id => by[id])).map(x => ({ c: x.c, why: [...issuesOf(x.c), ...x.b.flags.filter(f => !/diesel/i.test(f))] })).filter(x => x.why.length) };
+}
+function mendView(el) {
+  const months = Array.from({ length: 8 }, (_, i) => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - i + 1); return mKey(d); });
+  const ready = C.out && C.vis && C.outMonth === C.month;
+  el.innerHTML = `<div class="row" style="gap:10px;flex-wrap:wrap;align-items:flex-end"><label>Month<select id="meM" style="width:auto">${months.map(k => `<option value="${k}" ${k === C.month ? 'selected' : ''}>${esc(mName(k))}</option>`).join('')}</select></label>
+    <button class="btn go" id="meGo" type="button">${ready ? 'Recalculate' : 'Work it out'}</button>${ready ? '<button class="btn" id="meCsv" type="button">Export every job (CSV)</button>' : ''}</div>
+    <p class="small muted" style="margin:6px 0 10px">Everything the crews finished this month, site by site, with how each job is billed. Quick jobs follow the billing the dispatcher picked. Monthly contract totals are on <b>Contract billing</b>.</p>
+    <div id="meOut">${C.busy ? '<p class="muted">Counting visits…</p>' : ready ? mendHTML() : '<p class="muted">Pick the month and tap <b>Work it out</b>.</p>'}</div>`;
+  $('#meM').onchange = () => { C.month = $('#meM').value; C.out = null; CX.draw(); };
+  $('#meGo').onclick = runBilling;
+  if ($('#meCsv')) $('#meCsv').onclick = mendCsv;
+  $$('[data-con]', el).forEach(b => b.onclick = () => editContract(C.list.find(c => c.id === b.dataset.con)));
+  $$('[data-meall]', el).forEach(b => b.onclick = () => { const open = b.dataset.meall === '1'; $$('details.mesite', el).forEach(d => d.open = open); });
+}
+const dd = ms => new Date(ms).toLocaleDateString('en-CA', { weekday: 'short', month: 'short', day: 'numeric' });
+function mendHTML() {
+  const D = mendData(), xjobs = D.rows.flatMap(r => r.jobs.filter(j => ['extra', 'none', 'oncallc'].includes(j.bill)).map(j => ({ r, j })));
+  const melt = D.rows.filter(r => r.kg), kgT = Math.round(melt.reduce((a, r) => a + r.kg, 0) * 10) / 10, overT = D.over.reduce((a, x) => a + x.b.extras, 0);
+  const conLink = c => c ? `<button class="link small" type="button" data-con="${c.id}">${esc(c.name)}</button>` : '<span class="tag red">No contract</span>';
+  const tag = b => { const t = BILL_TAG[b] || [b, '']; return `<span class="tag ${t[1]}">${esc(t[0])}</span>`; };
+  const meltCell = r => { const m = r.c && (r.c.svc || {}).melt; return !r.c ? 'price by hand' : !m ? '<span style="color:#9a4a00">no ice melt rate on the contract</span>' : m.inc && m.limit == null && r.c.type !== 'oncall' ? 'included' : m.rate != null ? `${money(m.rate)}/kg = <b>${money(r.kg * m.rate)}</b>${m.inc && m.limit != null ? ` <span class="muted">(${m.limit} kg included)</span>` : ''}` : esc(m.text || 'no rate'); };
+  return `<div class="sdtiles" style="margin-bottom:10px"><div class="sdtile blue"><b>${D.rows.length}</b><span>Sites with work</span></div><div class="sdtile ${D.over.length ? 'amber' : ''}"><b>${money(overT)}</b><span>Over the retainers (${D.over.length})</span></div><div class="sdtile"><b>${kgT} kg</b><span>Ice melt at ${melt.length} sites</span></div><div class="sdtile ${xjobs.length ? 'amber' : ''}"><b>${xjobs.length}</b><span>On-call & extra-billing jobs</span></div><div class="sdtile ${D.noCon.length + D.clean.length ? 'red' : ''}"><b>${D.noCon.length + D.clean.length}</b><span>To clean up</span></div></div>
+  <div class="card"><h3 style="margin-top:0">Over the retainer</h3>${D.over.length ? `<div class="tscroll"><table class="t"><thead><tr><th>Contract</th><th>Done this month</th><th>What goes over</th><th class="n">Extra $</th></tr></thead><tbody>${D.over.map(({ c, b }) => `<tr><td>${conLink(c)}<div class="small muted">${esc(TYPES[c.type] || '')}</div></td><td class="small">${SERVICES.filter(([k]) => b.counts[k]).map(([k, l]) => `${esc(l)} ${b.counts[k]}${k === 'melt' ? ' kg' : ''}`).join(' · ')}</td><td class="small">${esc(b.lines.join('; '))}${b.flags.map(f => `<div style="color:#9a4a00">${esc(f)}</div>`).join('')}</td><td class="n"><b>${money(b.extras)}</b></td></tr>`).join('')}</tbody></table></div>` : '<p class="muted" style="margin:0">Nothing over the retainers this month.</p>'}</div>
+  <div class="card"><h3 style="margin-top:0">Ice melt · ${kgT} kg</h3>${melt.length ? `<div class="tscroll"><table class="t"><thead><tr><th>Site</th><th>Contract</th><th class="n">Kg</th><th>To bill</th></tr></thead><tbody>${melt.map(r => `<tr><td><b>${esc(r.s.name)}</b>${r.s.jobCode ? ` <span class="small muted">${esc(r.s.jobCode)}</span>` : ''}</td><td>${conLink(r.c)}</td><td class="n">${r.kg}</td><td class="small">${meltCell(r)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted" style="margin:0">No ice melt logged.</p>'}</div>
+  <div class="card"><h3 style="margin-top:0">On-call & extra-billing jobs</h3>${xjobs.length ? `<div class="tscroll"><table class="t"><thead><tr><th>Date</th><th>Site</th><th>Job</th><th>Done</th><th>Billing</th><th>Contract</th></tr></thead><tbody>${xjobs.map(({ r, j }) => `<tr><td style="white-space:nowrap">${esc(dd(j.v.startMs))}</td><td><b>${esc(r.s.name)}</b></td><td class="small">${esc(j.j.name)}</td><td class="small">${esc(j.j.lines.join(', '))}${j.kg ? ` · ${Math.round(j.kg * 10) / 10} kg melt` : ''}</td><td>${tag(j.bill)}</td><td>${conLink(r.c)}</td></tr>`).join('')}</tbody></table></div><p class="small muted" style="margin:6px 0 0">Extra-billing jobs on a contract are priced at its rates and added on Contract billing. On-call jobs with no contract are priced by hand.</p>` : '<p class="muted" style="margin:0">None this month.</p>'}</div>
+  ${D.noCon.length || D.clean.length ? `<div class="card"><h3 style="margin-top:0">To clean up</h3><p class="small muted" style="margin-top:0">Fix these and the tallies above fill in on their own.</p>
+    ${D.noCon.length ? `<p><b>Work at sites with no contract (${D.noCon.length})</b></p><ul class="tclist">${D.noCon.map(r => `<li>${esc(r.s.name)}${r.s.jobCode ? ` · ${esc(r.s.jobCode)}` : ''} · ${r.jobs.length} job${r.jobs.length > 1 ? 's' : ''}</li>`).join('')}</ul>` : ''}
+    ${D.clean.length ? `<p><b>Contracts that need fixing (${D.clean.length})</b></p><ul class="tclist">${D.clean.map(x => `<li>${conLink(x.c)}: ${esc(x.why.join(' · '))}</li>`).join('')}</ul>` : ''}</div>` : ''}
+  <div class="card"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:6px"><h3 style="margin:0">Every job, by site</h3><div class="row" style="gap:6px"><button class="btn sm" type="button" data-meall="1">Open all</button><button class="btn sm" type="button" data-meall="0">Close all</button></div></div>
+    ${D.rows.map(r => `<details class="mesite"><summary><b>${esc(r.s.name)}</b>${r.s.jobCode ? ` <span class="small muted">${esc(r.s.jobCode)}</span>` : ''} · ${r.jobs.length} job${r.jobs.length > 1 ? 's' : ''}${r.kg ? ` · ${r.kg} kg melt` : ''} · ${r.c ? esc(r.c.name) : '<span class="tag red">No contract</span>'}${r.jobs.some(j => j.bill !== 'contract') ? ' ' + [...new Set(r.jobs.filter(j => j.bill !== 'contract').map(j => j.bill))].map(tag).join(' ') : ''}</summary>
+      <table class="t"><tbody>${r.jobs.map(j => `<tr><td style="white-space:nowrap">${esc(dd(j.v.startMs))}</td><td class="small">${esc(j.j.name)}</td><td class="small">${esc(j.j.lines.join(', '))}${j.kg ? ` · ${Math.round(j.kg * 10) / 10} kg melt` : ''}</td><td>${tag(j.bill)}</td></tr>`).join('')}</tbody></table></details>`).join('') || '<p class="muted">No completed visits this month.</p>'}</div>`;
+}
+function mendCsv() {
+  const D = mendData(), q = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const rows = [['Date', 'Site', 'Job code', 'Contract', 'Job', 'Services', 'Ice melt kg', 'Billing']].concat(D.rows.flatMap(r => r.jobs.map(j => [new Date(j.v.startMs).toLocaleDateString('en-CA'), r.s.name, r.s.jobCode || '', r.c ? r.c.name : 'No contract', j.j.name, j.j.lines.join(', '), j.kg ? Math.round(j.kg * 10) / 10 : '', (BILL_TAG[j.bill] || [j.bill])[0]])));
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([rows.map(r => r.map(q).join(',')).join('\n')], { type: 'text/csv' })); a.download = `Month-end billing ${C.month}.csv`; a.click();
 }
 
 /* ---------- Billing run sheet (legal, landscape): this month's work per contract and what to invoice ----------
