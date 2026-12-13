@@ -131,6 +131,10 @@ function start() {
   S.unsubs.push(startContracts({ backend, sites: () => S.sites, routes: () => (S.routes || []).filter(r => !r.archived), dialog, draw, tab: () => S.tab, me: () => S.me,
     loadVisits: async (a, b) => (await loadVisits(a, b)).inRange, count: (id, kind, vis, oc) => svcInfo(id, null, kind, vis, oc).count,
     isCheck: (v, oc) => { const r = routeById(v.routeId); return !!r && (r.plan === 'checks' || (r.plan === 'quick' && qjSvcs(r).includes('checks') && (!r.bill || r.bill === 'contract' || (oc && r.bill === 'none')))); },
+    openTickets: (vs, title) => openTickets(vs, title),
+    // Sales & Invoicing → Reports: open a Reports Centre report set to that month.
+    openReport: (type, mk) => { const [y, m] = mk.split('-').map(Number); RP.type = type; lsSet('dr-rp-type', type); RP.month = mk; RP.from = dateVal(new Date(y, m - 1, 1)); RP.to = dateVal(new Date(y, m, 0)); RP.out = null; S.tab = 'reports'; lsSet('dr-admin-tab', 'reports'); tabHome('reports'); window.scrollTo(0, 0); drawNowForce(); },
+    reportTypes: () => rtypes().map(r => [r[0], r[1], r[2]]),
     // What a completed visit was, for Month-end billing: the job's name, its services and how the dispatcher said to bill it.
     job: v => { const r = routeById(v.routeId); if (!r) return null; const q = r.plan === 'quick';
       return { name: q ? r.label || 'Quick job' : `${(PLANS[r.plan] || {}).label || r.plan}${r.label ? ' · ' + r.label : ''}`, quick: q, plan: r.plan, svcs: q ? qjSvcs(r) : ({ day: ['plow', 'sidewalk', 'sanding'], drivelanes: ['plow'] }[r.plan] || [r.plan]), lines: svcLines(r), bill: q ? r.bill || 'contract' : 'contract' }; } }));
