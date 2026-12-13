@@ -166,7 +166,7 @@ function start() {
   // Onboarding holds HR items (contacts, property, payroll deductions): only people with Admin access see it inside Safety.
   Object.defineProperty(sctx, 'onb', { get: () => modOk('admin') ? onbApi : null, configurable: true });
   sctx.planNote = planNote; sctx.planStats = planStats; sctx.planCopies = auditCopies;
-  sctx.safetyMeta = safetyMeta; initSafety(sctx); initDocs(sctx); initCtl(sctx); initAudit(sctx); initOnboard(sctx); initPlan(sctx);
+  sctx.safetyMeta = safetyMeta; sctx.safetyLive = () => !!launchedOf(S.gmeta).sforms; initSafety(sctx); initDocs(sctx); initCtl(sctx); initAudit(sctx); initOnboard(sctx); initPlan(sctx);
   setInterval(() => { if (S.tab === 'dash' || S.tab.startsWith('time')) draw(); }, 60000);
 }
 const running = () => S.events.filter(e => e.active === true).sort((a, b) => (a.startMs || 0) - (b.startMs || 0));
