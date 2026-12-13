@@ -55,8 +55,8 @@ export function billsTab(p) {
 }
 
 /* ---------- Statements list + upload ---------- */
-// Statement history: one row per card per month, newest first, with year and card filters. New = uploaded by someone else and not opened by you yet.
-const isNew = st => st.by !== X.me() && !(st.seenBy || []).includes(X.me()) && (st.at || 0) > Date.now() - 60 * DAY;
+// Statement history: one row per card per month, newest first, with year and card filters. New = not opened (or Got it) by you yet, the uploader included, as their own reminder.
+const isNew = st => st.status !== 'exported' && !(st.seenBy || []).includes(X.me()) && (st.at || 0) > Date.now() - 60 * DAY;
 const monOf = st => (st.to || st.from || ymd(st.at || Date.now())).slice(0, 7);
 function stmtList(B) {
   const yrs = [...new Set(A.stmts.map(st => monOf(st).slice(0, 4)))].sort().reverse(), cards = [...new Set(A.stmts.map(st => st.cardName || 'Card'))].sort();
@@ -76,7 +76,7 @@ function stmtList(B) {
   if ($('#ccYr', B)) $('#ccYr', B).onchange = e => { A.yr = e.target.value; X.draw(); };
   if ($('#ccCard', B)) $('#ccCard', B).onchange = e => { A.card = e.target.value; X.draw(); };
 }
-// My Day (people who do the books): a new statement someone else uploaded. Opening it or tapping Got it clears it for you.
+// My Day (Owner, CFO, Office Manager): a new statement, also for whoever uploaded it. Opening it or tapping Got it clears it for you.
 const seen = st => X.backend.set('acct/' + st.id, { seenBy: [...new Set([...(st.seenBy || []), X.me()])] }, { merge: true }).catch(() => {});
 export function acctNewHTML() {
   const L = A.stmts.filter(isNew); if (!L.length) return '';
@@ -123,7 +123,7 @@ async function cardFor(last4, holder) {
 }
 async function create(cid, c, from, to, file, lines, quiet) {
   const ds = lines.map(l => l.date).filter(Boolean).sort();
-  const s = { card: cid, cardName: c ? c.name + (c.last4 ? ' ••' + c.last4 : '') : 'Credit card', from: from || ds[0] || '', to: to || ds[ds.length - 1] || '', file, status: 'review', at: Date.now(), by: X.me(), seenBy: [X.me()],
+  const s = { card: cid, cardName: c ? c.name + (c.last4 ? ' ••' + c.last4 : '') : 'Credit card', from: from || ds[0] || '', to: to || ds[ds.length - 1] || '', file, status: 'review', at: Date.now(), by: X.me(), seenBy: [],
     lines: lines.map(l => ({ id: nid(), date: l.date, desc: l.desc, payee: payeeOf(l.desc), amt: r2(l.amt), gl: '', gst: '', job: '', memo: '', poId: '', ok: false })) };
   autoFill(s, false);
   const id = 'stmt-' + nid(); await X.backend.set('acct/' + id, s); A.stmts = [{ id, ...s }, ...A.stmts]; if (!quiet) { A.sel = id; X.draw(); toast(`${s.lines.length} lines read`); }
@@ -249,7 +249,8 @@ function missingPOs(s) {
 }
 const addDays = (k, n) => { const d = new Date(k + 'T12:00'); d.setDate(d.getDate() + n); return ymd(d.getTime()); };
 function review(p, s) {
-  if (!(s.seenBy || []).includes(X.me())) { s.seenBy = [...(s.seenBy || []), X.me()]; seen(s); }
+  // Opening it clears the alert for others; the uploader keeps theirs until Got it or it's sent to QuickBooks.
+  if (s.by !== X.me() && !(s.seenBy || []).includes(X.me())) { s.seenBy = [...(s.seenBy || []), X.me()]; seen(s); }
   const L = s.lines || [], codes = jobCodes(), ok = L.filter(l => l.ok).length, ex = s.status === 'exported';
   const show = L.filter(l => A.f === 'all' || (A.f === 'todo' ? !l.ok : A.f === 'nogl' ? !l.gl : A.f === 'nopo' ? !l.poId : true));
   const tot = L.reduce((a, l) => a + l.amt, 0), gstT = r2(L.reduce((a, l) => a + (+l.gst || 0), 0));
