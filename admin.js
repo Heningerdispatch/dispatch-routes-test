@@ -39,7 +39,8 @@ import { startInv, invTab } from './inventory.js';
 import { startWO, woTab, openWO, wosFor, newWOForm, reportForm, preuseForm, printSheet, allWOs, assetShopHrs, rrDefault } from './workorders.js';
 import { maintFor } from './checklists.js';
 import { startNektar, fuelFor, historyCard, wireHistory, browse as nektarBrowse } from './nektar.js';
-import { startContracts, meltBagKg, contractsTab, oneOffsToSetUp, oneOffSite, openOneOff, oneOffSent } from './contracts.js';
+import { initEstimates } from './estimates.js';
+import { contractsView, startContracts, meltBagKg, contractsTab, oneOffsToSetUp, oneOffSite, openOneOff, oneOffSent } from './contracts.js';
 import { GROUPS, GROUP_FLAGS, groupsCfg, groupId, groupOf, limitTxt, MODULES, isOwner, launchedOf, canUse, isPreview, setPv, levelOf, LEVEL_MODS } from './groups.js';
 import { startTickets, canEditTickets, editTicket, meltBags, addMissedVisit } from './ticketedit.js';
 
@@ -139,6 +140,7 @@ function start() {
     // What a completed visit was, for Month-end billing: the job's name, its services and how the dispatcher said to bill it.
     job: v => { const r = routeById(v.routeId); if (!r) return null; const q = r.plan === 'quick';
       return { name: q ? r.label || 'Quick job' : `${(PLANS[r.plan] || {}).label || r.plan}${r.label ? ' · ' + r.label : ''}`, quick: q, plan: r.plan, svcs: q ? qjSvcs(r) : ({ day: ['plow', 'sidewalk', 'sanding'], drivelanes: ['plow'] }[r.plan] || [r.plan]), lines: svcLines(r), bill: q ? r.bill || 'contract' : 'contract' }; } }));
+  initEstimates({ backend, unsubs: S.unsubs, sites: () => S.sites || {}, me: () => S.me, pname, dialog, draw, company: () => S.company || {}, view: () => S.tab === 'contracts' ? contractsView() : '' });
   initWeather({ sites: () => S.sites || {} });
   initJobHist({ backend, sub: u => S.unsubs.push(u), sites: () => S.sites || {}, isOwner: () => isOwner(meP()) || groupId(meP()) === 'safety', dialog, draw: () => draw(), tab: () => S.tab, me: () => S.me, pname });
   S.unsubs.push(startMsgs({ backend, app: 'office', me: () => S.me, people: () => S.people, pname, gcfg: () => S.gcfg, redraw: () => { if (S.tab === 'msgs' || S.tab === 'my' || String(S.tab).startsWith('time')) draw(); } }));
