@@ -9,31 +9,30 @@
 import { $, $$, esc, toast, errText } from './common.js';
 
 let X = null;
-const W = { cfg: null, done: {}, team: {}, tab: 'today', open: {}, own: 'ops', exp: {}, closed: {} };
+const W = { cfg: null, done: {}, team: {}, tab: 'today', open: {}, own: 'ops', exp: {}, closed: {}, rolled: {} };
 const ROLES = { office: 'Office Manager', ops: 'Operations Manager', shop: 'Shop Foreman', safety: 'Safety Officer' };
 const FREQ = { daily: 'Every day', weekly: 'Every week', payperiod: 'Every pay period', monthly: 'Every month', quarterly: 'Every quarter' };
 const DOW = ['', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri'];
-const I = (id, freq, day, t, go, hint, how) => ({ id, freq, day, t, go, hint, how });
+const I = (id, freq, day, t, go, hint, how, sec = '') => ({ id, freq, day, t, go, hint, how, sec });
 
 export const WF_DEFAULT = {
   ops: [
-    I('o-wx', 'daily', null, 'Check the forecast and decide on the work', 'my', '', 'Look at the 7-day forecast on My Day. Snow coming? Decide on a snow event or quick jobs and give crews a heads-up by mid-afternoon.'),
-    I('o-close', 'daily', null, 'Close out routes and jobs that are finished', 'dash', 'events', 'On Dispatch, end every snow event and quick job that is done. Nothing should still be running from yesterday: crews get stuck on old routes. Check any sites that weren’t finished.'),
-    I('o-tk', 'daily', null, 'Check crew field tickets', 'events', 'crewtk', 'Open the crew field tickets waiting for a check: right site, services and ice melt, photos. Fix or send back anything wrong. The office bills from these.'),
-    I('o-time', 'daily', null, 'Review time clock items', 'time', 'time', 'Late clock-ins, no GPS, clock-outs away from the shop: OK them or ask the person (💬 Ask). Don’t let them pile up to payroll day.'),
-    I('o-wo', 'daily', null, 'Check new repair requests and work orders', 'wo', 'wo', 'New repair requests from the crews and new work orders: assign them, or decide if the unit is out of service.'),
-    I('o-msg', 'daily', null, 'Answer crew messages', 'msgs', 'msgs', 'Reply to crew messages and questions in Messages.'),
-    I('o-jobs', 'daily', null, 'Move jobs along', 'contracts:oneoff', '', 'In Jobs: schedule approved jobs; when one is finished, mark it Complete with the hours, materials and notes the office needs to bill it.'),
-    I('o-ts', 'weekly', 1, 'First OK on last week’s timesheets', 'time', '', 'Monday: go through last week’s hours in Time Clock and give your OK, so the Office Manager can finish payroll.'),
-    I('o-safety', 'weekly', 1, 'Toolbox talk with the crews', 'sdash', '', 'A short safety talk: a hazard, an incident or a near miss from last week. Record who attended.'),
-    I('o-fleet', 'weekly', 3, 'Fleet check', 'fdash', '', 'Units out of service, maintenance coming due, pre-use inspection defects that aren’t fixed.'),
-    I('o-po', 'weekly', 4, 'Approve waiting POs', 'po', 'poapp', 'POs waiting for your approval. Approve or send back with a note.'),
-    I('o-plan', 'weekly', 5, 'Plan next week', 'cal', '', 'Friday: crews, equipment and jobs for next week. Put the big ones on the calendar.'),
-    I('o-ready', 'weekly', 5, 'Hand finished jobs to the office', 'contracts:oneoff', '', 'Friday: every job that’s done goes to Ready to invoice, with what to bill (price, hours or quantities) in the description.'),
-    I('o-mclose', 'monthly', 'first', 'Last month closed out before billing', 'dash', 'events', 'First business day: every route, quick job and field ticket from last month is finished and checked. The office bills straight from them.'),
-    I('o-mend', 'monthly', 2, 'Go over Month-end billing with the Office Manager', 'contracts:mend', '', 'Extra work, overages and ice melt by property: make sure nothing is missed and the quick job billing (contract / extra / on call) was right.'),
-    I('o-routes', 'monthly', 15, 'Route review', 'reports', '', 'Reports Centre → Route timing and Problems: routes running long, missed sites, call-backs. Fix the routes before the next storm.'),
-    I('o-insp', 'monthly', 20, 'Work site inspections for the month', 'sdash', '', 'The monthly work site and shop inspections are done and recorded.'),
+    I('o-wx', 'daily', null, 'Check the forecast and decide on the work', 'my', '', 'Look at the 7-day forecast on My Day. Snow coming? Decide on a snow event or quick jobs and give crews a heads-up by mid-afternoon.', 'Dispatch'),
+    I('o-close', 'daily', null, 'Close out routes and jobs that are finished', 'dash', 'events', 'Every snow event and quick job you start shows in the 🚚 Close out box above: end it when the crews are done, check the sites not visited, make field tickets for any that were done (that’s what gets invoiced), then tap Closed out.', 'Dispatch'),
+    I('o-mclose', 'monthly', 'first', 'Last month closed out before billing', 'dash', 'events', 'First business day: every route, quick job and field ticket from last month is finished and checked. The office bills straight from them.', 'Dispatch'),
+    I('o-routes', 'monthly', 15, 'Route review', 'reports', '', 'Reports Centre → Route timing and Problems: routes running long, missed sites, call-backs. Fix the routes before the next storm.', 'Dispatch'),
+    I('o-tk', 'daily', null, 'Check crew field tickets', 'events', 'crewtk', 'Open the crew field tickets waiting for a check: right site, services and ice melt, photos. Fix or send back anything wrong. The office bills from these.', 'Crews & time'),
+    I('o-time', 'daily', null, 'Review time clock items', 'time', 'time', 'Late clock-ins, no GPS, clock-outs away from the shop: OK them or ask the person (💬 Ask). Don’t let them pile up to payroll day.', 'Crews & time'),
+    I('o-msg', 'daily', null, 'Answer crew messages', 'msgs', 'msgs', 'Reply to crew messages and questions in Messages.', 'Crews & time'),
+    I('o-ts', 'weekly', 1, 'First OK on last week’s timesheets', 'time', '', 'Monday: go through last week’s hours in Time Clock and give your OK, so the Office Manager can finish payroll.', 'Crews & time'),
+    I('o-safety', 'weekly', 1, 'Toolbox talk with the crews', 'sdash', '', 'A short safety talk: a hazard, an incident or a near miss from last week. Record who attended.', 'Crews & time'),
+    I('o-insp', 'monthly', 20, 'Work site inspections for the month', 'sdash', '', 'The monthly work site inspections are done and recorded.', 'Crews & time'),
+    I('o-jobs', 'daily', null, 'Move jobs along', 'contracts:oneoff', '', 'In Jobs: schedule approved jobs; when one is finished, mark it Complete with the hours, materials and notes the office needs to bill it.', 'Jobs & billing'),
+    I('o-plan', 'weekly', 5, 'Plan next week', 'cal', '', 'Friday: crews, equipment and jobs for next week. Put the big ones on the calendar.', 'Jobs & billing'),
+    I('o-ready', 'weekly', 5, 'Hand finished jobs to the office', 'contracts:oneoff', '', 'Friday: every job that’s done goes to Ready to invoice, with what to bill (price, hours or quantities) in the description.', 'Jobs & billing'),
+    I('o-mend', 'monthly', 2, 'Go over Month-end billing with the Office Manager', 'contracts:mend', '', 'Extra work, overages and ice melt by property: make sure nothing is missed and the quick job billing (contract / extra / on call) was right.', 'Jobs & billing'),
+    I('o-oos', 'daily', null, 'Know what’s out of service', 'fdash', 'oos', 'The Shop Foreman looks after the fleet. You just need to know which units are down and when they’re back, so you can plan crews: see the 🚧 box above and tap Got it.', 'Equipment & approvals'),
+    I('o-po', 'weekly', 4, 'Approve waiting POs', 'po', 'poapp', 'POs waiting for your approval. Approve or send back with a note.', 'Equipment & approvals'),
   ],
   office: [
     I('f-my', 'daily', null, 'Read notices, tasks and messages', 'my', '', 'Start of the day: anything new on My Day and in Messages.'),
@@ -61,6 +60,7 @@ export const WF_DEFAULT = {
     I('r-parts', 'daily', null, 'Receive parts that came in', 'po', '', 'Purchase orders: mark parts received and attach the packing slip or invoice photo.'),
     I('r-close', 'daily', null, 'Finish work orders properly', 'wo', '', 'Before you close one: what was done, parts used, photos of the work (receipts go on the PO), and hours or km.'),
     I('r-plan', 'weekly', 1, 'Plan the shop week', 'minsp', '', 'Monday: units coming due for service by hours, km or date, and the parts to order for them.'),
+    I('r-fleet', 'weekly', 3, 'Fleet check', 'wo', '', 'Units out of service, maintenance coming due, pre-use inspection defects that aren’t fixed. Mark units out of service (or back in) so the Operations Manager knows.'),
     I('r-walk', 'weekly', 3, 'Shop and yard walk-around', '', '', 'Housekeeping, spills, the fuel area, extinguishers in place, nothing blocking exits. Fix it or write it up.'),
     I('r-oos', 'weekly', 5, 'Units out of service: update the Operations Manager', '', '', 'Friday: which units are down, why, and when they’ll be back, so next week’s crews can be planned.'),
     I('r-svc', 'monthly', 'first', 'Service schedule for the month', 'minsp', '', 'Maintenance inspections: what is due this month by hours, km or date. Book the time.'),
@@ -121,7 +121,8 @@ export function initWorkflow(ctx) {
 const redraw = () => { if (X && X.tab() === 'my') X.draw(); };
 
 // The close-out item is done only when every dispatch is closed out (not just ended).
-const hintOf = it => { if (it.hint === 'events' && X.events) { const n = closeouts().length; return { done: !n, txt: `${n} to close out` }; } if (!it.hint || !X.hint) return null; try { return X.hint(it.hint); } catch (e) { return null; } };
+const hintOf = it => { if (it.hint === 'oos' && X.units) { const o = oosState(); return { done: !o.changed, txt: o.changed ? 'changes to check' : '' }; }
+  if (it.hint === 'events' && X.events) { const n = closeouts().length; return { done: !n, txt: `${n} to close out` }; } if (!it.hint || !X.hint) return null; try { return X.hint(it.hint); } catch (e) { return null; } };
 const isDone = (it, done) => { const P = periodFor(it); return !!done[it.id + '|' + P.key] || (cfg().auto && (hintOf(it) || {}).done === true); };
 const listFor = r => (cfg().roles[r] || []).filter(it => periodFor(it).show);
 const GROUPS = [['today', 'Today', it => it.freq === 'daily'], ['week', 'This week', it => it.freq === 'weekly'], ['pay', 'Pay period', it => it.freq === 'payperiod'], ['month', 'This month', it => it.freq === 'monthly' || it.freq === 'quarterly']];
@@ -148,6 +149,34 @@ function ensureWatch() {
   if (!W.mine) { W.mine = true; X.unsubs.push(watchDone(X.me(), d => { W.done = d; redraw(); })); }
   if (X.isOwner()) X.people().filter(p => p.active !== false && p.id !== X.me() && myRole(p.id) && !W.watched[p.id]).forEach(p => { W.watched[p.id] = true; X.unsubs.push(watchDone(p.id, d => { W.team[p.id] = d; redraw(); })); });
 }
+// Out of service / back in service, for the Operations Manager: what changed since they last tapped Got it.
+const oosNow = () => (X.units ? X.units() : []).filter(u => u.oos);
+const oosSeen = () => W.closed['_oos_' + X.me()] || null;
+function oosState() { const now = oosNow(), seen = oosSeen(), ids = new Set(now.map(u => u.id));
+  if (!seen) return { now, added: now, back: [], changed: now.length > 0 };
+  const was = new Set(seen.ids || []), added = now.filter(u => !was.has(u.id)), back = (seen.units || []).filter(u => !ids.has(u.id)); return { now, added, back, changed: added.length + back.length > 0 }; }
+function oosHTML() {
+  if (!X.units) return ''; const o = oosState(); if (!o.now.length && !o.back.length) return '';
+  return `<div class="wfclose"><div class="row" style="justify-content:space-between;gap:6px;flex-wrap:wrap"><b>🚧 Equipment: ${o.now.length ? `${o.now.length} out of service` : 'everything is running'}</b>${o.changed ? '<button class="btn sm primary" type="button" id="wfOos">Got it</button>' : '<span class="small muted">no change since you last checked</span>'}</div>
+    ${o.now.length ? `<ul class="tclist" style="margin:4px 0 0">${o.now.map(u => `<li>${esc(u.name)}${o.added.some(x => x.id === u.id) && oosSeen() ? ' <span class="tag red">new</span>' : ''}${u.note ? ` <span class="small muted">· ${esc(u.note)}</span>` : ''}</li>`).join('')}</ul>` : ''}
+    ${o.back.length ? `<p class="small" style="margin:6px 0 0;color:#1e7b45"><b>Back in service:</b> ${o.back.map(u => esc(u.name)).join(', ')}</p>` : ''}</div>`;
+}
+// One item.
+function itemHTML(it) {
+  const P = periodFor(it), dn = isDone(it, W.done), hi = hintOf(it), lt = late(it, W.done), soon = !dn && P.due === today();
+        return `<li class="${dn ? 'done' : ''}"><label class="wfck"><input type="checkbox" data-wfc="${it.id}" ${dn ? 'checked' : ''}><span><b>${esc(it.t)}</b>${it.freq !== 'daily' ? ` <span class="small ${lt ? '' : 'muted'}" style="${lt ? 'color:#b91c1c;font-weight:600' : ''}">${lt ? 'was due' : soon ? 'due today' : P.due < today() && !dn ? 'was due' : 'due'} ${esc(dLong(P.due))}</span>` : ''}
+          ${hi && !dn ? `<span class="tag ${hi.done ? 'green' : 'amber'}" style="margin-left:4px">${hi.done ? '✓ app shows this done' : esc(hi.txt || '')}</span>` : ''}</span></label>
+          <div class="wfact">${it.how ? `<button class="link small" type="button" data-wfh="${it.id}">${W.open[it.id] ? 'hide' : 'how'}</button>` : ''}${it.go && (!X.canGo || X.canGo(it.go)) ? `<button class="btn sm" type="button" data-wfg="${esc(it.go)}">Open ›</button>` : ''}</div>
+          ${W.open[it.id] ? `<div class="small wfhow">${esc(it.how)}</div>` : ''}</li>`;
+}
+// Items under section headings (Operations): tap a heading to roll it up; a finished section rolls itself up.
+function listHTML(items, r) {
+  if (!items.length) return '<li class="small muted">Nothing in this list.</li>';
+  if (!items.some(it => it.sec)) return items.map(itemHTML).join('');
+  const secs = [...new Set(items.map(it => it.sec || 'Other'))];
+  return secs.map(sec => { const L = items.filter(it => (it.sec || 'Other') === sec), d = L.filter(it => isDone(it, W.done)).length, k = r + '|' + sec, rolled = W.rolled[k] ?? (d === L.length), lt = L.some(it => late(it, W.done));
+    return `<li class="wfsec"><button type="button" class="wfsech" data-wfsec="${esc(k)}" aria-expanded="${!rolled}"><span>${rolled ? '▸' : '▾'} <b>${esc(sec)}</b></span><span class="small ${d === L.length ? '' : 'muted'}" style="${d === L.length ? 'color:#1e7b45' : lt ? 'color:#b91c1c' : ''}">${d === L.length ? '✓ ' : ''}${d} of ${L.length}${lt ? ' · overdue' : ''}</span></button></li>${rolled ? '' : L.map(itemHTML).join('')}`; }).join('');
+}
 export function workflowHTML() {
   if (!X) return '';
   ensureWatch();
@@ -161,12 +190,8 @@ export function workflowHTML() {
     const g = GROUPS.find(x => x[0] === W.tab) || GROUPS[0], items = L.filter(g[2]).sort((a, b) => periodFor(a).due.localeCompare(periodFor(b).due)), s = stats(r, W.done);
     h += `<div class="card wfcard"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:6px"><h3 style="margin:0">📋 My workflow ${owner && !myRole() ? Object.entries(ROLES).map(([k, l]) => `<button class="btn sm ${r === k ? 'primary' : ''}" type="button" data-wfown="${k}">${l}</button>`).join(' ') : `<span class="small muted">· ${esc(ROLES[r])}</span>`}</h3><span class="small">${s.d.length} of ${s.L.length} done${s.over.length ? ` · <b style="color:#b91c1c">${s.over.length} overdue</b>` : ''}</span></div>
       <div class="row" style="gap:6px;flex-wrap:wrap;margin:8px 0">${GROUPS.map(([k, l, f]) => { const n = L.filter(f), dn = n.filter(it => isDone(it, W.done)).length; return n.length ? `<button class="btn sm ${W.tab === k ? 'primary' : ''}" type="button" data-wft="${k}">${l} <span class="small">${dn}/${n.length}</span></button>` : ''; }).join('')}</div>${[0, 6].includes(new Date().getDay()) ? '<p class="small muted" style="margin:0 0 4px">Weekend: no daily list today.</p>' : ''}
-      ${r === 'ops' ? closeHTML() : ''}
-      <ul class="wflist">${items.map(it => { const P = periodFor(it), dn = isDone(it, W.done), hi = hintOf(it), lt = late(it, W.done), soon = !dn && P.due === today();
-        return `<li class="${dn ? 'done' : ''}"><label class="wfck"><input type="checkbox" data-wfc="${it.id}" ${dn ? 'checked' : ''}><span><b>${esc(it.t)}</b>${it.freq !== 'daily' ? ` <span class="small ${lt ? '' : 'muted'}" style="${lt ? 'color:#b91c1c;font-weight:600' : ''}">${lt ? 'was due' : soon ? 'due today' : P.due < today() && !dn ? 'was due' : 'due'} ${esc(dLong(P.due))}</span>` : ''}
-          ${hi && !dn ? `<span class="tag ${hi.done ? 'green' : 'amber'}" style="margin-left:4px">${hi.done ? '✓ app shows this done' : esc(hi.txt || '')}</span>` : ''}</span></label>
-          <div class="wfact">${it.how ? `<button class="link small" type="button" data-wfh="${it.id}">${W.open[it.id] ? 'hide' : 'how'}</button>` : ''}${it.go && (!X.canGo || X.canGo(it.go)) ? `<button class="btn sm" type="button" data-wfg="${esc(it.go)}">Open ›</button>` : ''}</div>
-          ${W.open[it.id] ? `<div class="small wfhow">${esc(it.how)}</div>` : ''}</li>`; }).join('') || '<li class="small muted">Nothing in this list.</li>'}</ul>
+      ${r === 'ops' ? closeHTML() + oosHTML() : ''}
+      <ul class="wflist">${listHTML(items, r)}</ul>
       ${owner ? '<p class="small" style="margin:6px 0 0"><button class="link small" type="button" id="wfEdit">Edit the lists</button></p>' : ''}${X.compact ? '<p style="margin:6px 0 0"><button class="btn sm" type="button" data-wfopen="0">Close ▴</button></p>' : ''}</div>`;
   }
   if (owner) {
@@ -192,6 +217,8 @@ export function wireWorkflow(p) {
   const r = myRole() || (X.isOwner() ? W.own : ''), L = r ? cfg().roles[r] || [] : [];
   $$('[data-wfown]', p).forEach(b => b.onclick = () => { W.own = b.dataset.wfown; X.draw(); });
   $$('[data-wfopen]', p).forEach(b => b.onclick = () => { W.openCard = b.dataset.wfopen === '1'; X.draw(); });
+  $$('[data-wfsec]', p).forEach(b => b.onclick = () => { const k = b.dataset.wfsec; W.rolled[k] = b.getAttribute('aria-expanded') === 'true'; X.draw(); });
+  const oo = $('#wfOos', p); if (oo) oo.onclick = async () => { const now = oosNow(); try { await X.backend.set('meta/evclose', { ['_oos_' + X.me()]: { ids: now.map(u => u.id), units: now.map(u => ({ id: u.id, name: u.name })), at: Date.now() } }, { merge: true }); } catch (e) { toast(errText(e), 'bad'); } };
   $$('[data-wfx]', p).forEach(b => b.onclick = () => { W.exp[b.dataset.wfx] = !W.exp[b.dataset.wfx]; X.draw(); });
   $$('[data-wft2]', p).forEach(b => b.onclick = () => { const [eid, sid] = b.dataset.wft2.split('|'), e = closeouts().find(x => x.id === eid); X.ticket({ siteId: sid, eventId: eid, start: e ? e.startMs : undefined, why: 'Not logged by the crew during ' + (e ? e.name : 'the dispatch') }); });
   const ev = async patch => { try { await X.backend.set('meta/evclose', patch, { merge: true }); } catch (e) { toast(errText(e), 'bad'); } };
@@ -216,14 +243,14 @@ function whoForm() {
 function editLists(r) {
   const c = cfg(), L = (c.roles[r] || []).map(x => ({ ...x }));
   const goOpts = X.screens ? X.screens() : [];
-  const row = (it, i) => `<div class="wfedit"><div class="row" style="gap:6px;flex-wrap:wrap"><input data-we="${i}|t" value="${esc(it.t)}" style="flex:1 1 240px" aria-label="Task">
+  const row = (it, i) => `<div class="wfedit"><div class="row" style="gap:6px;flex-wrap:wrap"><input data-we="${i}|t" value="${esc(it.t)}" style="flex:1 1 240px" aria-label="Task"><input data-we="${i}|sec" value="${esc(it.sec || '')}" placeholder="Section" style="width:150px" aria-label="Section" list="wfSecs">
       <select data-we="${i}|freq" style="width:auto">${Object.entries(FREQ).map(([k, l]) => `<option value="${k}" ${it.freq === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
       <select data-we="${i}|day" style="width:auto" aria-label="Day">${it.freq === 'weekly' ? DOW.slice(1).map((d, j) => `<option value="${j + 1}" ${+it.day === j + 1 ? 'selected' : ''}>${d}</option>`).join('') : it.freq === 'monthly' ? [['first', 'First business day'], ['last', 'Last business day'], ...Array.from({ length: 28 }, (_, j) => [String(j + 1), 'Day ' + (j + 1)])].map(([v, l]) => `<option value="${v}" ${String(it.day) === v ? 'selected' : ''}>${l}</option>`).join('') : it.freq === 'quarterly' ? Array.from({ length: 28 }, (_, j) => `<option value="${j + 1}" ${+it.day === j + 1 ? 'selected' : ''}>Day ${j + 1} after the quarter</option>`).join('') : '<option value="">–</option>'}</select>
       <select data-we="${i}|go" style="width:auto;max-width:180px" aria-label="Screen"><option value="">No screen</option>${goOpts.map(([k, l]) => `<option value="${esc(k)}" ${it.go === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>
       <button class="link small" type="button" data-wx="${i}">✕</button></div><textarea data-we="${i}|how" rows="2" placeholder="How to do it (for training)">${esc(it.how || '')}</textarea></div>`;
   const body = () => `<div class="row" style="gap:6px;margin-bottom:8px">${Object.entries(ROLES).map(([k, l]) => `<button class="btn sm ${k === r ? 'primary' : ''}" type="button" data-wr="${k}">${l}</button>`).join('')}</div>
     <label class="chk"><input type="checkbox" id="wfAuto" ${c.auto ? 'checked' : ''}> Tick items off by themselves when the app can see they’re done (leave off while they’re learning)</label>
-    <div id="wfL">${L.map(row).join('')}</div><button class="btn sm" type="button" id="wfAdd">+ Task</button>`;
+    <datalist id="wfSecs">${[...new Set(L.map(x => x.sec).filter(Boolean))].map(x => `<option>${esc(x)}</option>`).join('')}</datalist><div id="wfL">${L.map(row).join('')}</div><button class="btn sm" type="button" id="wfAdd">+ Task</button>`;
   const read = () => $$('[data-we]').forEach(x => { const [i, k] = x.dataset.we.split('|'); L[+i][k] = k === 'day' && /^\d+$/.test(x.value) ? +x.value : x.value; });
   const wire = () => {
     $$('[data-wr]').forEach(b => b.onclick = () => { read(); save(false).then(() => editLists(b.dataset.wr)); });
