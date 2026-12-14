@@ -440,7 +440,7 @@ export function openWO(id) {
     <h3>Checklist</h3>${ck ? `<p>${esc(tpl.name)}: <b>${rated} of ${total}</b> rated${rated ? ' · ' + RATINGS.map(([k]) => `${k} ${Object.values(ck.r).filter(v => v === k).length}`).join(' · ') : ''}</p>` : '<p class="small muted">No checklist on this work order.</p>'}
     <div class="row" style="gap:6px;flex-wrap:wrap">${ck && shop && open ? '<button class="btn sm primary" id="woCk" type="button">Fill out checklist</button>' : ''}${w.inspId ? `<button class="btn sm" type="button" data-insp="${esc(w.inspId)}">🔍 From ${esc(w.inspNo || 'maintenance inspection')}</button>` : ''}</div>
     <h3>Parts (purchase orders)</h3>${pos.length ? pos.map(p => `<div class="small"><button class="link" data-po="${p.id}" type="button">${esc(p.no)}</button> ${esc(p.vendor)} · $${(+(p.recv ? p.recv.amount : p.total) || 0).toFixed(2)} · ${esc(p.status)}${canClose() || canShop() && open ? ` · <button class="link small" type="button" data-pox="${p.id}">take off this WO</button>` : ''}</div>`).join('') + `<p class="small">Parts total: <b>$${parts.toFixed(2)}</b></p>` : '<p class="small muted">None.</p>'}
-    ${shop && open && groupOf(W.gcfg, mePerson()).po ? '<button class="btn sm" id="woPo" type="button">+ Order parts (PO)</button>' : ''}
+    ${''}
     ${woPartsHTML(w, shop && open)}
     ${shopTimeHTML(w, shop)}
     ${w.work ? `<div class="card" style="padding:10px;margin-top:10px"><b>Record of work</b> · ${esc(pn(w.work.by))} ${esc(day(w.work.at))}<div class="small">Tech hours ${esc(w.work.tech ?? '')}${w.work.meter != null ? ` · ${esc(w.work.meter)} ${a && a.cat === 'Trucks' ? 'km' : 'hrs'}` : ''} · back in service as <b>${esc(w.work.astat || '')}</b></div>
