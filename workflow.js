@@ -10,7 +10,7 @@ import { $, $$, esc, toast, errText } from './common.js';
 
 let X = null;
 const W = { cfg: null, done: {}, team: {}, tab: 'today', open: {}, own: '', exp: {}, closed: {}, rolled: {}, shared: {} };
-const ROLES = { cfo: 'Owner & CFO', owner: 'Owner', office: 'Office Manager', ops: 'Operations Manager', shop: 'Shop Foreman', safety: 'Safety Officer' };
+const ROLES = { cfo: 'CFO', owner: 'Owner', office: 'Office Manager', ops: 'Operations Manager', shop: 'Shop Foreman', safety: 'Safety Officer' };
 const FREQ = { daily: 'Every day', weekly: 'Every week', payperiod: 'Every pay period', monthly: 'Every month', quarterly: 'Every quarter' };
 const DOW = ['', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri'];
 // shared: the same task on more than one list (same id); whoever ticks it, it's ticked for everyone (meta/wfshared).
