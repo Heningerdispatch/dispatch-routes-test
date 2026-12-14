@@ -12,7 +12,8 @@ export const PLANS = {
   day: { label: 'Day crew', short: 'Day crew' },
   sanding: { label: 'Sanding', short: 'Sanding' },
   quick: { label: 'Quick jobs', short: 'Quick job' },
-  checks: { label: 'Site checks', short: 'Site check' }
+  checks: { label: 'Site checks', short: 'Site check' },
+  touch: { label: 'Site check & touch-up routes', short: 'Touch-up' }
 };
 export const CREW_DOMAIN = 'crew.dispatch-routes-a9a58.firebaseapp.com';
 export const crewEmail = (personId, gen) => `${personId}.${gen || 1}@${CREW_DOMAIN}`;
@@ -244,6 +245,7 @@ export function appSwitch(el, kind) {
   if (!el || el.classList.contains('hdseg')) return el;
   const d = document.createElement('div'); d.id = el.id; d.className = 'hdseg'; d.hidden = el.hidden; d.setAttribute('role', 'group'); d.setAttribute('aria-label', 'Switch app');
   d.innerHTML = kind === 'office' ? '<span class="on" aria-current="page">Office</span><a href="index.html">Crew</a>' : '<a href="admin.html">Office</a><span class="on" aria-current="page">Crew</span>';
+  d.querySelectorAll('a').forEach(a => a.addEventListener('click', () => { try { if (/index\.html/.test(a.getAttribute('href'))) sessionStorage.setItem('hl-crew', '1'); else sessionStorage.removeItem('hl-crew'); } catch (e) {} }));
   el.replaceWith(d); return d;
 }
 // Name with an initials circle (initials only on phones).
@@ -446,7 +448,7 @@ export async function shrinkPhoto(file, stamp) {
    A visit's FLHA: { task, alone, ppe: [], muster, erp, rows: [{ h, c, s, l }], same, at, by }. At least 3 hazard rows are required. */
 export const FLHA_DEFAULT = {
   tasks: ['Sidewalk Clear', 'Plowing', 'Sanding', 'Ice Melt Only', 'Site Check'],
-  taskByPlan: { sidewalk: 'Sidewalk Clear', plow: 'Plowing', drivelanes: 'Plowing', sanding: 'Sanding', day: 'Plowing', checks: 'Site Check' },
+  taskByPlan: { sidewalk: 'Sidewalk Clear', plow: 'Plowing', drivelanes: 'Plowing', sanding: 'Sanding', day: 'Plowing', checks: 'Site Check', touch: 'Site Check' },
   taskBySvc: { sidewalk: 'Sidewalk Clear', plow: 'Plowing', sanding: 'Sanding', melt: 'Ice Melt Only', checks: 'Site Check' },
   hazards: ['1. Slip, Trips, & Falls', '2. Extreme Weather', '3. Traffic & Pedestrian Hazards', '4. Pinch Points, Rotating, Flying Debris', '5. Crushing & Entanglement',
     '6. Lifting and Repetitive Motion', '7. Handling Materials - De-Icer', '8. Loading & Unloading Equipment', '9. Working Alone'],
@@ -501,7 +503,7 @@ export const flhaOk = f => !!f && (f.rows || []).filter(flhaRowOk).length >= FLH
 // "1. Slip, Trips, & Falls" + "2 Serious" + "C Remote" -> rating "2C Remote"
 export const flhaRating = r => !r || !r.s ? '' : `${String(r.s).split(' ')[0]}${String(r.l || '').split(' ')[0]} ${String(r.l || '').split(' ').slice(1).join(' ')}`.trim();
 export const flhaTasks = f => f ? (f.tasks && f.tasks.length ? f.tasks : f.task ? [f.task] : []) : [];
-export function flhaTask(cfg, r) { return (r && r.plan === 'quick' ? cfg.taskBySvc[r.svc] : cfg.taskByPlan[r && r.plan]) || cfg.tasks[0] || ''; }
+export function flhaTask(cfg, r) { return (r && r.plan === 'quick' ? cfg.taskBySvc[r.svc] : cfg.taskByPlan[r && r.plan] || (r && r.plan === 'touch' ? cfg.taskByPlan.checks : '')) || cfg.tasks[0] || ''; }
 
 /* Quick time entry: adds "−15 / +15 min" buttons and optional one-tap times under a time or date-and-time box. The box still
    takes typing, or the phone's own time spinner. picks: ['06:00', '07:00', ...]. now: show a "Now" button. */

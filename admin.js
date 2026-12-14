@@ -368,7 +368,7 @@ const FL_LISTS = [['tasks', 'Tasks', 'Which task each kind of route starts with 
   ['sev', 'Severity', 'Start each with its number, e.g. “1 Minor”.'], ['like', 'Likelihood', 'Start each with its letter, e.g. “B Possible”. Rating shows as 1B Possible.'], ['ppe', 'PPE', 'Crews see this list and confirm all of it with one tap.']];
 function flhaTab(p) {
   const c = S.flha;
-  const plans = [['sidewalk', 'Sidewalk routes'], ['plow', 'Plow routes'], ['drivelanes', 'Drive lane routes'], ['sanding', 'Sanding routes'], ['day', 'Day crew routes'], ['checks', 'Site checks']];
+  const plans = [['sidewalk', 'Sidewalk routes'], ['plow', 'Plow routes'], ['drivelanes', 'Drive lane routes'], ['sanding', 'Sanding routes'], ['day', 'Day crew routes'], ['touch', 'Site check & touch-up routes'], ['checks', 'Site checks']];
   const svcs = [['plow', 'Quick job: Plow'], ['sidewalk', 'Quick job: Sidewalk'], ['sanding', 'Quick job: Sanding'], ['melt', 'Quick job: Apply ice melt'], ['checks', 'Quick job: Site check']];
   const tsel = (id, val) => `<select id="${id}">${c.tasks.map(t => `<option ${t === val ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>`;
   const g = c.general || {};
@@ -1101,7 +1101,7 @@ function events(p) {
   const run = running(), busy = {};
   for (const e of run) for (const r of evRoutes(e)) busy[r.id] = e;
   const def = 'Snow event – ' + day(Date.now()) + ' ' + t12(Date.now());
-  const plans = ['plow', 'drivelanes', 'sanding', 'sidewalk', 'day'].map(pl => [pl, S.routes.filter(r => r.plan === pl && !r.archived && !r.hidden)]).filter(x => x[1].length);
+  const plans = ['touch', 'plow', 'drivelanes', 'sanding', 'sidewalk', 'day'].map(pl => [pl, S.routes.filter(r => r.plan === pl && !r.archived && !r.hidden)]).filter(x => x[1].length);
   const hiddenN = S.routes.filter(r => !r.archived && r.hidden).length;
   const pick = S.dpick || null, isTouch = pick === 'touch';
   const ACT = [['snow', '🚚', 'Snow event', 'Send routes out to clear, plow and sand', DKIND.routes[2]], ['touch', '🧹', 'Site checks & touch-ups', 'A day or two later: FLHA and photos at each site', DKIND.touch[2]],
@@ -1125,7 +1125,7 @@ function events(p) {
       <p class="small muted" style="margin-top:2px">This is the start time for all routes. To give a route its own time, pick it beside the route below. <button class="link" type="button" data-rcall-all>Use this time for every route</button></p>
       <label class="f" for="evNote">Note to every crew <span class="muted small">(optional: shows at the top of their route)</span></label><textarea id="evNote" rows="2" placeholder="e.g. Heavy drifting in Bearspaw: sand every entrance"></textarea>
       <label class="f">Routes going out</label>
-      ${plans.map(([pl, rs]) => `<details class="dgrp" data-grp="${pl}"><summary><b>${esc(PLANS[pl].label)}</b> <span class="small muted">${rs.length} route${rs.length === 1 ? '' : 's'}</span> <span class="tag blue" data-gcount="${pl}" hidden></span></summary>
+      ${plans.map(([pl, rs]) => `<details class="dgrp" data-grp="${pl}" ${pl === 'touch' ? (isTouch ? 'open' : 'hidden') : ''}><summary><b>${esc(PLANS[pl].label)}</b> <span class="small muted">${rs.length} route${rs.length === 1 ? '' : 's'}</span> <span class="tag blue" data-gcount="${pl}" hidden></span></summary>
         <div style="text-align:right"><button class="link" data-all="${pl}" type="button">Select all</button></div><div class="checks">${rs.map(r => `<div class="row" style="gap:6px;align-items:center"><label style="flex:1 1 220px;${busy[r.id] ? 'opacity:.55' : ''}"><input type="checkbox" data-plan="${pl}" value="${r.id}" ${busy[r.id] ? 'disabled' : ''}>
           ${esc(r.label)}${r.crewLabel ? ' · ' + esc(r.crewLabel) : ''} <span class="small muted">· ${routeTime(r)}</span>${busy[r.id] ? ` <span class="small muted">(in ${esc(busy[r.id].name)})</span>` : ''}</label>${busy[r.id] ? '' : routeTimeSel(r.id, null)}</div>`).join('')}</div></details>`).join('')}
       <p class="small muted">Full plow routes and drive lane routes use the same machines, so usually tick one or the other.${hiddenN ? ` ${hiddenN} hidden route${hiddenN > 1 ? 's aren’t' : ' isn’t'} listed; show ${hiddenN > 1 ? 'them' : 'it'} on Routes.` : ''}</p>
@@ -1141,7 +1141,7 @@ function events(p) {
   wireOoSetup(p);
   $$('[data-all]', p).forEach(b => b.onclick = () => { const bs = $$(`input[data-plan="${b.dataset.all}"]:not(:disabled)`, p); const on = bs.some(x => !x.checked); bs.forEach(x => { x.checked = on; }); b.textContent = on ? 'Clear' : 'Select all'; $$('[data-gcount]', p).forEach(t => { const n = $$(`input[data-plan="${t.dataset.gcount}"]:checked`, p).length; t.hidden = !n; t.textContent = n + ' picked'; }); });
   const defTouch = 'Site checks & touch-ups – ' + day(Date.now());
-  $$('[name="evK"]', p).forEach(x => x.onchange = () => { const n = $('#evn', p), t = x.value === 'touch'; if (n.value === def || n.value === defTouch) n.value = t ? defTouch : def; $('#startEv', p).textContent = t ? 'Send out site checks & touch-ups' : 'Start Job'; });
+  $$('[name="evK"]', p).forEach(x => x.onchange = () => { const n = $('#evn', p), t = x.value === 'touch'; if (n.value === def || n.value === defTouch) n.value = t ? defTouch : def; $('#startEv', p).textContent = t ? 'Send out site checks & touch-ups' : 'Start Job'; const tg = $('[data-grp="touch"]', p); if (tg) { tg.hidden = !t; tg.open = t; if (!t) $$('input[data-plan="touch"]', p).forEach(c => { c.checked = false; }); } });
   twoTap($('#startEv'), 'Tap again to start it', async () => {
     const routes = $$('input[data-plan]:checked', p).map(i => i.value), touch = ($$('[name="evK"]', p).find(x => x.checked) || {}).value === 'touch';
     if (!routes.length) { $('#everr').textContent = 'Tick at least one route.'; return; }
@@ -1438,7 +1438,7 @@ function addrBook(p) {
   const f = $('#abFind', p); f.oninput = () => { abFind = f.value; $('#abRows', p).innerHTML = rows(); };
 }
 function sitesTab(p) {
-  const plans = ['plow', 'drivelanes', 'sanding', 'sidewalk', 'day', 'checks'].filter(pl => S.routes.some(r => r.plan === pl && !r.archived));
+  const plans = ['plow', 'drivelanes', 'sanding', 'sidewalk', 'day', 'touch', 'checks'].filter(pl => S.routes.some(r => r.plan === pl && !r.archived));
   const total = Object.keys(S.sites).length, loose = Object.values(S.sites).filter(looseSite).length, onCallN = Object.values(S.sites).filter(s => s.onCall).length, laterN = Object.values(S.sites).filter(s => s.startsOn && Date.now() < s.startsOn).length;
   const chip = (v, l) => `<button class="btn sm ${adPlan === v ? 'primary' : ''}" data-adplan="${v}" type="button">${esc(l)}</button>`;
   p.innerHTML = `<div class="card noprint"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Addresses</h2><span class="small">${total} sites · ${loose ? `<button class="link" id="adLoose" type="button" style="font-weight:700">${loose} not on a route – show them</button>` : '<span class="muted">all on a route</span>'}</span><button class="btn sm primary" id="adNew" type="button">+ Add an address</button></div>
@@ -2875,7 +2875,7 @@ function routeOverviewCard(r) {
     <p class="row" style="margin:8px 0 0"><button class="btn sm" type="button" data-open="${esc(r.id)}">Open route</button><button class="btn sm" type="button" data-hide="${esc(r.id)}">${r.hidden ? 'Show to crews' : 'Hide'}</button></p></div>`;
 }
 /* ---------- All-routes map on Routes: every route's sites in its route colour, filtered by type ---------- */
-const MAP_PLANS = ['plow', 'drivelanes', 'sanding', 'sidewalk', 'day', 'checks'];
+const MAP_PLANS = ['plow', 'drivelanes', 'sanding', 'sidewalk', 'day', 'touch', 'checks'];
 let allMapView = null;
 function allMapHTML() {
   const cur = lsGet('dr-allmap-plan', 'plow'), open = lsGet('dr-allmap-open', true);
@@ -3103,7 +3103,7 @@ function routesTab(p) {
         <div id="rsHits">${q ? (hits.map(s => `<div class="stoprow" style="grid-template-columns:minmax(0,1fr) auto"><div><b>${esc(s.name)}</b> <span class="muted small">${esc(s.owner || '')} · ${addrList(s.addresses).map(esc).join(' / ')}</span></div>
           <div class="row">${S.routes.filter(x => !x.archived && (x.stops || []).some(y => y.siteId === s.id)).map(x => `<button class="btn sm" data-open="${esc(x.id)}" type="button" style="border-color:${esc(x.color || '#1d5fa8')}">${esc(PLANS[x.plan].short)} · ${esc(x.label)}</button>`).join('') || '<span class="small muted">Not on any route</span>'}</div></div>`).join('') || '<p class="small muted">No sites match.</p>') : ''}</div>
         <p class="row" style="margin:10px 0 0"><button class="btn sm" id="rsCheckAll" type="button">🧭 Check stop order on all routes</button></p></div>` + allMapHTML() +
-      ['plow', 'drivelanes', 'sanding', 'sidewalk', 'day', 'checks'].map(pl => {
+      ['plow', 'drivelanes', 'sanding', 'sidewalk', 'day', 'touch', 'checks'].map(pl => {
         const list = S.routes.filter(x => x.plan === pl && !x.archived);
         const allHidden = list.length && list.every(x => x.hidden);
         return `<div class="row" style="justify-content:space-between;margin-top:14px"><h2 style="margin:0">${esc(PLANS[pl].label)}${allHidden ? ' <span class="flag amber">Hidden from crews</span>' : ''}</h2>
