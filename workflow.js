@@ -204,9 +204,16 @@ const oosSeen = () => W.closed['_oos_' + X.me()] || null;
 function oosState() { const now = oosNow(), seen = oosSeen(), ids = new Set(now.map(u => u.id));
   if (!seen) return { now, added: now, back: [], changed: now.length > 0 };
   const was = new Set(seen.ids || []), added = now.filter(u => !was.has(u.id)), back = (seen.units || []).filter(u => !ids.has(u.id)); return { now, added, back, changed: added.length + back.length > 0 }; }
+// Its own My Day widget for the owners (Jody, Ryan) and the Operations Manager (Art), not inside the workflow list.
+export function oosWidgetHTML() {
+  if (!X || !X.units || !(X.isOwner() || myRole() === 'ops')) return '';
+  const o = oosState(); if (!o.now.length && !o.back.length) return '<div class="card" style="padding:10px 14px"><b>🚧 Equipment</b> <span class="small muted">· everything is in service</span></div>';
+  return `<div class="card" style="padding:10px 14px">${oosHTML()}</div>`;
+}
+export function wireOos(p) { const oo = $('#wfOos', p); if (oo) oo.onclick = async () => { const now = oosNow(); try { await X.backend.set('meta/evclose', { ['_oos_' + X.me()]: { ids: now.map(u => u.id), units: now.map(u => ({ id: u.id, name: u.name })), at: Date.now() } }, { merge: true }); } catch (e) { toast(errText(e), 'bad'); } }; }
 function oosHTML() {
   if (!X.units) return ''; const o = oosState(); if (!o.now.length && !o.back.length) return '';
-  return `<div class="wfclose"><div class="row" style="justify-content:space-between;gap:6px;flex-wrap:wrap"><b>🚧 Equipment: ${o.now.length ? `${o.now.length} out of service` : 'everything is running'}</b>${o.changed ? '<button class="btn sm primary" type="button" id="wfOos">Got it</button>' : '<span class="small muted">no change since you last checked</span>'}</div>
+  return `<div><div class="row" style="justify-content:space-between;gap:6px;flex-wrap:wrap"><b>🚧 Equipment: ${o.now.length ? `${o.now.length} out of service` : 'everything is running'}</b>${o.changed ? '<button class="btn sm primary" type="button" id="wfOos">Got it</button>' : '<span class="small muted">no change since you last checked</span>'}</div>
     ${o.now.length ? `<ul class="tclist" style="margin:4px 0 0">${o.now.map(u => `<li>${esc(u.name)}${o.added.some(x => x.id === u.id) && oosSeen() ? ' <span class="tag red">new</span>' : ''}${u.note ? ` <span class="small muted">· ${esc(u.note)}</span>` : ''}</li>`).join('')}</ul>` : ''}
     ${o.back.length ? `<p class="small" style="margin:6px 0 0;color:#1e7b45"><b>Back in service:</b> ${o.back.map(u => esc(u.name)).join(', ')}</p>` : ''}</div>`;
 }
@@ -247,7 +254,7 @@ export function workflowHTML() {
     const g = GROUPS.find(x => x[0] === W.tab) || GROUPS[0], items = L.filter(g[2]).sort((a, b) => periodFor(a).due.localeCompare(periodFor(b).due)), s = stats(r, W.done);
     h += `<div class="card wfcard"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:6px"><h3 style="margin:0">📋 My workflow ${owner ? Object.entries(ROLES).map(([k, l]) => `<button class="btn sm ${r === k ? 'primary' : ''}" type="button" data-wfown="${k}">${l}</button>`).join(' ') : `<span class="small muted">· ${esc(ROLES[r])}</span>`}</h3><span class="small">${s.d.length} of ${s.L.length} done${s.over.length ? ` · <b style="color:#b91c1c">${s.over.length} overdue</b>` : ''}</span></div>
       <div class="row" style="gap:6px;flex-wrap:wrap;margin:8px 0">${GROUPS.map(([k, l, f]) => { const n = L.filter(f), dn = n.filter(it => isDone(it, W.done)).length; return n.length ? `<button class="btn sm ${W.tab === k ? 'primary' : ''}" type="button" data-wft="${k}">${l} <span class="small">${dn}/${n.length}</span></button>` : ''; }).join('')}</div>${[0, 6].includes(new Date().getDay()) ? '<p class="small muted" style="margin:0 0 4px">Weekend: no daily list today.</p>' : ''}
-      ${r === 'ops' ? closeHTML() + mistakeHTML() + oosHTML() : ''}${X.canDel && X.canDel() ? delHTML() : ''}
+      ${r === 'ops' ? closeHTML() + mistakeHTML() : ''}${X.canDel && X.canDel() ? delHTML() : ''}
       <ul class="wflist">${listHTML(items, r)}</ul>
       ${owner ? '<p class="small" style="margin:6px 0 0"><button class="link small" type="button" id="wfEdit">Edit the lists</button></p>' : ''}${X.compact ? '<p style="margin:6px 0 0"><button class="btn sm" type="button" data-wfopen="0">Close ▴</button></p>' : ''}</div>`;
   }
