@@ -1149,3 +1149,4 @@ li.stop.dupdone { opacity: .7 } li.stop.dupdone .num { background: #5b7fa6 }
 .pribar { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; border: 2px solid #d4a017; border-radius: 10px; padding: 10px 12px; margin: 6px 0 10px; background: color-mix(in srgb, #d4a017 10%, var(--panel)) }
 .pri-on { background: #d4a017 !important; border-color: #d4a017 !important; color: #fff !important }
 .prinote { border: 2px solid #d4a017; border-radius: 10px; padding: 8px 12px; margin: 8px 0; background: color-mix(in srgb, #d4a017 10%, var(--panel)); font-size: .92rem }
+.pristar { margin-right: 4px }
