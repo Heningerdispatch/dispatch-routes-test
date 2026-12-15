@@ -42,6 +42,7 @@ export function showHome(el) {
       tile('where', '👥', 'Where’s everyone', r.running ? 'Every route, live' : 'No snow event running', r.running ? '' : ''),
       tile('addr', '📍', 'Address Book', 'Find a site, open the map')])}
     ${group('Equipment', [
+      c.proj ? tile('proj', '🏗️', `My projects (${c.proj})`, 'Schedule, tasks and the daily log', 'hot') : '',
       c.mywo ? tile('mywo', '🔧', `My work orders (${c.mywo})`, 'Assigned to you: start your time', 'hot') : '',
       c.eq ? tile('pre', '✅', 'Pre-use inspection', 'Before you use a unit') : '',
       c.eq ? tile('rep', '🛠️', 'Repair request', 'Field or shop repair') : '',
