@@ -1150,3 +1150,6 @@ li.stop.dupdone { opacity: .7 } li.stop.dupdone .num { background: #5b7fa6 }
 .pri-on { background: #d4a017 !important; border-color: #d4a017 !important; color: #fff !important }
 .prinote { border: 2px solid #d4a017; border-radius: 10px; padding: 8px 12px; margin: 8px 0; background: color-mix(in srgb, #d4a017 10%, var(--panel)); font-size: .92rem }
 .pristar { margin-right: 4px }
+.pripick { border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; margin: 4px 0; background: var(--panel) }
+.pripl { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 0 10px; margin-top: 4px }
+#evPriPick { margin: -4px 0 10px }
