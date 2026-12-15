@@ -1127,3 +1127,8 @@ table.ootidy .oo-cr { white-space: nowrap }
 /* Billing gets its own row under the others (no divider at the start of a row) */
 .cvg:nth-child(3) { flex-basis: 100% } .cvg:nth-child(3)::before { display: none } .cvg:nth-child(3) .cvgl { display: inline; font-size: .75rem; padding: 0 4px 0 2px; min-width: 52px }
 @media (max-width: 700px) { .cvg:nth-child(3) { flex-basis: auto } .cvg:nth-child(3)::before { display: block } .cvg:nth-child(3) .cvgl { display: none } }
+/* Option A: one row, billing after a divider (undo the separate billing row) */
+.cvg:nth-child(3) { flex-basis: auto } .cvg:nth-child(3) .cvgl { display: none }
+.cvg:nth-child(2)::before { display: block } .cvtabs { flex-wrap: wrap }
+@media (min-width: 701px) and (max-width: 1400px) { .cvt { padding: 7px 11px; font-size: .95rem } }
+.cvtabs.wrapped .cvg + .cvg::before { display: none } .cvtabs.wrapped { row-gap: 6px }
