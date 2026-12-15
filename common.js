@@ -360,7 +360,9 @@ export function evStops(ev, r, sites) {
   // This event's own order (the office re-sequenced the route for tonight only); stops not in it keep their place after the ordered ones.
   if (m.order && m.order.length) { const ix = new Map(m.order.map((id, i) => [id, i])); list.forEach((x, i) => { x._o = ix.has(x.siteId) ? ix.get(x.siteId) : 1e6 + i; }); list.sort((a, b) => a._o - b._o); list.forEach(x => delete x._o); }
   let n = 0;
-  return list.map(st => ({ ...st, site: sites[st.siteId], skip: skip[st.siteId] || null })).filter(s => s.site && (s.added || siteInEffect(s.site, t))).map(s => ({ ...s, n: s.skip ? null : ++n }));
+  // Priority pass: until the office sends out the rest, crews get only the ⭐ priority sites (plus any added tonight), in the route's own order.
+  const pri = !!(ev && ev.prio && !ev.prioAll);
+  return list.map(st => ({ ...st, site: sites[st.siteId], skip: skip[st.siteId] || null })).filter(s => s.site && (s.added || siteInEffect(s.site, t)) && (!pri || s.added || s.site.priority)).map(s => ({ ...s, n: s.skip ? null : ++n }));
 }
 // Machine on a route for this event: the last one the office logged (breakdown swaps), else the route's usual machine.
 export const machineOf = (ev, r) => { const l = ev && ev.machines && ev.machines[r.id]; return l && l.length ? l[l.length - 1].m : (r && r.machine) || ''; };
