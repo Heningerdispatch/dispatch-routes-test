@@ -918,8 +918,8 @@ function stopHTML(s, vs, open, next, checks, away = null, theirs = null) {
       ${checks ? '' : flhaBlock(mine)}
       ${photosHTML(mine, true)}
       <div class="melt" data-meltbox="${esc(mine.id)}">${meltHTML(mine.id)}</div>
-      ${sandSite ? `<div class="sandq"><b>🚛 Did you sand this lot?</b> <span class="small muted">Only if you did: this just records it.</span><div class="seg2" style="margin-top:6px"><button type="button" data-sand="1" aria-pressed="${mine.sanded === true}">Yes, I sanded it</button><button type="button" data-sand="0" aria-pressed="${mine.sanded === false}">No, I didn’t sand</button></div></div>` : ''}
-      <div class="acts"><button type="button" class="btn ${block || needSand ? '' : 'go'} full" data-complete ${block || needSand ? 'disabled' : ''}>${block || (needSand ? 'Answer: did you sand this lot?' : '') || (S.event && S.event.touch ? 'Complete site check' : 'Complete site')}</button>
+      ${sandSite ? `<div class="sandq"><b>🚛 Did this lot need sanding?</b> <span class="small muted">If it did, did you sand it?</span><div class="seg2" style="margin-top:6px"><button type="button" data-sand="1" aria-pressed="${mine.sanded === true}">Yes, I sanded it</button><button type="button" data-sand="0" aria-pressed="${mine.sanded === false}">No, it didn’t need it</button></div></div>` : ''}
+      <div class="acts"><button type="button" class="btn ${block || needSand ? '' : 'go'} full" data-complete ${block || needSand ? 'disabled' : ''}>${block || (needSand ? 'Answer: did this lot need sanding?' : '') || (S.event && S.event.touch ? 'Complete site check' : 'Complete site')}</button>
       <button type="button" class="link" data-cancel>Started by mistake? Cancel this visit</button></div>`;
   } else {
     const lines = done.map((v, i) => `<div>✓ ${done.length > 1 ? 'Visit ' + (i + 1) + ': ' : 'Done '}${t12(v.startMs)}–${t12(v.endMs)} · ${dur(v.endMs - v.startMs)}</div>`).join('');
