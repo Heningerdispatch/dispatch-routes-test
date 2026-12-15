@@ -199,6 +199,10 @@ const fileSafe = t => String(t).replace(/[\\/:*?"<>|]/g, '-');
 const LATE_MS = 15 * 60e3;
 const callOf = (ev, rid) => { if (!ev) return null; const b = ev.callBy || {}; return rid in b ? b[rid] : ev.callMs || null; };
 const crewOf = (ev, r) => (!r.temp && ev && ev.assign && ev.assign[r.id]) || r.members || [];
+// The people on a route for an event: who did visits, then who signed on, else the usual crew.
+const rteCrewIds = (ev, r) => { const did = visitsOf(ev.id).filter(v => v.routeId === r.id).flatMap(v => v.crew && v.crew.length ? v.crew : [v.startBy]).filter(Boolean);
+  const on = ((S.crewsBy[ev.id] || {})[r.id] || {}).crew || []; const ids = [...new Set([...did, ...on])]; return ids.length ? ids : crewOf(ev, r); };
+const rteCrew = (ev, r) => rteCrewIds(ev, r).map(id => pname(id).split(' ')[0]).filter(Boolean).join(' & ');
 const whenTxt = ms => !ms ? '' : new Date(ms).toDateString() === new Date().toDateString() ? t12(ms) : dayTime(ms);
 // Start times are on the hour or half hour only: a date box plus a list of times.
 const HALF = Array.from({ length: 48 }, (_, i) => i * 30);
@@ -3884,8 +3888,10 @@ function wfCtx() {
     // A site done for the same kind of work on another route / quick job (within DUP_H hours) isn't a miss.
     const pool = loaded ? visitPool().filter(v => v.startMs <= (e.endMs || Date.now())) : [], elsewhere = [];
     if (loaded) (e.routes || []).forEach(rid => { const r = routeById(rid); if (!r) return; evStops(e, r, S.sites).filter(st => !st.skip && st.siteId && !done.has(st.siteId) && !seen.has(st.siteId)).forEach(st => { seen.add(st.siteId);
-      const o = doneElsewhere(st.siteId, r, e.startMs || 0, pool, routeById); (o ? elsewhere : missed).push({ siteId: st.siteId, name: (S.sites[st.siteId] || {}).name || 'Site' }); }); });
-    return { id: e.id, name: e.name || 'Dispatch', active: e.active === true, startMs: e.startMs || 0, endMs: e.endMs || 0, quick: !!e.quick, touch: !!e.touch, loaded, missed, elsewhere, none: loaded && !visitsOf(e.id).length, by: e.startedBy || '' }; });
+      const o = doneElsewhere(st.siteId, r, e.startMs || 0, pool, routeById); (o ? elsewhere : missed).push({ siteId: st.siteId, name: (S.sites[st.siteId] || {}).name || 'Site', route: r.temp ? '' : r.label, crew: rteCrew(e, r) }); }); });
+    // Who was out on it (people remember crews better than route names): everyone who worked a site or signed on, else the usual crew.
+    const crewAll = [...new Set((e.routes || []).flatMap(rid => { const r = routeById(rid); return r ? rteCrewIds(e, r) : []; }))].map(id => pname(id).split(' ')[0]).filter(Boolean);
+    return { id: e.id, name: e.name || 'Dispatch', active: e.active === true, startMs: e.startMs || 0, endMs: e.endMs || 0, quick: !!e.quick, touch: !!e.touch, loaded, missed, elsewhere, crew: crewAll, none: loaded && !visitsOf(e.id).length, by: e.startedBy || '' }; });
   return { backend, unsubs: S.unsubs, me: () => S.me, people: () => S.people, tab: () => S.tab, draw, dialog, isOwner: () => isOwner(meP()), seesTeam: () => ['office', 'ops'].includes(groupId(meP() || {})), period: ms => periodOf(ms, payAnchor()), events, ticket: pre => manualTicket(pre), canDel: () => canDeleteEvents(), canAddOwn: () => (meP() || {}).role === 'admin', delEvent: id => deleteEvent(id), allEvents: () => S.events,
     viewEvent: id => { S.viewEventId = id; ensureVisits(id); S.tab = 'dash'; lsSet('dr-admin-tab', 'dash'); window.scrollTo(0, 0); drawNowForce(); },
     reportEvent: id => { S.repEventId = id; ensureVisits(id); S.tab = 'reports'; lsSet('dr-admin-tab', 'reports'); window.scrollTo(0, 0); drawNowForce(); },
