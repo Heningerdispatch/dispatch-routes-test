@@ -1,6 +1,7 @@
 // Crew app: sign in, pick tonight's route and crew, then Start / Complete each site.
 import { backend } from './backend.js';
 import { busyWrap } from './common.js';
+import { svcKinds, doneElsewhere, DUP_H } from './common.js';
 busyWrap(backend);   // "Working…" spinner while anything loads or saves
 import {
   $, $$, esc, t12, dur, hrs, addrList, mapLink, legs, getGeo, twoTap, toast, errText, lsGet, lsSet,
@@ -516,7 +517,7 @@ function watchRecent(on) {
       if (fresh.length) { toast(`✓ Crews just finished ${fresh.map(v => (S.sites[v.siteId] || {}).name || 'a site').join(', ')}: ready to check`); try { navigator.vibrate && navigator.vibrate([120, 80, 120]); } catch (e) {} }
     }
     const sig = JSON.stringify(vs.map(v => [v.id, v.status, v.endMs]).sort());
-    if (sig !== recentSig) { recentSig = sig; if (S.route && S.route.plan === 'checks') render(); }
+    if (sig !== recentSig) { recentSig = sig; if (S.route && (S.route.plan === 'checks' || svcKinds(S.route).length)) render(); }
   });
   S.unsubs.push(() => { if (recentUnsub) recentUnsub(); recentUnsub = null; recent = []; recentSig = null; });
 }
@@ -821,9 +822,13 @@ function showRoute() {
   const open = S.visits.find(v => v.routeId === r.id && v.status === 'open' && isMineV(v));
   const away = open ? null : S.visits.find(v => v.status === 'open' && isMineV(v) && v.routeId !== r.id);
   const busyBy = {}; S.visits.filter(v => v.routeId === r.id && v.status === 'open' && !isMineV(v)).forEach(v => { busyBy[v.siteId] = v; });
-  const isDone = s => vOf(s).some(v => v.status === 'done' && fresh(v));
+  if (svcKinds(r).length) watchRecent(true);
+  // Already done for this kind of work on another route / quick job in the last DUP_H hours: ask the crew to skip or do it again (their choice is kept on this phone).
+  const routeOf = id => S.routes.find(x => x.id === id), dupKey = s => `dup:${S.event.id}:${r.id}:${s.siteId}`;
+  for (const s of stops) { s._else = vOf(s).length ? null : doneElsewhere(s.siteId, r, Date.now(), recent.filter(v => v.eventId !== S.event.id || v.routeId !== r.id), routeOf); s._dec = s._else ? lsGet(dupKey(s), '') : ''; }
+  const isDone = s => vOf(s).some(v => v.status === 'done' && fresh(v)) || (s._else && s._dec === 'skip');
   const doneN = stops.filter(isDone).length;
-  const checks = r.plan === 'checks'; watchRecent(checks);
+  const checks = r.plan === 'checks'; watchRecent(checks || svcKinds(r).length > 0);
   const crewDone = s => crewWork(s.siteId).some(v => v.status === 'done');
   const doneAt = s => Math.max(0, ...crewWork(s.siteId).filter(v => v.status === 'done').map(v => v.endMs || 0));
   // Crews are out (or were, in the last 24 hrs) on any of these sites: then a site is only ready once they've finished it.
@@ -891,6 +896,9 @@ function stopHTML(s, vs, open, next, checks, away = null, theirs = null) {
   if (s.skip && !vs.length) return `<li class="stop" data-site="${esc(s.siteId)}" style="opacity:.55"><span class="num">–</span><div class="body">
     <div class="nm">${esc(site.name)}<span class="tag" style="background:#8a96a3;color:#fff">${s.skip.to ? 'MOVED' : 'SKIP'}</span></div><div class="owner">${esc(site.owner || '')}${site.jobCode ? ` <span style="font-weight:700">· Job ${esc(site.jobCode)}</span>` : ''}</div>
     <div class="small"><b>Office: ${esc(s.skip.why || 'not needed tonight')}</b></div></div></li>`;
+  if (s._else && s._dec === 'skip' && !vs.length) return `<li class="stop dupdone" data-site="${esc(s.siteId)}"><span class="num">✓</span><div class="body">
+    <div class="nm">${esc(site.name)}<span class="tag" style="background:#5b7fa6;color:#fff">ALREADY DONE</span></div><div class="owner">${esc(site.owner || '')}</div>
+    <div class="small">✓ Done ${esc(dupTxt(s._else))}. You skipped it. <button type="button" class="link" data-dupundo="${esc(s.siteId)}">Undo</button></div></div></li>`;
   const mine = open && open.siteId === s.siteId ? open : null;
   const done = vs.filter(v => v.status === 'done' && fresh(v)), earlier = vs.filter(v => v.status === 'done' && !fresh(v)).sort((a, b) => a.endMs - b.endMs);
   const cls = mine ? 'onsite' : done.length ? 'done' : (next && next.siteId === s.siteId ? 'next' : '');
@@ -935,13 +943,22 @@ function stopHTML(s, vs, open, next, checks, away = null, theirs = null) {
   }
   return `<li class="stop ${cls}" data-site="${esc(s.siteId)}"><span class="num">${done.length && !mine ? '✓' : s.n ?? '–'}</span><div class="body">
     <div class="nm">${esc(site.name)}${tag}${s.added ? `<span class="tag" style="background:#7c3aed;color:#fff">${s.from ? 'MOVED TO YOU' : 'ADDED TONIGHT'}</span>` : ''}</div><div class="owner">${esc(site.owner || '')}${site.jobCode ? ` <span style="font-weight:700">· Job ${esc(site.jobCode)}</span>` : ''}</div>
+    ${s._else && !vs.length && !s._dec ? `<div class="dupban"><div>✓ <b>Already done ${esc(dupTxt(s._else))}</b></div><div class="small">Same kind of work, on another route. Skip it, or do it again if it needs it.</div>
+      <div class="row" style="gap:6px;margin-top:6px"><button type="button" class="btn sm primary" data-dupskip="${esc(s.siteId)}">Skip, already done</button><button type="button" class="btn sm" data-dupagain="${esc(s.siteId)}">Do it again</button></div></div>`
+      : s._else && !vs.length && s._dec === 'again' ? `<div class="small" style="color:#3f6690;margin:4px 0">↻ Doing it again: it was done ${esc(dupTxt(s._else))}. <button type="button" class="link" data-dupundo="${esc(s.siteId)}">Change</button></div>` : ''}
     ${checks ? `<div class="cws">${crewWorkHTML(s.siteId, checks.crewsOut)}</div>` : ''}${addrs}${noteHTML(site)}
     <div class="meta">${hrs(s.lo, s.hi) ? `<span>${hrs(s.lo, s.hi)}</span>` : ''}<a href="${esc(driveLink(site))}" target="_blank" rel="noopener" style="font-weight:700">🚗 Drive here ↗</a><a href="${esc(mapLink(site))}" target="_blank" rel="noopener">Map ↗</a>${site.mapAt ? `<button type="button" class="link" data-smap="${esc(site.id)}" style="font-weight:700">🗺 Site map</button>` : ''}${site.mapFile ? (/\.pdf$/i.test(site.mapFile) ? `<a href="maps/${encodeURIComponent(site.mapFile)}" target="_blank" rel="noopener">Site map ↗</a>` : `<button type="button" class="link" data-smapfile="${esc(site.id)}" style="font-weight:700">🗺 Site map</button>`) : ''}</div>
     ${act}</div></li>`;
 }
 
+const dupTxt = v => { const ev = (S.active || []).find(e => e.id === v.eventId), r = S.routes.find(x => x.id === v.routeId), who = (v.crew || [v.startBy]).map(id => personName(id).split(' ')[0]).join(', ');
+  return `${v.endMs ? doneWhen(v.endMs) : ''}${who ? ' by ' + who : ''} on ${ev ? ev.name : r ? r.label : 'another route'}`; };
 function wireStops(stops, vOf, open) {
   const me = myId();
+  { const key = id => `dup:${S.event.id}:${S.route.id}:${id}`;
+    $$('[data-dupskip]').forEach(b => b.onclick = () => { lsSet(key(b.dataset.dupskip), 'skip'); toast('Skipped: already done'); render(); });
+    $$('[data-dupagain]').forEach(b => b.onclick = () => { lsSet(key(b.dataset.dupagain), 'again'); render(); });
+    $$('[data-dupundo]').forEach(b => b.onclick = () => { lsSet(key(b.dataset.dupundo), ''); render(); }); }
   wirePhotos(id => (S.visits || []).find(v => v.id === id));
   $$('[data-flha]').forEach(b => b.onclick = () => { const v = (S.visits || []).find(x => x.id === b.dataset.vid); if (!v) return;
     if (b.dataset.flha === 'same') flhaSame(v); else flhaForm(v); });
