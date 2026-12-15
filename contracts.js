@@ -129,9 +129,11 @@ export function issuesOf(c) {
 /* ---------- Contracts tab ---------- */
 export function contractsTab(p) {
   const nM = C.list.filter(c => MONTHLY.includes(c.type)).length, nO = C.list.filter(c => OTHER.includes(c.type)).length, nOO = O.list.filter(ooOpen).length, rdy = oneOffReady();
-  const tb = (k, l) => `<button class="btn ${C.view === k ? 'primary' : ''}" data-cv="${k}" type="button">${l}</button>`;
-  p.innerHTML = `<div class="row" style="gap:6px;margin-bottom:10px;flex-wrap:wrap">${tb('dash', '📊 Dashboard')}${tb('list', `Monthly contracts (${nM})`)}${tb('other', `On call & misc (${nO})`)}${tb('oneoff', `Jobs (${nOO} open)${rdy ? ` <span class="tag amber" title="Ready to invoice">${rdy}</span>` : ''}`)}${tb('cust', '👥 Customers')}${tb('bill', 'Contract billing')}${tb('est', '📐 Estimates')}${tb('mend', 'Month-end billing')}${tb('rep', '📈 Reports')}${tb('match', `🔗 Match to sites${matchCount() ? ` <span class="tag amber">${matchCount()}</span>` : ''}`)}</div><div id="cvBody"></div>`;
+  // One tidy tab bar, grouped: Overview · Work (contracts, jobs, customers, estimates) · Billing · Reports.
+  const tb = (k, l) => `<button class="cvt ${C.view === k ? 'on' : ''}" data-cv="${k}" type="button" aria-selected="${C.view === k}">${l}</button>`, grp = (l, h) => `<div class="cvg"><span class="cvgl">${l}</span><div class="cvgb">${h}</div></div>`;
+  p.innerHTML = `<div class="cvtabs">${grp('Overview', tb('dash', '📊 Dashboard'))}${grp('Work', tb('list', `Monthly contracts <i>${nM}</i>`) + tb('other', `On call & misc <i>${nO}</i>`) + tb('oneoff', `Jobs <i>${nOO} open</i>${rdy ? ` <span class="tag amber" title="Ready to invoice">${rdy}</span>` : ''}`) + tb('cust', 'Customers') + tb('est', 'Estimates'))}${grp('Billing', tb('bill', 'Contract billing') + tb('mend', 'Month-end') + tb('rep', '📈 Reports'))}${tb('match', `🔗 Match to sites${matchCount() ? ` <span class="tag amber">${matchCount()}</span>` : ''}`)}</div><div id="cvBody"></div>`;
   $$('[data-cv]', p).forEach(b => b.onclick = () => { C.view = b.dataset.cv; C.type = ''; CX.draw(); });
+  { const on = $('.cvt.on', p); if (on && on.scrollIntoView && innerWidth < 700) on.scrollIntoView({ block: 'nearest', inline: 'center' }); }
   if (C.view === 'cust') return custView($('#cvBody', p));
   if (C.view === 'bill') return billingView($('#cvBody', p));
   if (C.view === 'mend') return mendView($('#cvBody', p));

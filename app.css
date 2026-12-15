@@ -1076,3 +1076,16 @@ details.mesite table{margin:4px 0 4px 18px;width:calc(100% - 18px)}
 .obackbar { margin: 8px 0 4px }
 .obackbar .btn { font-weight: 700 }
 @media (max-width: 760px) { .pevlist .pevbtn .btn { min-height: 36px; padding: 5px 12px; font-size: .95rem } .pevlist .pev { row-gap: 6px; padding: 8px 10px } .pevhow:empty { display: none } }
+
+/* Sales & Invoicing: grouped tab bar */
+.cvtabs { display: flex; flex-wrap: wrap; gap: 4px 18px; align-items: flex-end; border-bottom: 2px solid var(--line); margin-bottom: 12px; padding-bottom: 0 }
+.cvg { display: flex; flex-direction: column; gap: 2px }
+.cvgl { font-size: .7rem; font-weight: 800; letter-spacing: .07em; text-transform: uppercase; color: var(--muted); padding-left: 4px }
+.cvgb { display: flex; gap: 2px; flex-wrap: wrap }
+.cvt { border: 0; background: none; color: var(--fg); font-weight: 700; font-size: .95rem; padding: 8px 10px 9px; border-bottom: 3px solid transparent; margin-bottom: -2px; border-radius: 6px 6px 0 0; cursor: pointer; white-space: nowrap }
+.cvt:hover { background: color-mix(in srgb, var(--line) 35%, transparent) }
+.cvt.on { color: #1d5fa8; border-bottom-color: #1d5fa8; background: color-mix(in srgb, #1d5fa8 8%, transparent) }
+.cvt i { font-style: normal; font-weight: 700; font-size: .78rem; color: var(--muted); background: color-mix(in srgb, var(--line) 55%, var(--panel)); border-radius: 999px; padding: 1px 7px; margin-left: 3px }
+.cvt.on i { color: #1d5fa8; background: color-mix(in srgb, #1d5fa8 14%, var(--panel)) }
+@media (max-width: 700px) { .cvtabs { flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; gap: 4px 12px } .cvgb { flex-wrap: nowrap } }
+.otabs[hidden] { display: none !important }
