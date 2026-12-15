@@ -19,13 +19,13 @@ const M = { mine: null, ev: [], mon: null, off: {}, sel: '', inbox: [], given: [
 const expired = n => !!n.until && n.until < today();
 // A notice goes to everyone, or only to the people picked (n.to). The sender always sees it.
 const forMe = n => !(n.to && n.to.length) || n.by === (X && X.me()) || n.to.includes(X && X.me());
-const toLine = n => n.to && n.to.length ? `To ${n.to.map(id => X.pname(id).split(' ')[0]).join(', ')}` : 'To everyone';
+const toLine = n => n.to && n.to.length ? `To ${n.to.map(id => X.pname(id).split(' ')[0]).join(', ')}` : 'To everyone in the office app';
 const liveNotes = () => M.notes.filter(forMe).filter(n => !expired(n) || (!M.nseen[n.id] && n.by !== (X && X.me()) && n.at > Date.now() - 60 * 864e5)).sort((a, b) => (b.urgent ? 1 : 0) - (a.urgent ? 1 : 0) || b.at - a.at);
 export const newNoticeCount = () => liveNotes().filter(n => !M.nseen[n.id] && n.by !== (X && X.me())).length;
 function noticeForm(n) {
   const ppl = (X.officePeople ? X.officePeople() : []).filter(p => p.id !== X.me()), picked = new Set((n && n.to) || []), some = picked.size > 0;
-  const dd0 = X.dialog(n ? 'Edit notice' : '📢 Create Notice', `<p class="small muted" style="margin-top:0">Shows at the top of their My day until they tap “I’ve read it”. You’ll see who has read it.</p>
-    <div class="ntwho" role="group"><button type="button" data-ntw="all" aria-pressed="${!some}">👥 Everyone</button><button type="button" data-ntw="pick" aria-pressed="${some}">☑️ Choose people</button></div>
+  const dd0 = X.dialog(n ? 'Edit notice' : '📢 Create Notice', `<p class="small muted" style="margin-top:0">For people with the office app only: crews don’t see notices (use Messages for crews). Shows at the top of their My day until they tap “I’ve read it”. You’ll see who has read it.</p>
+    <div class="ntwho" role="group"><button type="button" data-ntw="all" aria-pressed="${!some}">👥 Everyone in the office app</button><button type="button" data-ntw="pick" aria-pressed="${some}">☑️ Choose people</button></div>
     <div id="ntPpl" class="ntppl" ${some ? '' : 'hidden'}>${ppl.map(p => `<label class="chk"><input type="checkbox" data-ntp="${p.id}" ${picked.has(p.id) ? 'checked' : ''} style="width:auto"> ${esc(p.name)}</label>`).join('')}</div>
     <label>Headline<input id="ntT" value="${esc((n && n.t) || '')}" placeholder="e.g. Office closed Friday Dec 26"></label>
     <label>Message<textarea id="ntB" rows="5" placeholder="What everyone needs to know">${esc((n && n.body) || '')}</textarea></label>
@@ -34,9 +34,9 @@ function noticeForm(n) {
     [...(n ? [{ label: 'Remove', cls: 'danger', two: 'Tap again to remove it for everyone', run: async dd => { await saveNotes(M.notes.filter(x => x.id !== n.id)); dd.close(); } }] : []), { label: 'Cancel' },
      { label: n ? 'Save' : 'Post notice', cls: 'primary', run: async dd => { const t = $('#ntT').value.trim(), body = $('#ntB').value.trim(); if (!t && !body) return toast('Write the notice first', 'bad');
        const pick = $('[data-ntw="pick"]').getAttribute('aria-pressed') === 'true', to = pick ? $$('[data-ntp]').filter(c => c.checked).map(c => c.dataset.ntp) : [];
-       if (pick && !to.length) return toast('Pick at least one person, or choose Everyone', 'bad');
+       if (pick && !to.length) return toast('Pick at least one person, or choose Everyone in the office app', 'bad');
        const r = { id: (n && n.id) || nid() + nid(), t, body, to, urgent: $('#ntR').checked, until: $('#ntU').value, by: (n && n.by) || X.me(), at: (n && n.at) || Date.now(), ...(n ? { edited: Date.now() } : {}) };
-       if (await saveNotes(n ? M.notes.map(x => x.id === n.id ? r : x) : [r, ...M.notes].slice(0, 30))) { toast(n ? 'Notice updated' : `📢 Posted to ${to.length ? to.map(id => X.pname(id).split(' ')[0]).join(', ') : 'everyone'}`); dd.close(); } } }]);
+       if (await saveNotes(n ? M.notes.map(x => x.id === n.id ? r : x) : [r, ...M.notes].slice(0, 30))) { toast(n ? 'Notice updated' : `📢 Posted to ${to.length ? to.map(id => X.pname(id).split(' ')[0]).join(', ') : 'everyone in the office app'}`); dd.close(); } } }]);
   $$('[data-ntw]', dd0).forEach(b => b.onclick = () => { $$('[data-ntw]', dd0).forEach(x => x.setAttribute('aria-pressed', x === b)); $('#ntPpl', dd0).hidden = b.dataset.ntw !== 'pick'; });
 }
 async function saveNotes(list) { try { await X.backend.set('meta/notices', { list }); return true; } catch (e) { toast(errText(e), 'bad'); return false; } }
@@ -82,7 +82,7 @@ function noticeList(live, fresh, old, full) {
     ${fresh.length ? '<div class="small muted" style="margin-top:4px">Tap <b>I’ve read it</b> so the sender knows you saw it.</div>' : ''}
     ${fresh.map(n => card(n, true)).join('')}
     ${old.length ? (fresh.length ? `<details><summary class="small">Earlier notices (${old.length})</summary>${old.map(n => card(n, false)).join('')}</details>` : old.slice(0, 2).map(n => card(n, false)).join('') + (old.length > 2 ? `<details><summary class="small">More (${old.length - 2})</summary>${old.slice(2).map(n => card(n, false)).join('')}</details>` : '')) : ''}
-    ${!live.length ? '<p class="small muted" style="margin:6px 0 0">No notices right now. Post one for everyone or just the people you pick.</p>' : ''}</div>`;
+    ${!live.length ? '<p class="small muted" style="margin:6px 0 0">No notices right now. Post one for everyone in the office app or just the people you pick.</p>' : ''}</div>`;
 }
 /* ---------- Notebook: a private scratch pad on My day (only you see it) ----------
    mytasks/{me}.notebook = [{ id, t, at, pin, edited }] */
