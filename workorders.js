@@ -157,13 +157,13 @@ export function equipMenu() {
   const shopOpen = canShop() ? W.wos.filter(isOpen) : [];
   dlg('Equipment', `<div class="acts" style="display:grid;gap:8px">
       <button class="btn primary full" id="eqPre" type="button">✅ Pre-use inspection</button>
-      ${canShop() ? '' : '<button class="btn full" id="eqRep" type="button">🛠️ Repair request</button>'}
+      <button class="btn full" id="eqRep" type="button">🛠️ Repair request</button>
       ${canShop() && groupId(mePerson()) !== 'mech' ? '<button class="btn full" id="eqPap" type="button">📷 Unit photos, insurance & registration</button>' : ''}
       ${canShop() || canCheck() ? '<button class="btn full" id="eqIns" type="button">🔍 Maintenance inspections</button>' : ''}
       <button class="btn full" id="eqList" type="button">🔧 ${canShop() ? `Work orders (${shopOpen.length} open)` : `My reports (${myOpen.length} open)`}</button></div>
     ${mineToday.length ? `<p class="small">Today you inspected: ${mineToday.map(p => `<b>${esc(p.unit)}</b>${p.fails && p.fails.length ? ' ⚠️' : ' ✓'}`).join(', ')}</p>` : '<p class="small muted">Do a pre-use inspection on each unit before you use it.</p>'}`, [{ label: 'Close' }]);
   $('#eqPre').onclick = () => preuseForm();
-  if ($('#eqRep')) $('#eqRep').onclick = () => reportForm();
+  $('#eqRep').onclick = () => reportForm();
   $('#eqList').onclick = () => crewList();
   if ($('#eqIns')) $('#eqIns').onclick = () => crewInsp();
   const pp = $('#eqPap'); if (pp) pp.onclick = () => assetPapers();
@@ -405,7 +405,7 @@ export function crewList() {
   if (!canShop()) W.filter = 'all';
   const list = canShop() ? filtered() : W.wos.filter(w => w.by === me());
   const d = dlg(canShop() ? 'Work orders' : 'My reports', `${canShop() ? `<div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:8px">${FILT.map(([k, l]) => `<button class="btn sm ${W.filter === k ? 'primary' : ''}" data-wf="${k}" type="button">${esc(l)}</button>`).join('')}${catSelect('wlCat', W.acat)}</div>
-    <div class="two"><button class="btn full" id="wlIns" type="button">🔍 Maintenance inspections</button>${isFore() ? '<button class="btn full primary" id="wlNew" type="button">+ New work order</button>' : '<span></span>'}</div>${isFore() ? '' : '<p class="small muted" style="margin:6px 0 0">The Shop Foreman starts work orders and assigns them. If you find more work on a unit, tell the Shop Foreman so he can add it to the work order or start a new one.</p>'}` : ''}<div class="polist" style="margin-top:8px">${list.map(rowHTML).join('') || '<p class="muted">None.</p>'}</div>`, [{ label: 'Close' }]);
+    <div class="two"><button class="btn full" id="wlIns" type="button">🔍 Maintenance inspections</button>${isFore() ? '<button class="btn full primary" id="wlNew" type="button">+ New work order</button>' : '<span></span>'}</div>${isFore() ? '' : '<p class="small muted" style="margin:6px 0 0">The Shop Foreman starts work orders and assigns them. For something broken, send a 🛠️ Repair request from Home.</p>'}` : ''}<div class="polist" style="margin-top:8px">${list.map(rowHTML).join('') || '<p class="muted">None.</p>'}</div>`, [{ label: 'Close' }]);
   W.view = crewList;
   $$('[data-wf]', d).forEach(b => b.onclick = () => { W.filter = b.dataset.wf; crewList(); });
   if ($('#wlCat', d)) $('#wlCat', d).onchange = e => { W.acat = e.target.value; crewList(); };
