@@ -996,3 +996,11 @@ details.mesite table{margin:4px 0 4px 18px;width:calc(100% - 18px)}
   body.app-crew header.top .row > .hdseg > * { flex: 1; text-align: center; padding: 9px 12px; font-size: 1rem }
   body.app-crew header.top .row > * { min-width: 0 }
 }
+
+/* Repair tag reminder + My repair requests */
+.rrtag { display: flex; gap: 10px; align-items: flex-start; border: 2px solid #b8323a; border-radius: 10px; padding: 10px 12px; margin: 10px 0; background: color-mix(in srgb, #b8323a 7%, var(--panel)) }
+.rrtag > span { background: #b8323a; color: #fff; font-weight: 800; border-radius: 7px; padding: 4px 8px; white-space: nowrap; flex: none }
+.rrtag b { font-size: 1.08em }
+.poitem.myrr { display: flex; gap: 12px; align-items: flex-start; text-align: left }
+.myrrno { flex: none; font-weight: 800; font-size: 1.15rem; letter-spacing: .02em; border: 2px dashed #b8323a; color: #b8323a; border-radius: 8px; padding: 8px 10px; background: var(--panel); min-width: 92px; text-align: center }
+.myrrb { flex: 1; min-width: 0 }
