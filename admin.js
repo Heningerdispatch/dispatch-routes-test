@@ -1179,7 +1179,7 @@ function events(p) {
         <div style="text-align:right"><button class="link" data-all="${pl}" type="button">Select all</button></div><div class="checks">${rs.map(r => `<div class="row" style="gap:6px;align-items:center"><label style="flex:1 1 220px;${busy[r.id] ? 'opacity:.55' : ''}"><input type="checkbox" data-plan="${pl}" value="${r.id}" ${busy[r.id] ? 'disabled' : ''}>
           ${esc(r.label)}${r.crewLabel ? ' · ' + esc(r.crewLabel) : ''} <span class="small muted">· ${routeTime(r)}</span>${busy[r.id] ? ` <span class="small muted">(in ${esc(busy[r.id].name)})</span>` : ''}</label>${busy[r.id] ? '' : routeTimeSel(r.id, null)}</div>`).join('')}</div></details>`).join('')}
       <p class="small muted">Full plow routes and drive lane routes use the same machines, so usually tick one or the other.${hiddenN ? ` ${hiddenN} hidden route${hiddenN > 1 ? 's aren’t' : ' isn’t'} listed; show ${hiddenN > 1 ? 'them' : 'it'} on Routes.` : ''}</p>
-      ${Object.values(S.sites).some(x => x.priority) ? `<label class="chk prisw"><input type="checkbox" id="evPri" style="width:auto"> ⭐ <b>Priority sites first</b> <span class="small muted" id="evPriN">· crews get only the ⭐ sites on their route, in route order. Tap “Send out the rest” on the dashboard when they’re done.</span></label>` : ''}
+      ${Object.values(S.sites).some(x => x.priority) ? `<label class="chk prisw"><input type="checkbox" id="evPri" style="width:auto"> ⭐ <b>Priority sites first</b> <span class="small muted" id="evPriN">· crews get only the ⭐ sites on their route, in the quickest order for just those sites (the saved route isn’t changed). Tap “Send out the rest” on the dashboard when they’re done.</span></label>` : ''}
       <div class="err" id="everr"></div>
       <button class="btn go" id="startEv" type="button">${isTouch ? 'Send out site checks & touch-ups' : 'Start Job'}</button></div>
     ${pick === 'checks' ? `<div class="row noprint" style="justify-content:flex-end;margin:4px 0 -6px"><button class="btn sm" type="button" data-dclose>✕ Close</button></div>${checksCard(busy)}` : `<div hidden>${checksCard(busy)}</div>`}
@@ -1206,6 +1206,7 @@ function events(p) {
     const prio = !touch && !!($('#evPri') && $('#evPri').checked);
     const nt = $('#evNote').value.trim(), name = $('#evn').value.trim() || evAuto(routes.map(routeById).filter(Boolean), touch, callMs, prio), rsn = readReason('evRs');
     const go = async (mods = {}) => {
+      if (prio) for (const rid of routes) { const o = priOrder(routeById(rid)); if (o.length > 1) { mods[rid] = mods[rid] || {}; mods[rid].order = o; } }
       try {
         await backend.set('events/' + id, { name, routes, startMs: Date.now(), startedBy: S.me, active: true, ...(touch ? { touch: true } : {}), ...(prio ? { prio: true } : {}), callMs, callBy, ...rsn, mods, notes: nt ? { '*': { text: nt, by: S.me, at: Date.now() } } : {} });
         ensureVisits(id); S.viewEventId = null; S.dpick = null; S.tab = 'dash'; lsSet('dr-admin-tab', 'dash'); toast(callMs ? 'Job started · crews start ' + whenTxt(callMs) : 'Job started'); drawNow();
@@ -4003,4 +4004,17 @@ function dupDialog(dups, done) {
          m.skip[x.siteId] = { why: 'Already done on ' + dupWho(x.v), by: S.me, at: Date.now(), dup: x.v.id }; });
        dd.close(); done(mods); } }]);
   return d;
+}
+
+// Priority pass: the quickest order through just the ⭐ sites of a route (for tonight only: the saved route isn't touched).
+// Starts at the route's first ⭐ site, then always the nearest ⭐ site not done yet. Sites without a map pin keep their route order at the end.
+function priOrder(r) {
+  if (!r) return [];
+  const pts = (r.stops || []).map(st => S.sites[st.siteId]).filter(x => x && x.priority);
+  const pinned = pts.filter(x => x.lat != null && x.lon != null), rest = pts.filter(x => x.lat == null || x.lon == null);
+  if (pinned.length < 3) return [];   // 1–2 sites: route order is already the best
+  const d = (a, b) => { const R = 6371, dl = (b.lat - a.lat) * Math.PI / 180, dn = (b.lon - a.lon) * Math.PI / 180, h = Math.sin(dl / 2) ** 2 + Math.cos(a.lat * Math.PI / 180) * Math.cos(b.lat * Math.PI / 180) * Math.sin(dn / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(h)); };
+  const out = [pinned[0]], left = pinned.slice(1);
+  while (left.length) { const last = out[out.length - 1]; let bi = 0; left.forEach((x, i) => { if (d(last, x) < d(last, left[bi])) bi = i; }); out.push(left.splice(bi, 1)[0]); }
+  return [...out, ...rest].map(x => x.id);
 }
