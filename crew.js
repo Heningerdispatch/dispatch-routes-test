@@ -461,7 +461,7 @@ const meltAmt = (amt, unit) => unit === 'bins' ? `${qtr(amt)} bin${amt > 1 ? 's'
 function meltHTML(vid) {
   const md = meltDraft(vid), amt = md.unit === 'bags' && md.amt != null ? +md.amt : null;
   return `<div class="meltrib"><span>🧂 Ice melt</span>${amt ? `<b>${esc(meltAmt(amt, 'bags'))} used</b>` : '<em>none yet</em>'}</div>
-    <label>Ice melt applied <span class="muted small">(by hand or spreader, in bags)</span></label>
+    <label>Ice melt applied</label>
     <div class="mq">${[[0.25, '¼'], [0.5, '½'], [0.75, '¾'], [1, 'Full']].map(([v, l]) => `<button type="button" data-mv="${v}" class="${amt === v ? 'on' : ''}">${l} bag</button>`).join('')}</div>
     <div class="mstep"><button type="button" data-ms="-0.25" ${amt ? '' : 'disabled'}>− ¼</button><b>${amt ? esc(meltAmt(amt, 'bags')) : 'More than a bag? Tap + ¼'}</b><button type="button" data-ms="0.25">+ ¼</button></div>
     ${amt ? '<button type="button" class="link small" data-mclr>Clear (no ice melt)</button>' : ''}`;
