@@ -23,7 +23,7 @@ import { startPO, crewPOs, poBadge, poBackHTML, wirePoBack } from './purchasing.
 import { myPinHTML, wireMyPin } from './workorders.js';
 import { startAssets } from './assets.js';
 import { startTickets, canEditTickets, recentTickets } from './ticketedit.js';
-import { startWO, equipMenu, openWO, wosFor, newWOForm, reportForm, preuseForm, printSheet, runningWork, stopWork, stopFlow, openTimeItem, assetShopHrs, myPreToday, crewList, lateReminder, crewInsp, myRepairs } from './workorders.js';
+import { startWO, equipMenu, openWO, wosFor, newWOForm, reportForm, preuseForm, printSheet, runningWork, stopWork, stopFlow, openTimeItem, assetShopHrs, myPreToday, crewList, lateReminder, crewInsp, myRepairs, myWOs, myWorkOrders } from './workorders.js';
 
 const app = $('#app');
 const S = { user: null, ident: null, event: null, active: [], routes: [], people: [], sites: {}, visits: [], visitsMeta: {}, route: null, crew: null, unsubs: [] };
@@ -138,7 +138,7 @@ function startWatches() {
   S.unsubs.push(startCrewQuiz({ backend, me: myId, people: () => S.people }));
   S.unsubs.push(startCrewOnboard({ backend, me: myId, people: () => S.people }));
   S.unsubs.push(startCrewHome({ backend, me: myId, people: () => S.people, sites: () => S.sites || {}, app, view: () => view, title: t => { $('#title').textContent = t; },
-    can: () => ({ ...CAN, tk: !!(S.ctOn && S.ctOn.on && (!S.ctOn.until || S.ctOn.until > Date.now())) }), routeInfo, act: homeAct, work: runningWork, late: lateReminder, poBack: () => (CAN.po ? poBackHTML() : '') + myPinHTML(), wirePoBack: el => { wirePoBack(el); wireMyPin(el); }, msgN: msgUnread, workflow: () => (S.people.find(p => p.id === myId()) || {}).role === 'admin' ? (myRole(myId()) ? '<p class="small muted" style="margin:4px 2px 8px">📋 Your workflow is on My Day in HL Office.</p>' : '') : workflowHTML(), wireWorkflow }));
+    can: () => ({ ...CAN, tk: !!(S.ctOn && S.ctOn.on && (!S.ctOn.until || S.ctOn.until > Date.now())), mywo: myWOs().length }), routeInfo, act: homeAct, work: runningWork, late: lateReminder, poBack: () => (CAN.po ? poBackHTML() : '') + myPinHTML(), wirePoBack: el => { wirePoBack(el); wireMyPin(el); }, msgN: msgUnread, workflow: () => (S.people.find(p => p.id === myId()) || {}).role === 'admin' ? (myRole(myId()) ? '<p class="small muted" style="margin:4px 2px 8px">📋 Your workflow is on My Day in HL Office.</p>' : '') : workflowHTML(), wireWorkflow }));
   // My workflow on Home for the Shop Foreman and the Safety Officer (the office sets the lists; Open goes to the crew app screen).
   const WFGO = { wo: 'wo', minsp: 'minsp', po: 'po', msgs: 'msgs', sdash: 'docs', sforms: 'docs', flha: 'docs' };
   initWorkflow({ compact: true, backend, unsubs: S.unsubs, me: myId, people: () => S.people, tab: () => view === 'home' ? 'my' : view, draw: () => { if (view === 'home' && S.user) showHome(); }, dialog: () => {}, isOwner: () => false,
@@ -603,7 +603,7 @@ function homeAct(k) {
   if (k === 'clock' && view !== 'home') { closeHomePanel(); view = 'home'; render(); }
   if (k === 'clock') { const el = $('#clock'); if (!el) return; window.scrollTo({ top: 0, behavior: 'smooth' }); el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); return; }
   if (k === 'wkopen') return openTimeItem(runningWork()); if (k === 'wkstop') return stopFlow(runningWork());
-  if (k === 'tk') return S.ctOn && S.ctOn.on && (!S.ctOn.until || S.ctOn.until > Date.now()) ? crewTicket() : toast('The office has field tickets turned off: use your route', 'bad'); if (k === 'pre') return preuseForm(); if (k === 'rep') return reportForm(); if (k === 'myrr') return myRepairs(); if (k === 'wo') return crewList(); if (k === 'msgs') return crewMsgs(); if (k === 'minsp') return crewInsp();
+  if (k === 'tk') return S.ctOn && S.ctOn.on && (!S.ctOn.until || S.ctOn.until > Date.now()) ? crewTicket() : toast('The office has field tickets turned off: use your route', 'bad'); if (k === 'pre') return preuseForm(); if (k === 'rep') return reportForm(); if (k === 'myrr') return myRepairs(); if (k === 'mywo') return myWorkOrders(); if (k === 'wo') return crewList(); if (k === 'msgs') return crewMsgs(); if (k === 'minsp') return crewInsp();
   if (k === 'where') return crewBoard();
   if (k === 'inc') return crewIncident(ctx); if (k === 'docs') return $('#docBtn').onclick && $('#docBtn').onclick(); if (k === 'po') return crewPOs();
 }

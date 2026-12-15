@@ -1139,3 +1139,8 @@ table.ootidy .oo-cr { white-space: nowrap }
 .dupban { margin: 8px 0; padding: 10px 12px; border: 2px solid #5b7fa6; border-radius: 10px; background: color-mix(in srgb, #5b7fa6 10%, var(--panel)); color: var(--fg) }
 .dupban b { color: #2f5680 }
 li.stop.dupdone { opacity: .7 } li.stop.dupdone .num { background: #5b7fa6 }
+/* Work order crew (team) */
+.woteam { margin: 6px 0 4px }
+.wotm { border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; margin: 5px 0; background: var(--panel) }
+.wotm.me { border: 2px solid #1d5fa8; background: color-mix(in srgb, #1d5fa8 6%, var(--panel)) }
+.wotmn { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; margin-bottom: 3px }
