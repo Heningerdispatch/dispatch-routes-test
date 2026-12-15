@@ -300,9 +300,9 @@ async function createWO(d) {
   const wo = { no: 'WO-' + n, by: me(), at: now, status: 'new', pri: 'normal', tech: null, due: '', repairs: [], desc: '', nPhotos: photos.length, log: [{ by: me(), at: now, what: 'Opened (' + (SRC[d.src] || d.src) + ')' }], ...rest };
   await CX.backend.set('wos/' + id, wo);
   for (let i = 0; i < photos.length; i++) await CX.backend.set(`wophotos/${id}~${i + 1}`, { img: photos[i], by: me(), at: now });
-  // A unit with an open work order is out of service. Ruben puts it back in service himself (Record work / the unit's status).
+  // A unit with an open repair work order is out of service. Ruben puts it back in service himself (Record work / the unit's status).
   const a = wo.assetId && assetById(wo.assetId);
-  if (a && a.status !== 'Non Operational') {
+  if (a && a.status !== 'Non Operational' && wo.kind === 'repair') {   // repairs only: scheduled maintenance / inspections / services set up ahead don't take it out of service
     try { await CX.backend.update('assets/' + a.id, { status: 'Non Operational', statusAt: now, statusNote: `Out of service: ${wo.no} open`, oosWo: wo.no, log: [...(a.log || []), { by: me(), at: now, what: `${wo.no} opened: out of service` }] }); a.status = 'Non Operational'; } catch (e) {}
   }
   return { id, ...wo };
