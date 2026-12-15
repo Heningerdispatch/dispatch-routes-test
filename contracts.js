@@ -328,7 +328,7 @@ function oneOffView(el) {
           <select id="ooBT" style="width:auto"><option value="">Set job type…</option>${OO_TYPES.map(x => `<option>${esc(x)}</option>`).join('')}</select>
           <select id="ooBR" style="width:auto"><option value="">Set billing terms…</option>${OO_TERMS.map(x => `<option>${esc(x)}</option>`).join('')}</select>
           <select id="ooBC" style="width:auto"><option value="">Set client…</option>${clientNames().map(x => `<option>${esc(x)}</option>`).join('')}</select>
-          <button class="btn sm" type="button" id="ooBX">Close as lost / old quote</button><button class="btn sm" type="button" id="ooBI">Mark invoiced jobs Closed</button></div>
+          <button class="btn sm" type="button" id="ooBX">Close as lost / old quote</button><button class="btn sm" type="button" id="ooBI">Mark invoiced jobs Closed</button>${jody() ? '<button class="btn sm danger" type="button" id="ooBD">🗑 Delete selected</button>' : ''}</div>
         <p class="small muted" style="margin:6px 0 0">Fix a box right in the list and the job drops off once it’s clean. Tick jobs to change several at once. “Close as lost / old quote” closes quotes that never went ahead (no job code needed); they stay in All.</p></div>`; })() : ''}
     <div class="tscroll"><table class="t ${O.st === 'clean' ? '' : 'ootidy'}"><thead><tr>${O.st === 'clean' ? '<th></th><th>Property / site</th><th>Job type</th><th>Description</th><th>Billing terms</th><th>Status</th><th>Billing</th><th>Created</th>' : '<th>Property / site</th><th>Job</th><th>Status &amp; billing</th><th>Created</th>'}</tr></thead><tbody id="ooRows">${ooRows(O.st === 'clean' ? L.filter(o => !O.iss || ooIssues(o).includes(O.iss)).sort((a, b) => ooIssues(b).length - ooIssues(a).length) : L, O.st === 'clean')}</tbody></table></div>`;
   const redo = () => oneOffView(el);
@@ -346,6 +346,8 @@ function oneOffView(el) {
     pick('#ooBT', 'jobType', 'Job type'); pick('#ooBR', 'terms', 'Billing terms'); pick('#ooBC', 'client', 'Client');
     $('#ooBX', el).onclick = () => bulk('Closed as lost / old quote', o => ['Estimating', 'Quote Sent', ''].includes(o.status || '') && !o.bill ? { status: 'Closed', lost: true } : null);
     $('#ooBI', el).onclick = () => bulk('Closed (invoiced)', o => o.bill === 'Invoiced - Final' ? { status: 'Closed' } : null);
+    if ($('#ooBD', el)) twoTap($('#ooBD', el), 'Tap again to delete them for good', async () => { const ids = [...O_SEL]; if (!ids.length) return toast('Tick the jobs first', 'bad');
+      try { await CX.backend.batch(ids.map(id => ({ op: 'delete', path: 'oneoffs/' + id }))); O.list = O.list.filter(o => !O_SEL.has(o.id)); O_SEL.clear(); toast(`Deleted ${ids.length} job${ids.length === 1 ? '' : 's'}`); redo(); } catch (e) { toast(errText(e), 'bad'); } });
   }
   $('#ooJT', el).onchange = e => { O.jt = e.target.value; redo(); };
   let t; $('#ooQ', el).oninput = e => { clearTimeout(t); t = setTimeout(() => { O.q = e.target.value; redo(); const i = $('#ooQ', el); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, 300); };
@@ -396,11 +398,36 @@ function ooRowsTidy(L) {
     return `<tr class="oorow"><td class="oo-site"><button class="link" data-oo="${esc(o.id)}" type="button"><b>${esc(o.name)}</b></button>
       <div class="small muted">${[o.client && esc(o.client), o.jobCode ? `<span class="oocode">${o.siteId ? '🔗 ' : ''}${esc(o.jobCode)}</span>` : ''].filter(Boolean).join(' · ')}${!ooAddr(o) ? ' <span class="tag amber" style="margin-left:0">No address</span>' : ''}</div></td>
     <td class="oo-desc"><div class="oo-type">${o.jobType ? `<span class="${bt ? 'tag amber' : 'ootype'}">${esc(o.jobType)}</span>` : '<span class="tag amber">No job type</span>'} <span class="${bterm ? 'tag amber' : 'ooterm'}">${esc(o.terms || 'No billing terms')}</span></div>
-      <div class="oo-dtext">${esc(o.desc || '') || '<span class="muted">No description</span>'}</div>${o.notes ? `<div class="oo-note">📝 ${esc(o.notes)}</div>` : ''}</td>
-    <td class="oo-st"><select class="ooq st-${ooTag(o.status) || 'none'}" data-oost="${esc(o.id)}" aria-label="Job status">${o.status ? '' : '<option value="" selected>– pick –</option>'}${OO_STATUS.map(x => `<option ${x === o.status ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>${dispTag(o)}${o.lost ? '<div class="small"><span class="tag" style="margin-left:0">Lost / old quote</span></div>' : ''}
-      <select class="ooq ${o.bill ? 'st-green' : ''}" data-oobi="${esc(o.id)}" aria-label="Billing status" style="margin-top:4px"><option value="">Not invoiced</option>${OO_BILL.map(x => `<option ${x === o.bill ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>${o.invDate ? `<div class="small muted">Invoiced ${esc(day(ymdMs(o.invDate)))}</div>` : ''}</td>
+      ${o.parent ? `<div class="oo-corr">🧾 ${o.corr && o.corr.credit ? 'Credit' : 'Correction'} to an invoiced job</div>` : ''}${O.list.some(x => x.parent === o.id) ? `<div class="oo-corr">🧾 Has ${O.list.filter(x => x.parent === o.id).length} correction${O.list.filter(x => x.parent === o.id).length > 1 ? 's' : ''}</div>` : ''}<div class="oo-dtext">${esc(o.desc || '') || '<span class="muted">No description</span>'}</div>${o.notes ? `<div class="oo-note">📝 ${esc(o.notes)}</div>` : ''}</td>
+    <td class="oo-st"><select class="ooq st-${ooTag(o.status) || 'none'}" data-oost="${esc(o.id)}" aria-label="Job status" ${o.bill && !jody() ? 'disabled' : ''}>${o.status ? '' : '<option value="" selected>– pick –</option>'}${OO_STATUS.map(x => `<option ${x === o.status ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>${dispTag(o)}${o.lost ? '<div class="small"><span class="tag" style="margin-left:0">Lost / old quote</span></div>' : ''}
+      <select class="ooq ${o.bill ? 'st-green' : ''}" data-oobi="${esc(o.id)}" aria-label="Billing status" style="margin-top:4px" ${o.bill && !jody() ? 'disabled' : ''}><option value="">Not invoiced</option>${OO_BILL.map(x => `<option ${x === o.bill ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>${o.invDate ? `<div class="small muted">Invoiced ${esc(day(ymdMs(o.invDate)))}</div>` : ''}</td>
     <td class="small muted oo-cr">${o.created ? esc(day(ymdMs(o.created))) : ''}</td></tr>`; }).join('')
     || '<tr><td colspan="4" class="muted">No jobs here. Import the Job Tracker workbook, or add one.</td></tr>';
+}
+const jody = () => !!(CX.isJody && CX.isJody());
+// A job that's already been invoiced is locked. A fix goes out as its own new invoice: a correction job linked to the first one,
+// already marked Ready to Invoice, and a task on Dianna's My day (or whoever is picked) so she sends it.
+function correctionForm(o) {
+  const ppl = (CX.people ? CX.people() : []).filter(p => p.active !== false && (p.role === 'admin' || p.owner || /owner/.test(p.group || ''))).sort((a, b) => a.name.localeCompare(b.name));
+  const def = (ppl.find(p => /^dianna\b/i.test(p.name)) || {}).id || '';
+  const d = CX.dialog('🧾 Correction for an invoiced job', `<p class="small muted" style="margin-top:0"><b>${esc(o.name)}</b> was invoiced${o.invDate ? ' ' + esc(day(ymdMs(o.invDate))) : ''}. It stays as it is. The fix goes out on a new invoice.</p>
+    <label class="f">What needs fixing?<textarea id="crW" rows="3" placeholder="e.g. Billed 1.5 hrs, should be 2.5 hrs: bill the extra 1 hr at $145"></textarea></label>
+    <div class="two"><label class="f">Amount (optional)<input id="crA" inputmode="decimal" placeholder="$"></label>
+      <label class="f">Who sends the invoice<select id="crTo">${ppl.map(p => `<option value="${esc(p.id)}" ${p.id === def ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label></div>
+    <label class="chk"><input type="checkbox" id="crCr" style="width:auto"> It’s a credit (we over-billed)</label>`,
+    [{ label: 'Cancel' }, { label: 'Create correction', cls: 'primary', run: async dd => {
+      const w = $('#crW', dd).value.trim(); if (!w) return toast('Say what needs fixing', 'bad');
+      const amt = $('#crA', dd).value.trim(), credit = $('#crCr', dd).checked, to = $('#crTo', dd).value, id = CX.backend.newId('oneoffs'), now = Date.now(), n = O.list.filter(x => x.parent === o.id).length + 1;
+      const job = { name: o.name, client: o.client || '', siteId: o.siteId || '', addr: o.addr || '', jobCode: o.jobCode || '', jobType: o.jobType || '', terms: o.terms || '',
+        desc: `${credit ? 'CREDIT' : 'Correction'} #${n} to invoiced job: ${w}${amt ? ` (${credit ? '-' : ''}$${amt.replace(/^\$/, '')})` : ''}`, status: 'Ready to Invoice', bill: '', notes: `Original: ${o.desc || ''}${o.invDate ? ' · invoiced ' + o.invDate : ''}`,
+        parent: o.id, corr: { n, credit, amt, why: w, by: CX.me(), at: now }, created: new Date().toISOString().slice(0, 10), by: CX.me(), at: now, log: [{ by: CX.me(), at: now, note: 'Correction created' }] };
+      try {
+        await CX.backend.batch([{ op: 'set', path: 'oneoffs/' + id, data: job },
+          { op: 'update', path: 'oneoffs/' + o.id, data: { log: [...(o.log || []), { by: CX.me(), at: now, note: `Correction #${n} opened: ${w}` }].slice(-30) } },
+          ...(to ? [{ op: 'set', path: 'atasks/' + id, data: { to, by: CX.me(), at: now, grp: id, n: 1, t: `🧾 Send ${credit ? 'credit' : 'correction'} invoice: ${o.name}`, due: '', link: '', note: `${w}${amt ? ` · ${credit ? '-' : ''}$${amt.replace(/^\$/, '')}` : ''} · It’s on Sales & Invoicing → Jobs, marked Ready to Invoice.`, done: false, seenAt: null } }] : [])]);
+        dd.close(); toast(`Correction created${to ? ' · task sent to ' + ((ppl.find(p => p.id === to) || {}).name || '').split(' ')[0] : ''}`);
+      } catch (e) { toast(errText(e), 'bad'); }
+    } }]);
 }
 function editOneOff(o, want) {
   const isNew = !o; o = o || { name: '', jobType: '', desc: '', terms: '', status: 'Estimating', jobCode: '', bill: '', invDate: '', notes: '', created: new Date().toISOString().slice(0, 10) };
@@ -426,7 +453,8 @@ function editOneOff(o, want) {
     <div class="two"><div><label class="f">Invoice date</label><input type="date" id="ooI" value="${esc(o.invDate || '')}"></div><div><label class="f">Created</label><input type="date" id="ooC" value="${esc(o.created || '')}"></div></div>
     <label class="f">Notes<textarea id="ooM" rows="2">${esc(o.notes || '')}</textarea></label>
     ${o.src === 'tracker' ? '<p class="small muted">Came from the Job Tracker workbook.</p>' : ''}`,
-    [...(isNew ? [] : [{ label: 'Delete', cls: 'danger', two: 'Tap again to delete this job', run: async dd => { try { await CX.backend.del('oneoffs/' + o.id); dd.close(); toast('Job deleted'); } catch (e) { toast(errText(e), 'bad'); } } }]),
+    [...(!isNew && jody() ? [{ label: 'Delete', cls: 'danger', two: o.bill ? 'Already invoiced: tap again to delete anyway' : 'Tap again to delete this job', run: async dd => { try { await CX.backend.del('oneoffs/' + o.id); dd.close(); toast('Job deleted'); } catch (e) { toast(errText(e), 'bad'); } } }] : []),
+     ...(!isNew && o.bill ? [{ label: '🧾 Needs a correction', run: dd => { dd.close(); correctionForm(o); } }] : []),
      { label: 'Cancel' }, { label: 'Save', cls: 'primary', run: async dd => {
       const cl = $('#ooCl').value === NEW ? $('#ooClN').value.trim() : $('#ooCl').value.trim(); if (!cl) return toast('Pick the client, or add a new one', 'bad');
       const sv = $('#ooS').value, isNewSite = sv === NEW, code = $('#ooJ').value.trim().toUpperCase(), bill = $('#ooBi').value;
@@ -469,6 +497,12 @@ function editOneOff(o, want) {
   $('#ooClN').oninput = () => { if (sSel.value === NEW && !jIn.dataset.typed) jIn.value = nextJobCode(curClient()); fillSites(sSel.value || NEW); };
   sSel.onchange = onSite; jIn.oninput = () => { jIn.dataset.typed = '1'; codeMsg(); };
   fillSites(null);
+  // Invoiced jobs are locked (Jody can still change them). A fix after invoicing goes through “Needs a correction”.
+  if (!isNew && o.bill && !jody()) {
+    $$('input, select, textarea', d).forEach(x => { x.disabled = true; });
+    const sv = $$('button', d).find(b => b.textContent.trim() === 'Save'); if (sv) sv.hidden = true;
+    const f = $$('label.f, label', d)[0]; if (f) f.insertAdjacentHTML('beforebegin', '<div class="banner warn" style="margin:0 0 8px">🔒 <b>Invoiced: locked.</b> To fix something, tap <b>🧾 Needs a correction</b>. It goes out on a new invoice.</div>');
+  }
   return d;
 }
 const dt = d => d ? `<span title="${esc(d)}">${esc(day(ymdMs(d)))}</span>` : '<span class="muted">—</span>';
