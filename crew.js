@@ -681,7 +681,7 @@ function showPick() {
   app.innerHTML = `${searchHTML()}<h2>Which route are you on?</h2>${usualHTML}<h3 style="margin-top:18px">All routes running now</h3>` + S.active.map(ev => {
     const rs = evRoutes(ev);
     const groups = ['quick', 'plow', 'drivelanes', 'sanding', 'sidewalk', 'day', 'touch', 'checks'].map(p => [p, rs.filter(r => r.plan === p)]).filter(g => g[1].length);
-    return `<div class="card" style="padding:10px 12px"><h2 style="margin:0">${esc(ev.name || 'Snow event')}</h2><div class="muted small">Started ${esc(dayTime(ev.startMs))}</div>` +
+    return `<div class="card" style="padding:10px 12px"><h2 style="margin:0">${esc(ev.name || 'Snow event')}</h2><div class="muted small">${esc(evWhen(ev))}</div>` +
       groups.map(([p, list]) => `<h3>${esc(PLANS[p].label)}</h3><div class="pick">${list.map(r => `<button type="button" data-e="${esc(ev.id)}" data-r="${esc(r.id)}" class="${crewOf(ev, r).includes(me) ? 'mine' : ''}" style="--c:${esc(r.color || '#1d5fa8')}"><b>${esc(r.label)}${crewLbl(ev, r) ? ' · ' + esc(crewLbl(ev, r)) : ''}</b><small>${esc(r.area || '')} · ${(r.stops || []).length} stops${esc(callTag(ev, r.id))}</small></button>`).join('')}</div>`).join('') + '</div>';
   }).join('');
   app.insertAdjacentHTML('beforeend', `<details class="browse" style="margin-top:18px"><summary><b>Look at other routes</b> <span class="muted small">(view only)</span></summary>${browseHTML(true)}</details>`);
@@ -888,6 +888,8 @@ function noteHTML(site) {
 // A snow event can run for days. A site counts as done only if it was done in the last FRESH_H hours; after that it's
 // back to "to do" (with the earlier visit shown), so the next shift gets Start site, the FLHA and photos again.
 const FRESH_H = 10, fresh = v => !v.endMs || v.endMs >= Date.now() - FRESH_H * 36e5;
+// When the job is for: the crew start time the office set (it may have been set up the night before), else when it was started.
+const evWhen = (ev, r) => { const c = (r && ev.callBy && ev.callBy[r.id]) || ev.callMs; return c ? `For ${new Date(c).toLocaleDateString('en-CA', { weekday: 'short', month: 'short', day: 'numeric' })} · crews start ${t12(c)}` : 'Started ' + dayTime(ev.startMs); };
 const doneWhen = ms => `${new Date(ms).toDateString() === new Date().toDateString() ? 'today' : new Date(ms).toLocaleDateString('en-CA', { weekday: 'short', month: 'short', day: 'numeric' })} ${t12(ms)}`;
 const sandsHere = siteId => (S.routes || []).some(r => r.plan === 'sanding' && !r.archived && !r.temp && (r.stops || []).some(x => x.siteId === siteId));
 function stopHTML(s, vs, open, next, checks, away = null, theirs = null) {
@@ -1087,7 +1089,7 @@ function closeHomePanel() { const ov = $('#chPanel'); if (!ov) return; ov.classL
 $('#menuBtn').onclick = () => {
   const b = $('#menuBody');
   const ios = /iphone|ipad|ipod/i.test(navigator.userAgent) && !window.navigator.standalone;
-  b.innerHTML = `<p class="muted small">Signed in as <b>${esc(personName(myId()))}</b>${S.event ? ' · ' + esc(S.event.name || '') + ' (started ' + esc(dayTime(S.event.startMs)) + ')' : ''}</p>
+  b.innerHTML = `<p class="muted small">Signed in as <b>${esc(personName(myId()))}</b>${S.event ? ' · ' + esc(S.event.name || '') + ' (' + esc(evWhen(S.event, S.route)) + ')' : ''}</p>
     <div class="acts">
       ${S.active.length ? '<button class="btn full" data-m="route" type="button">Change route</button>' : '<p class="small muted" style="margin:0">No snow event is running right now. Your route shows here once the office starts one.</p>'}
       ${S.event && S.route ? '<button class="btn full" data-m="crew" type="button">Change tonight’s crew</button>' : ''}

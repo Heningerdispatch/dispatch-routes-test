@@ -1166,7 +1166,7 @@ function events(p) {
         <label class="chk" style="border:1px solid var(--line);border-radius:8px;padding:8px 10px"><input type="radio" name="evK" value="snow" ${isTouch ? '' : 'checked'}> <b>Snow event</b> <span class="small muted">· clearing, plowing, sanding</span></label>
         <label class="chk" style="border:1px solid var(--line);border-radius:8px;padding:8px 10px"><input type="radio" name="evK" value="touch" ${isTouch ? 'checked' : ''}> <b>Site checks & touch-ups</b> <span class="small muted">· a day or two later: check each site, fix what’s needed</span></label></div>
       <p id="evKHelp">Crews do the FLHA and at least 2 photos at every site either way. With <b>Site checks & touch-ups</b> their screen and the field tickets say “Site check & touch-up”.</p>
-      </div><label class="f" for="evn">Name</label><input id="evn" value="${esc(isTouch ? 'Site checks & touch-ups – ' + day(Date.now()) : def)}">
+      </div><label class="f" for="evn">Name <span class="small muted">· fills in from the routes and the day crews start: change it if you like</span></label><div class="row" style="gap:6px"><input id="evn" data-auto="1" value="${esc(evAuto([], isTouch, null))}" style="flex:1"><button type="button" class="btn sm" id="evnR" hidden>↻ Suggested</button></div>
       ${reasonFields('evRs')}
       ${whenField('evCall', null)}
       <p class="small muted" style="margin-top:2px">This is the start time for all routes. To give a route its own time, pick it beside the route below. <button class="link" type="button" data-rcall-all>Use this time for every route</button></p>
@@ -1186,6 +1186,12 @@ function events(p) {
   wireOoSetup(p);
   $$('[data-all]', p).forEach(b => b.onclick = () => { const bs = $$(`input[data-plan="${b.dataset.all}"]:not(:disabled)`, p); const on = bs.some(x => !x.checked); bs.forEach(x => { x.checked = on; }); b.textContent = on ? 'Clear' : 'Select all'; $$('[data-gcount]', p).forEach(t => { const n = $$(`input[data-plan="${t.dataset.gcount}"]:checked`, p).length; t.hidden = !n; t.textContent = n + ' picked'; }); });
   const defTouch = 'Site checks & touch-ups – ' + day(Date.now());
+  // The name follows what's picked (routes, kind, crew start day) until someone types their own.
+  const evSync = () => { const n = $('#evn', p); if (!n || n.dataset.auto !== '1') return; const t = ($$('[name="evK"]', p).find(x => x.checked) || {}).value === 'touch';
+    n.value = evAuto($$('input[data-plan]:checked', p).map(i => routeById(i.value)).filter(Boolean), t, readWhen('evCall')); };
+  if ($('#evn', p)) { $('#evn', p).oninput = e => { e.target.dataset.auto = e.target.value.trim() ? '0' : '1'; $('#evnR', p).hidden = e.target.dataset.auto === '1'; };
+    $('#evnR', p).onclick = () => { $('#evn', p).dataset.auto = '1'; $('#evnR', p).hidden = true; evSync(); };
+    p.addEventListener('change', e => { if (e.target.matches('input[data-plan], [name="evK"], #evCallD, #evCallT')) evSync(); }); p.addEventListener('click', e => { if (e.target.closest('[data-all]')) setTimeout(evSync, 0); }); evSync(); }
   $$('[name="evK"]', p).forEach(x => x.onchange = () => { const n = $('#evn', p), t = x.value === 'touch'; if (n.value === def || n.value === defTouch) n.value = t ? defTouch : def; $('#startEv', p).textContent = t ? 'Send out site checks & touch-ups' : 'Start Job'; const tg = $('[data-grp="touch"]', p); if (tg) { tg.hidden = !t; tg.open = t; if (!t) $$('input[data-plan="touch"]', p).forEach(c => { c.checked = false; }); } });
   twoTap($('#startEv'), 'Tap again to start it', async () => {
     const routes = $$('input[data-plan]:checked', p).map(i => i.value), touch = ($$('[name="evK"]', p).find(x => x.checked) || {}).value === 'touch';
@@ -1193,7 +1199,7 @@ function events(p) {
     const id = backend.newId('events');
     const callMs = readWhen('evCall'), rt = routeTimes(p, 'evCall'), callBy = {};
     for (const rid of routes) if (rt[rid]) callBy[rid] = rt[rid];
-    const nt = $('#evNote').value.trim(), name = $('#evn').value.trim() || (touch ? defTouch : def), rsn = readReason('evRs');
+    const nt = $('#evNote').value.trim(), name = $('#evn').value.trim() || evAuto(routes.map(routeById).filter(Boolean), touch, callMs), rsn = readReason('evRs');
     const go = async (mods = {}) => {
       try {
         await backend.set('events/' + id, { name, routes, startMs: Date.now(), startedBy: S.me, active: true, ...(touch ? { touch: true } : {}), callMs, callBy, ...rsn, mods, notes: nt ? { '*': { text: nt, by: S.me, at: Date.now() } } : {} });
@@ -1344,13 +1350,22 @@ function editEvent(eid) {
 }
 
 /* ---------- Quick job: a one-off route with just the sites you pick, run as its own event ---------- */
-const QJ = { name: '', sites: [], crew: [], q: '', call: null, svcs: [], bill: '', reason: '', note: '' };
-const qjDefault = () => 'Quick job – ' + day(Date.now()) + ' ' + t12(Date.now());
+const QJ = { name: '', auto: true, sites: [], crew: [], q: '', call: null, svcs: [], bill: '', reason: '', note: '' };
+// Job names: built from what's picked and the day the crews go out (the crew start time), not the day it was set up.
+// e.g. "Plow · Fidelity · Dave & Luke · Wed, Dec 16". They fill in by themselves until someone types their own name.
+const jobDay = ms => new Date(ms || Date.now()).toLocaleDateString('en-CA', { weekday: 'short', month: 'short', day: 'numeric' });
+const firstNames = ids => { const n = ids.map(id => pname(id).split(' ')[0]).filter(Boolean); return n.length > 3 ? n.slice(0, 3).join(', ') + ' +' + (n.length - 3) : n.join(' & '); };
+const qjDefault = (call = null) => 'Quick job · ' + jobDay(call);
+const qjAuto = () => { const sv = QJ.svcs.map(k => SVC[k] || QJ_EXTRA[k] || (k === 'other' ? 'Other work' : k)).join(' + ');
+  const site = QJ.sites.length === 1 ? (S.sites[QJ.sites[0]] || {}).name : QJ.sites.length > 1 ? QJ.sites.length + ' sites' : '';
+  return [sv || 'Quick job', site, firstNames(QJ.crew), jobDay(QJ.call)].filter(Boolean).join(' · '); };
+const evAuto = (routes, touch, call) => { const kinds = [...new Set(routes.map(r => (PLANS[r.plan] || {}).short || r.label))];
+  return [touch ? 'Site checks' : 'Snow event', kinds.length > 3 ? routes.length + ' routes' : kinds.join(', '), jobDay(call)].filter(Boolean).join(' · '); };
 function quickJobCard() {
   const ppl = S.people.filter(x => x.active !== false).sort((a, b) => a.name.localeCompare(b.name));
   return `<div class="card dcard" id="qjCard" style="--dc:${DKIND.quick[2]}">${dHead('quick', 'Quick job', 'One-off work at the sites you pick')}
     <p class="muted small">For one-off work: only the sites you pick go out, as their own route and their own event, so the report shows just those sites. Crews see it at the top of their route list.</p>
-    <label class="f" for="qjName">Name</label><input id="qjName" value="${esc(QJ.name)}" placeholder="${esc(qjDefault())}">
+    <label class="f" for="qjName">Name <span class="small muted">· fills in from the work, crew and day: change it if you like</span></label><div class="row" style="gap:6px"><input id="qjName" value="${esc(QJ.auto ? qjAuto() : QJ.name)}" style="flex:1"><button type="button" class="btn sm" id="qjNameR" title="Use the suggested name" ${QJ.auto ? 'hidden' : ''}>↻ Suggested</button></div>
     <label class="f" for="qjFind">Add sites</label><input id="qjFind" type="search" value="${esc(QJ.q)}" placeholder="Search a site name, client or address" autocomplete="off">
     <div id="qjHits"></div>
     <p class="small" style="margin:6px 0"><button class="link" id="qjNew" type="button">+ Site isn’t in the list: add a new site</button></p>
@@ -1390,18 +1405,20 @@ function wireQuickJob(p) {
   if (who) who.onclick = () => { const box = $('#qjWhoBox', p); QJ.whoOpen = box.hidden; box.hidden = !box.hidden; who.setAttribute('aria-expanded', String(!box.hidden)); who.textContent = `👥 Who’s going${QJ.crew.length ? ` (${QJ.crew.length})` : ''} ${box.hidden ? '▾' : '▴'}`; };
   if (!$('#qjCard')) return;
   const refresh = () => {
-    $('#qjHits').innerHTML = qjHitsHTML(); $('#qjList').innerHTML = qjListHTML();
+    $('#qjHits').innerHTML = qjHitsHTML(); $('#qjList').innerHTML = qjListHTML(); { const i = $('#qjName', p); if (i && QJ.auto) i.value = qjAuto(); }
     $$('[data-qjadd]', p).forEach(b => b.onclick = () => { QJ.sites.push(b.dataset.qjadd); refresh(); });
     $$('[data-qjrm]', p).forEach(b => b.onclick = () => { QJ.sites.splice(+b.dataset.qjrm, 1); refresh(); });
     $$('[data-qjmv]', p).forEach(b => b.onclick = () => { const i = +b.dataset.qjmv, j = i + +b.dataset.d; if (j < 0 || j >= QJ.sites.length) return; [QJ.sites[i], QJ.sites[j]] = [QJ.sites[j], QJ.sites[i]]; refresh(); const nb = $(`[data-qjmv="${j}"][data-d="${b.dataset.d}"]`, p); (nb && !nb.disabled ? nb : $(`[data-qjmv="${j}"]`, p))?.focus(); });
   };
-  $('#qjName').oninput = e => { QJ.name = e.target.value; };
-  $$('[data-qjt]', p).forEach(b => b.onchange = () => { QJ.svcs = QJ_TASKS.map(t => t[0]).filter(x => $(`[data-qjt="${x}"]`, p).checked); b.closest('.qjb').classList.toggle('on', b.checked); });
+  const syncQjName = () => { const i = $('#qjName', p); if (i && QJ.auto) i.value = qjAuto(); const rb = $('#qjNameR', p); if (rb) rb.hidden = QJ.auto; };
+  $('#qjName').oninput = e => { QJ.name = e.target.value; QJ.auto = !e.target.value.trim(); const rb = $('#qjNameR', p); if (rb) rb.hidden = QJ.auto; };
+  $('#qjNameR').onclick = () => { QJ.auto = true; QJ.name = ''; syncQjName(); };
+  $$('[data-qjt]', p).forEach(b => b.onchange = () => { QJ.svcs = QJ_TASKS.map(t => t[0]).filter(x => $(`[data-qjt="${x}"]`, p).checked); b.closest('.qjb').classList.toggle('on', b.checked); syncQjName(); });
   $$('[name=qjBill]', p).forEach(r => r.onchange = () => { QJ.bill = r.value; $$('[role=radiogroup] .qjb', p).forEach(l => l.classList.toggle('on', l.contains(r))); });
   $('#qjRsR').onchange = e => { QJ.reason = e.target.value; }; $('#qjRsN').oninput = e => { QJ.note = e.target.value; };
-  ['qjCallD', 'qjCallT'].forEach(i => $('#' + i).addEventListener('change', () => { QJ.call = readWhen('qjCall'); }));
+  ['qjCallD', 'qjCallT'].forEach(i => $('#' + i).addEventListener('change', () => { QJ.call = readWhen('qjCall'); syncQjName(); }));
   $('#qjFind').oninput = e => { QJ.q = e.target.value; refresh(); };
-  $$('[data-qjc]', p).forEach(c => c.onchange = () => { QJ.crew = $$('[data-qjc]:checked', p).map(x => x.dataset.qjc); const w = $('#qjWho', p); if (w) w.textContent = `👥 Who’s going${QJ.crew.length ? ` (${QJ.crew.length})` : ''} ▴`; });
+  $$('[data-qjc]', p).forEach(c => c.onchange = () => { QJ.crew = $$('[data-qjc]:checked', p).map(x => x.dataset.qjc); syncQjName(); const w = $('#qjWho', p); if (w) w.textContent = `👥 Who’s going${QJ.crew.length ? ` (${QJ.crew.length})` : ''} ▴`; });
   refresh();
   $('#qjNew').onclick = () => wirePinTools(dialog('New site for this quick job', siteFields({ name: QJ.q }, {}, true), [{ label: 'Cancel' }, { label: 'Add site', cls: 'primary', run: async d => {
     const v = readSite(null); if (!v) return;
@@ -1413,8 +1430,8 @@ function wireQuickJob(p) {
     if (!QJ.svcs.length) { $('#qjErr').textContent = 'Pick at least one task.'; return; }
     if (!QJ.bill) { $('#qjErr').textContent = 'Pick how it’s billed.'; return; }
     try {
-      await sendQuickJob(QJ.name.trim() || qjDefault(), QJ.sites.slice(), QJ.crew.slice(), readWhen('qjCall'), QJ.svcs.slice(), readReason('qjRs'), QJ.bill);
-      QJ.name = ''; QJ.sites = []; QJ.crew = []; QJ.q = ''; QJ.call = null; QJ.svcs = []; QJ.bill = ''; QJ.reason = ''; QJ.note = '';
+      await sendQuickJob((QJ.auto ? '' : QJ.name.trim()) || qjAuto(), QJ.sites.slice(), QJ.crew.slice(), readWhen('qjCall'), QJ.svcs.slice(), readReason('qjRs'), QJ.bill);
+      QJ.name = ''; QJ.auto = true; QJ.sites = []; QJ.crew = []; QJ.q = ''; QJ.call = null; QJ.svcs = []; QJ.bill = ''; QJ.reason = ''; QJ.note = '';
     } catch (e) { toast(errText(e), 'bad'); }
   });
 }
