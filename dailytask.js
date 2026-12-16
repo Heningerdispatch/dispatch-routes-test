@@ -149,7 +149,9 @@ const SLIP_CSS = `.tk.slip { min-height: 0; padding: 0.35in 0.5in; page-break-af
   .flt th { text-align: left; font-size: 10px; text-transform: uppercase; letter-spacing: .04em; color: #4a5866; border-bottom: 1.5px solid #2f5a1f; padding: 3px 6px 3px 0 } .flt td { padding: 4px 6px 4px 0; border-bottom: 1px solid #dde3e8; vertical-align: top }
   .tk.slip .logo img { height: 74px } .tk.slip .co { height: 74px; font-size: 11.5px } .tk.slip .co b { font-size: 17px }
   .ok { margin: 10px 0 4px; padding: 7px 10px; border: 1.5px solid #2f5a1f; border-left-width: 6px; font-weight: 700; color: #2f5a1f; font-size: 13px }
-  .gen.three { grid-template-columns: repeat(3, 1fr) } .incl { font-size: 10.5px; color: #4a5866 }`;
+  .gen.three { grid-template-columns: repeat(3, 1fr) } .incl { font-size: 10.5px; color: #4a5866 }
+  @page { size: letter portrait; margin: 0.5in }
+  @media print { .tk.slip { margin: 0; border: 0; width: auto; padding: 0; min-height: 0; page-break-after: always; break-after: page } .tk.slip:last-of-type { page-break-after: auto; break-after: auto } }`;
 export function openSlips(vs, title) {
   const list = (vs || []).filter(v => v && v.status === 'done').sort((a, b) => a.startMs - b.startMs); if (!list.length) return toast('No completed visits', 'bad');
   const w = docWin(); if (!w) return toast('Allow pop-ups for this page to open the slips', 'bad');
