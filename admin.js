@@ -3694,12 +3694,13 @@ function sendWelcome(x) {
     <p class="small muted">Opens your own Messages or email app with this filled in. You can edit it first.</p>
     <textarea id="swM" rows="12" style="width:100%">${esc(msg)}</textarea>
     <div class="row" style="gap:6px;margin-top:8px;flex-wrap:wrap">
-      <a class="btn primary" id="swT" href="#">💬 Text${phone ? ' ' + esc(x.phone) : ''}</a>
+      <a class="btn primary" id="swT" href="#">💬 Text${phone ? ' ' + esc(x.phone) : ''}${/android|iphone|ipad|ipod/i.test(navigator.userAgent) ? '' : ' <span class="small" style="font-weight:400">(phone only)</span>'}</a>
       <a class="btn" id="swE" href="#">✉️ Email${mail ? ' ' + esc(mail) : ''}</a>
       <button class="btn" id="swC" type="button">Copy</button>
       ${navigator.share ? '<button class="btn" id="swS" type="button">Share…</button>' : ''}</div>
     ${!phone && !mail ? '<p class="small muted">Add their work phone or email in Employee setup to fill those in.</p>' : ''}
     <p class="small muted">Texting works from a phone (or a Mac with Messages). On a Windows computer, use Email or Copy.</p>
+    <div id="swWarn" class="banner warn" hidden style="margin-top:8px"></div>
     <div id="swAsk" class="banner info" hidden style="margin-top:8px"><b>Did it send?</b> <span class="small">The app can’t see your Messages or email, so tap Yes once it’s gone.</span>
       <div class="row" style="gap:6px;margin-top:6px"><button class="btn primary" id="swYes" type="button">✓ Yes, it’s sent</button><button class="btn" id="swNo" type="button">Not yet</button></div></div>`, [{ label: 'Close' }]);
   const body = () => $('#swM').value;
@@ -3709,8 +3710,19 @@ function sendWelcome(x) {
   $('#swYes').onclick = async () => { const w = { at: Date.now(), by: S.me || '', how };
     try { await backend.update('people/' + x.id, { welcome: w }); x.welcome = w; $('#swAsk').hidden = true; const l = $('#swLast'); l.innerHTML = sentTxt(w); l.style.color = 'var(--ok,#1e7b45)'; toast(`✓ Marked sent to ${first || x.name}`); } catch (e) { toast(errText(e), 'bad'); } };
   $('#swNo').onclick = () => { $('#swAsk').hidden = true; };
-  $('#swT').onclick = e => { e.preventDefault(); ask('text'); location.href = `sms:${phone}${ios ? '&' : '?'}body=${encodeURIComponent(body())}`; };
-  $('#swE').onclick = e => { e.preventDefault(); ask('email'); location.href = `mailto:${encodeURIComponent(mail)}?subject=${encodeURIComponent(`Your HL app: ${co.name || 'Heninger Landscaping'}`)}&body=${encodeURIComponent(body())}`; };
+  // On a computer: texting can't work (Windows has no Messages), and email only opens if an email program is set up.
+  const mobile = /android|iphone|ipad|ipod/i.test(navigator.userAgent) || (/mac/i.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+  const mac = /mac/i.test(navigator.userAgent) && !mobile;
+  const warn = (html, then) => { const a = $('#swWarn'); a.innerHTML = html; a.hidden = false; const c = a.querySelector('[data-wc]'); if (c) c.onclick = () => $('#swC').click(); const g = a.querySelector('[data-wgo]'); if (g) g.onclick = () => { a.hidden = true; then(); }; setTimeout(() => a.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 50); };
+  const doText = () => { ask('text'); location.href = `sms:${phone}${ios ? '&' : '?'}body=${encodeURIComponent(body())}`; };
+  const doMail = () => { ask('email'); location.href = `mailto:${encodeURIComponent(mail)}?subject=${encodeURIComponent(`Your HL app: ${co.name || 'Heninger Landscaping'}`)}&body=${encodeURIComponent(body())}`; };
+  $('#swT').onclick = e => { e.preventDefault();
+    if (mobile) return doText();
+    if (mac) return warn('<b>📱 Texting from a Mac only works if Messages is set up with your iPhone.</b> Otherwise open HL Office on your phone and send it from there, or Copy it.<div class="row" style="gap:6px;margin-top:6px"><button class="btn sm primary" type="button" data-wgo>Open Messages anyway</button><button class="btn sm" type="button" data-wc>Copy instead</button></div>', doText);
+    warn('<b>📱 Texting only works from a phone.</b> This computer can’t send texts. Open HL Office on your phone and tap Send app link → Text there, or Copy the message and text it yourself.<div class="row" style="gap:6px;margin-top:6px"><button class="btn sm primary" type="button" data-wc>Copy the message</button></div>'); };
+  $('#swE').onclick = e => { e.preventDefault();
+    if (mobile) return doMail();
+    warn('<b>✉️ Email opens this computer’s email program</b> (like Outlook or Mail). If nothing opens, there isn’t one set up: Copy the message and paste it into a new email in Gmail or Outlook on the web.<div class="row" style="gap:6px;margin-top:6px"><button class="btn sm primary" type="button" data-wgo>Open my email program</button><button class="btn sm" type="button" data-wc>Copy instead</button></div>', doMail); };
   $('#swC').onclick = async () => { try { await navigator.clipboard.writeText(body()); toast('Copied. Paste it into a text or email.'); ask('copied'); } catch (e) { $('#swM').select(); toast('Select all and copy', 'bad'); } };
   if ($('#swS')) $('#swS').onclick = () => navigator.share({ title: 'HL app', text: body() }).then(() => ask('shared')).catch(() => {});
 }
