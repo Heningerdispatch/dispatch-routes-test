@@ -48,9 +48,9 @@ import { initWorkflow, workflowHTML, wireWorkflow } from './workflow.js';
 import { startProjects, projectsTab, createProject, projectFromJob, openProjectId } from './projects.js';
 const goProject = id => { openProjectId(id); S.tab = 'proj'; window.scrollTo(0, 0); drawNow(); };
 import { startGift, giftTab, giftDashHTML } from './giftadmin.js';
-import { startOfficeDaily, dailyDashHTML, dailyCardHTML, wireDaily } from './dailytask.js';
+import { startOfficeDaily, dailyDashHTML, dailyTab, wireDailyDash } from './dailytask.js';
 import { GIFT_END, giftBestOrder } from './giftdata.js';
-const wireGiftDash = p => { const b = $('#gdGo', p); if (b) b.onclick = () => { S.tab = 'gift'; window.scrollTo(0, 0); drawNow(); }; };
+const wireGiftDash = p => { const b = $('#gdGo', p); if (b) b.onclick = () => { S.tab = 'gift'; window.scrollTo(0, 0); drawNow(); }; wireDailyDash(p); };
 import { initIncidents, incidentsHTML, wireIncidents, notifyIncident } from './incidents.js';
 import { contractsView, setContractsView, contractInvState, fuelAvgOf, oneOffReady, startContracts, meltBagKg, contractsTab, oneOffsToSetUp, oneOffSite, openOneOff, oneOffSent } from './contracts.js';
 import { GROUPS, GROUP_FLAGS, groupsCfg, groupId, groupOf, limitTxt, MODULES, isOwner, launchedOf, canUse, isPreview, setPv, levelOf, LEVEL_MODS } from './groups.js';
@@ -155,7 +155,7 @@ function start() {
     job: v => { const r = routeById(v.routeId); if (!r) return null; const q = r.plan === 'quick';
       return { name: q ? r.label || 'Quick job' : `${(PLANS[r.plan] || {}).label || r.plan}${r.label ? ' · ' + r.label : ''}`, quick: q, plan: r.plan, svcs: q ? qjSvcs(r) : ({ day: dayKinds(v.startMs), drivelanes: ['plow'] }[r.plan] || [r.plan]), lines: svcLines(r), bill: q ? r.bill || 'contract' : 'contract' }; } }));
   S.unsubs.push(startGift({ backend, me: () => S.me, people: () => S.people, sites: () => S.sites || {}, draw, dialog, view: () => S.tab }));
-  S.unsubs.push(startOfficeDaily({ backend, me: () => S.me, people: () => S.people, sites: () => S.sites || {}, draw, dialog, view: () => S.tab, flhaCfg: () => S.flha }));
+  S.unsubs.push(startOfficeDaily({ backend, me: () => S.me, people: () => S.people, sites: () => S.sites || {}, draw, dialog, view: () => S.tab, flhaCfg: () => S.flha, openTickets: (vs, title) => openTickets(vs, title), go: t => { S.tab = t; lsSet('dr-admin-tab', t); window.scrollTo(0, 0); drawNow(); } }));
   S.unsubs.push(startProjects({ openJob: id => openOneOff(id), backend, app: 'office', me: () => S.me, people: () => S.people, pname, sites: () => S.sites || {}, pos: () => allPOs(), company: () => S.company || {}, draw, view: () => S.tab }));
   initEstimates({ canProj: () => projOk(), makeProject: o => createProject(o), openProject: goProject, backend, unsubs: S.unsubs, sites: () => S.sites || {}, me: () => S.me, pname, dialog, draw, company: () => S.company || {}, view: () => S.tab === 'contracts' ? contractsView() : '' });
   initWeather({ sites: () => S.sites || {} });
@@ -265,7 +265,7 @@ function routeTimes(root, baseId) {
 function wireRouteTimes(root) { $$('[data-rcall-all]', root).forEach(b => b.onclick = () => { $$('select[data-rcall]', root).forEach(x => { x.value = ''; }); toast('Every route uses the main start time'); }); }
 /* ---------- Shell ---------- */
 // Which module each tab and report group belongs to. Modules not turned on for staff yet show only for the Owner (see groups.js).
-const TAB_MOD = { gift: 'dispatch', proj: 'dispatch', wx: 'dispatch', jhist: 'sforms', addrs: 'addresses', dash: 'dispatch', events: 'dispatch', routes: 'dispatch', sites: 'dispatch', reports: 'reports', emprep: 'admin', people: 'admin', data: 'admin', sdocs: 'sforms', sctl: 'sforms', jhsc: 'sforms', sforms: 'sforms', sdash: 'sforms', scor: 'sforms', saudit: 'sforms', simp: 'sforms', speople: 'sforms', contracts: 'contracts', po: 'po', podash: 'po', poacct: 'po', pocode: 'po', pobills: 'po', porep: 'po', inv: 'po', assets: 'assets', fdash: 'assets', wo: 'assets', minsp: 'assets', pre: 'assets', flha: 'dispatch', time: 'time' };
+const TAB_MOD = { daily: 'dispatch', gift: 'dispatch', proj: 'dispatch', wx: 'dispatch', jhist: 'sforms', addrs: 'addresses', dash: 'dispatch', events: 'dispatch', routes: 'dispatch', sites: 'dispatch', reports: 'reports', emprep: 'admin', people: 'admin', data: 'admin', sdocs: 'sforms', sctl: 'sforms', jhsc: 'sforms', sforms: 'sforms', sdash: 'sforms', scor: 'sforms', saudit: 'sforms', simp: 'sforms', speople: 'sforms', contracts: 'contracts', po: 'po', podash: 'po', poacct: 'po', pocode: 'po', pobills: 'po', porep: 'po', inv: 'po', assets: 'assets', fdash: 'assets', wo: 'assets', minsp: 'assets', pre: 'assets', flha: 'dispatch', time: 'time' };
 const RP_MOD = { 'Fleet & shop': 'assets', Purchasing: 'po', Time: 'time', Safety: 'sforms' };
 // Reports that also show under another module's Reports tab (Safety gets field tickets and FLHAs without the Reports module).
 const RP_ALSO = { event: ['Safety'], site: ['Safety'], day: ['Safety'], flha: ['Safety'] };
@@ -287,7 +287,7 @@ const tabList = () => TABS.filter(([k]) => modOk(TAB_MOD[k]));
 // 'time:<view>' is a Time clock page; 'rep:<group>' is the Reports page showing just that group's reports.
 const NAV = [
   { k: 'my', icon: '🏠', label: 'My day', tabs: [['my', 'My day'], ['cal', 'Calendar'], ['msgs', 'Messages']] },
-  { k: 'snow', icon: '🗺️', label: 'Dispatch & Jobs', tabs: [['dash', 'Live dashboard'], ['events', 'Dispatch'], ['routes', 'Routes'], ['sites', 'Addresses'], ['wx', 'Weather history'], ['rep:Snow & sites', 'Reports'], ...(Date.now() < GIFT_END ? [['gift', '🎁 Gift run']] : [])] },
+  { k: 'snow', icon: '🗺️', label: 'Dispatch & Jobs', tabs: [['dash', 'Live dashboard'], ['events', 'Dispatch'], ['routes', 'Routes'], ['sites', 'Addresses'], ['daily', '🗓️ Daily tasks'], ['wx', 'Weather history'], ['rep:Snow & sites', 'Reports'], ...(Date.now() < GIFT_END ? [['gift', '🎁 Gift run']] : [])] },
   { k: 'time', icon: '⏱️', label: 'Time Clock', mod: 'time', tabs: [...TIME_VIEWS.filter(([v]) => v !== 'settings').map(([v, l]) => [v === 'dash' ? 'time' : 'time:' + v, l]), ['rep:Time', 'Reports'], ['time:settings', 'Settings']] },
   { k: 'contracts', icon: '💲', label: 'Sales & Invoicing', mod: 'contracts', tabs: [['contracts', 'Contracts & billing']] },
   { k: 'proj', icon: '🏗️', label: 'Project Management', tabs: [['proj', 'Projects']] },
@@ -380,7 +380,7 @@ function drawNow() {
   const pane = $('#pane');
   if (S.tab.startsWith('time')) timeTab(pane, S.tab.split(':')[1] || 'dash');
   else if (S.tab.startsWith('rep:')) reports(pane, S.tab.slice(4));
-  else ({ dash, events, sites: sitesTab, addrs: addrBook, reports, routes: routesTab, people, po: poTab, podash: poDash, poacct: acctTab, pocode: codeTab, pobills: billsTab, porep: poReportTab, wx: wxTab, jhist: jobHistTab, inv: invTab, emprep: empListTab, my: myDayTab, cal: calTab, msgs: msgTab, assets: assetsTab, wo: woTab, minsp: inspTab, contracts: contractsTab, gift: giftTab, proj: projectsTab, flha: flhaTab, sforms: safetyTab, sdocs: docsTab, sctl: ctlTab, jhsc: jhscTab, pre: preTab, fdash: fleetDash, sdash: safetyDash, scor: corTab, saudit: auditTab, simp: planTab, speople: profilesTab, data }[S.tab] || dash)(pane);
+  else ({ dash, events, sites: sitesTab, addrs: addrBook, reports, routes: routesTab, people, po: poTab, podash: poDash, poacct: acctTab, pocode: codeTab, pobills: billsTab, porep: poReportTab, wx: wxTab, jhist: jobHistTab, inv: invTab, emprep: empListTab, my: myDayTab, cal: calTab, msgs: msgTab, assets: assetsTab, wo: woTab, minsp: inspTab, contracts: contractsTab, gift: giftTab, daily: dailyTab, proj: projectsTab, flha: flhaTab, sforms: safetyTab, sdocs: docsTab, sctl: ctlTab, jhsc: jhscTab, pre: preTab, fdash: fleetDash, sdash: safetyDash, scor: corTab, saudit: auditTab, simp: planTab, speople: profilesTab, data }[S.tab] || dash)(pane);
   window.scrollTo(0, y);
   if (keepId) { const el = document.getElementById(keepId); if (el) { el.focus({ preventScroll: true }); if (caret != null && el.setSelectionRange) el.setSelectionRange(caret, caret); } }
 }
@@ -1210,7 +1210,7 @@ function events(p) {
   const ACT = [['snow', '🚚', 'Snow event', 'Send routes out to clear, plow and sand', DKIND.routes[2]], ['touch', '🧹', 'Site checks & touch-ups', 'A day or two later: FLHA and photos at each site', DKIND.touch[2]],
     ['checks', '👀', 'Follow behind the crews', 'Same day: check sites as crews finish', DKIND.checks[2]], ['quick', '⚡', 'Quick job', 'One or a few sites, one crew', DKIND.quick[2]], ...(canEditTickets() ? [['manual', '🧾', 'Manual field ticket', 'Record a visit after the fact', '#6b4fa8']] : [])];
   const prog = e => { let dn = 0, all = 0; for (const r of evRoutes(e)) { const st = routeStats(r, visitsOf(e.id), e); dn += st.done.length; all += st.stops.length; } return all ? `${dn} of ${all} sites done` : ''; };
-  p.innerHTML = `${ooSetupHTML()}${crewTkHTML()}${dailyCardHTML()}${run.length ? `<div class="card noprint" style="padding:10px 14px"><div class="small muted" style="margin-bottom:6px">Running now</div>${run.map(e => `<div class="drun" style="--dc:${DKIND[kindOf(e)][2]}"><div style="min-width:0"><b>${esc(e.name)}</b>${reasonTag(e)}
+  p.innerHTML = `${ooSetupHTML()}${crewTkHTML()}${run.length ? `<div class="card noprint" style="padding:10px 14px"><div class="small muted" style="margin-bottom:6px">Running now</div>${run.map(e => `<div class="drun" style="--dc:${DKIND[kindOf(e)][2]}"><div style="min-width:0"><b>${esc(e.name)}</b>${reasonTag(e)}
         <div class="muted small">${DKIND[kindOf(e)][0]} ${esc(DKIND[kindOf(e)][1])} · started ${esc(dayTime(e.startMs))}${e.callMs ? ' · crews start <b>' + esc(whenTxt(e.callMs)) + '</b>' : ''} · ${evRoutes(e).length} route${evRoutes(e).length === 1 ? '' : 's'}${prog(e) ? ' · <b>' + prog(e) + '</b>' : ''}</div></div>
         <div class="row" style="gap:6px;flex-wrap:nowrap">${e.quick ? `<button class="btn sm" data-qjren="${e.id}" type="button">✎ Rename</button>` : ''}<button class="btn sm" data-evd="${e.id}" type="button">Details</button><button class="btn sm danger" data-end="${e.id}" type="button">End</button></div></div>`).join('')}</div>` : ''}
     <div class="small muted" style="margin:10px 0 6px">Send something out</div>
@@ -1282,7 +1282,7 @@ function events(p) {
     const temp = S.routes.filter(r => r.temp && (ev.routes || []).includes(r.id)).map(r => ({ op: 'update', path: 'routes/' + r.id, data: { archived: true } }));
     try { await backend.batch([{ op: 'update', path: 'events/' + b.dataset.end, data: { active: false, endMs: Date.now(), endedBy: S.me } }, ...temp]); toast(ev.quick ? 'Quick job ended' : ev.checks ? 'Site checks ended' : 'Snow event ended'); } catch (e) { toast(errText(e), 'bad'); }
   }));
-  wireQuickJob(p); wireChecks(p); wireWhen(p); wireTrig(p); wireRouteTimes(p); wireDaily(p);
+  wireQuickJob(p); wireChecks(p); wireWhen(p); wireTrig(p); wireRouteTimes(p);
   if ($('#mtNew', p)) $('#mtNew', p).onclick = () => manualTicket();
   wireCrewTk(p);
   $$('[data-dpick]', p).forEach(b => b.onclick = () => { const k = b.dataset.dpick; if (k === 'manual') return manualTicket(); S.dpick = S.dpick === k ? null : k; drawNow(); setTimeout(() => { const el = $('.dcard:not([hidden])', p); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 50); });
@@ -2765,7 +2765,7 @@ async function rpSummary() {
     if (RP.gclient && clientOf(g.st) !== lastClient) { lastClient = clientOf(g.st); rows.push({ sub: true, c: [{ t: lastClient || 'No client', b: true }, '', '', '', '', ''] }); }
     rows.push({ sub: true, c: [{ t: g.st.name + (g.st.jobCode ? ` (${g.st.jobCode})` : ''), b: true }, clientOf(g.st), '', '', '', ''] });
     g.vs.forEach(v => { const ev = evById(v.eventId), r = routeById(v.routeId);
-      rows.push({ v, c: [day(v.startMs), [ev ? ev.name : '', r ? r.label : v.crewTk ? 'Crew field ticket' : 'Manual ticket'].filter(Boolean).join(' · '), visitSvcs(v).join(', '), (v.crew || [v.startBy]).map(pname).join(', '), meltText(v), { t: ticketNo(v), vid: v.id }] }); });
+      rows.push({ v, c: [day(v.startMs), [ev ? ev.name : '', r ? r.label : v.daily ? '🗓️ Daily task' : v.crewTk ? 'Crew field ticket' : 'Manual ticket'].filter(Boolean).join(' · '), visitSvcs(v).join(', '), (v.crew || [v.startBy]).map(pname).join(', '), meltText(v), { t: ticketNo(v), vid: v.id }] }); });
     rows.push({ c: [{ t: 'Count', b: true }, '', { t: cntTxt(cnt(g.vs)), b: true }, '', '', ''] });
   }
   const all = cnt(vs);
@@ -2810,7 +2810,7 @@ function summaryPrint(o) {
   const site = g => { const k = D.cnt(g.vs), c = D.clientOf(g.st), ad = addrList(g.st.addresses || []);
     return `<div class="sm-site"><div class="sm-sh"><div><b>${esc(g.st.name)}</b>${g.st.jobCode ? ` <span style="color:#4a5a68">· Job ${esc(g.st.jobCode)}</span>` : ''}<div style="font-size:10px;color:#4a5a68">${esc(ad.join(' / '))}</div></div><div class="m">${esc(c)}${g.st.billTo && g.st.billTo !== g.st.owner ? '<br>Bill to: ' + esc(g.st.billTo) : ''}</div></div>
       <table class="sm-t"><thead><tr><th style="width:15%">Date</th><th style="width:24%">Event · route</th><th>Services</th><th style="width:17%">Crew</th><th style="width:10%">Ice melt</th><th style="width:14%">Ticket</th></tr></thead><tbody>
-      ${g.vs.map(v => { const ev = evById(v.eventId), r = routeById(v.routeId); return `<tr><td>${esc(day(v.startMs))}</td><td>${esc([ev ? ev.name : '', r ? r.label : v.crewTk ? 'Crew field ticket' : 'Manual ticket'].filter(Boolean).join(' · '))}</td><td>${esc(visitSvcs(v).join(', '))}</td><td>${esc((v.crew || [v.startBy]).map(pname).join(', '))}</td><td>${esc(meltText(v))}</td><td style="white-space:nowrap;font-size:9.5px">${esc(ticketNo(v))}</td></tr>`; }).join('')}</tbody>
+      ${g.vs.map(v => { const ev = evById(v.eventId), r = routeById(v.routeId); return `<tr><td>${esc(day(v.startMs))}</td><td>${esc([ev ? ev.name : '', r ? r.label : v.daily ? '🗓️ Daily task' : v.crewTk ? 'Crew field ticket' : 'Manual ticket'].filter(Boolean).join(' · '))}</td><td>${esc(visitSvcs(v).join(', '))}</td><td>${esc((v.crew || [v.startBy]).map(pname).join(', '))}</td><td>${esc(meltText(v))}</td><td style="white-space:nowrap;font-size:9.5px">${esc(ticketNo(v))}</td></tr>`; }).join('')}</tbody>
 </table>
       <div class="sm-cnt"><span class="lb">Summary for ${esc(g.st.name)}:</span><span class="sm-pill k">${k.n} visit${k.n === 1 ? '' : 's'}</span>${Object.entries(k.c).map(([x, n]) => `<span class="sm-pill">${esc(x)} ${n}</span>`).join('')}<span class="sm-pill${k.kg ? ' k' : ''}">Ice melt ${k.kg ? k.kg.toLocaleString('en-CA') + ' kg' : 'none'}</span></div></div>`; };
   let lc = null;
@@ -2834,7 +2834,7 @@ async function rpTickets() {
   const { vs, sub } = await pickVisits(true), per = {};
   vs.forEach(v => (v.crew || [v.startBy]).forEach(id => { per[id] = (per[id] || 0) + 1; }));
   const rows = vs.map(v => { const site = S.sites[v.siteId] || { name: v.siteName || v.siteId }, r = routeById(v.routeId), ev = evById(v.eventId);
-    return { v, c: [day(v.startMs), t12(v.startMs), { t: site.name, b: true }, site.jobCode || '', [ev ? ev.name : '', r ? r.label : v.manual ? 'Manual ticket' : ''].filter(Boolean).join(' · '), (v.crew || [v.startBy]).map(pname).join(', '),
+    return { v, c: [day(v.startMs), t12(v.startMs), { t: site.name, b: true }, site.jobCode || '', [ev ? ev.name : '', r ? r.label : v.daily ? '🗓️ Daily task' : v.manual ? 'Manual ticket' : ''].filter(Boolean).join(' · '), (v.crew || [v.startBy]).map(pname).join(', '),
       v.endMs ? Math.round((v.endMs - v.startMs) / 60000) : '', flhaOk(v.flha) ? 'Yes' : (r || {}).plan === 'checks' ? 'Not needed' : { t: 'No', b: true }, { t: ticketNo(v), vid: v.id }] }; });
   const sites = new Set(vs.map(v => v.siteId));
   return { title: 'Field tickets · ' + sub, file: `Field tickets ${RP.dFrom} to ${RP.dTo}`,

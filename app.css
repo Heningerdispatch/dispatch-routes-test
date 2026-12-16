@@ -1248,3 +1248,11 @@ dialog.dtdlg[open] { display: flex; flex-direction: column; max-height: 92vh } d
 dialog.dtdlg .dtfoot { flex: 0 0 auto; padding: 10px 14px 14px; border-top: 1px solid var(--line); background: var(--panel, #fff); display: flex; flex-direction: column; align-items: stretch }
 dialog.dtdlg .dtfoot .dtbig { margin-top: 0 } dialog.dtdlg .dtfoot .link { text-align: center }
 dialog.dtdlg .dtfl { font-size: .95rem }
+.dtcal { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; margin: 8px 0 6px }
+.dtwd { font-size: .75rem; font-weight: 700; text-align: center; color: var(--muted, #667) }
+.dtc { position: relative; min-height: 52px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel, #fff); padding: 3px 4px; text-align: left; font: inherit; display: flex; flex-direction: column; gap: 1px; color: inherit }
+.dtc b { font-size: .8rem } .dtc span { font-size: .72rem; font-weight: 700 } .dtc em { font-size: .68rem; font-style: normal; color: #7c3aed } .dtc i { position: absolute; right: 4px; top: 2px; font-style: normal; font-size: .75rem }
+.dtc.pad { border: 0; background: transparent } .dtc.off { opacity: .45 } .dtc.due { border-style: dashed }
+.dtc.ok { background: #e7f6ec; border-color: #1e7b45; color: #14532d; cursor: pointer } .dtc.ok:hover { background: #d3efdc }
+.dtc.miss { background: #fdecec; border-color: #b91c1c; color: #7f1d1d }
+html[data-theme=dark] .dtc.ok { background: #14361f; color: #c8f0d4 } html[data-theme=dark] .dtc.miss { background: #3b1515; color: #f6caca }
