@@ -3,16 +3,19 @@
 import { $, $$, esc, toast, errText, twoTap } from './common.js';
 import { GIFT_DEFAULT, GIFT_SHOP, giftBestOrder, giftInsert, giftEst, giftBoxes } from './giftdata.js';
 
-let CX = null, DOC = null, OPEN = null;
+let CX = null, DOC = null, OPEN = null, DONE = {};
 const clone = x => JSON.parse(JSON.stringify(x));
 const nid = () => Math.random().toString(36).slice(2, 9);
 const enc = encodeURIComponent;
 const cur = () => clone(DOC || GIFT_DEFAULT);
+const tm = t => new Date(t).toLocaleString('en-CA', { timeZone: 'America/Regina', weekday: 'short', hour: 'numeric', minute: '2-digit' });
 const hm = m => `${Math.floor(m / 60)} hr${m % 60 ? ' ' + (m % 60) + ' min' : ''}`;
 
 export function startGift(ctx) {
   CX = ctx;
-  return ctx.backend.watch('meta/giftrun', d => { DOC = d || null; if (CX.view() === 'gift') CX.draw(); }, () => {});
+  const u1 = ctx.backend.watch('meta/giftrun', d => { DOC = d || null; if (CX.view() === 'gift') CX.draw(); }, () => {});
+  const u2 = ctx.backend.watch('meta/giftdone', d => { DONE = d || {}; if (CX.view() === 'gift') CX.draw(); }, () => {});
+  return () => { try { u1(); u2(); } catch (e) {} };
 }
 async function save(doc, msg) {
   try { const rec = { routes: doc.routes, updBy: CX.me(), updAt: Date.now() }; await CX.backend.set('meta/giftrun', rec); DOC = rec; if (msg) toast(msg); CX.draw(); }
@@ -33,18 +36,19 @@ export function giftTab(el) {
   el.innerHTML = `<div class="card"><div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap">
       <div><h2 style="margin:0">🎁 Christmas gift run</h2><div class="small muted">Starts and ends at the shop. Crews only see routes that are <b>on</b>, and only the ones they’re assigned to (no one assigned = everyone). Nothing here touches dispatch, routes, field tickets or billing.</div></div>
       <div class="row" style="gap:6px"><a class="btn" href="./giftrun.html" target="_blank" rel="noopener">👀 Crew view</a><button class="btn" type="button" id="grAdd">+ Route</button></div></div></div>
-    ${R.map((r, ri) => { const e = giftEst(r.stops || []), open = OPEN === r.id || R.length <= 2;
+    ${R.map((r, ri) => { const e = giftEst(r.stops || []), open = OPEN === r.id || R.length <= 2, dm = Object.fromEntries(Object.entries(DONE).filter(([k, v]) => v && k.split('~')[0] === r.id).map(([k, v]) => [k.split('~')[1], v])), dn = (r.stops || []).filter(s => dm[s.id]).length, last = Math.max(0, ...(r.stops || []).map(s => (dm[s.id] || {}).at || 0));
       return `<div class="card grcard ${r.on ? '' : 'off'}"><div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center">
         <div class="row" style="gap:8px;align-items:center;flex:1;min-width:260px"><label class="grsw"><input type="checkbox" data-gon="${ri}" ${r.on ? 'checked' : ''}><span>${r.on ? 'On' : 'Off'}</span></label>
           <input data-gname="${ri}" value="${esc(r.name)}" style="flex:1;font-weight:700"></div>
         <div class="small">${(r.stops || []).length} stops · <b>${giftBoxes(r.stops || [])} boxes</b> · about ${hm(e.min)} · ~${e.km} km</div></div>
+      <div class="grprog"><span class="grbar"><i style="width:${(r.stops || []).length ? dn / r.stops.length * 100 : 0}%"></i></span><span class="small"><b>${dn} of ${(r.stops || []).length} delivered</b>${last ? ` · last one ${tm(last)}` : ''}${dn ? ` <button class="link small" type="button" data-gclr="${esc(r.id)}">Clear ticks</button>` : ''}</span></div>
       <div class="row" style="gap:6px;flex-wrap:wrap;margin:8px 0;align-items:center"><span class="small"><b>Driver:</b> ${(r.crew || []).length ? esc(r.crew.map(pn).join(', ')) : '<span class="muted">anyone</span>'}</span>
         <button class="btn sm" type="button" data-gcrew="${ri}">Assign</button><button class="btn sm" type="button" data-gbest="${ri}">⚡ Best order</button><button class="btn sm" type="button" data-gnew="${ri}">+ Add stop</button>
         ${R.length > 1 ? `<button class="btn sm danger" type="button" data-gdel="${ri}">Delete route</button>` : ''}</div>
       <div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:6px">${legs(r.stops || [])}</div>
       ${open ? `<div class="tscroll"><table class="t grt"><thead><tr><th>#</th><th>Stop</th><th class="n">Boxes</th><th></th></tr></thead><tbody>
         <tr class="grshop"><td>🏁</td><td><b>Shop</b> <span class="small muted">${esc(GIFT_SHOP.a)}</span></td><td></td><td></td></tr>
-        ${(r.stops || []).map((s, i) => `<tr><td><b>${i + 1}</b></td><td><b>${esc(s.n)}</b>${s.lat == null ? ' <span class="tag amber">no map point</span>' : ''}<div class="small muted">${esc(s.a)}</div>${(s.r || []).length ? `<div class="small">Attn: ${esc(s.r.join(', '))}</div>` : ''}${s.note ? `<div class="small">📝 ${esc(s.note)}</div>` : ''}</td>
+        ${(r.stops || []).map((s, i) => `<tr class="${dm[s.id] ? 'grdone' : ''}"><td><b>${dm[s.id] ? '✅' : i + 1}</b></td><td><b>${esc(s.n)}</b>${s.lat == null ? ' <span class="tag amber">no map point</span>' : ''}<div class="small muted">${esc(s.a)}</div>${(s.r || []).length ? `<div class="small">Attn: ${esc(s.r.join(', '))}</div>` : ''}${s.note ? `<div class="small">📝 ${esc(s.note)}</div>` : ''}${dm[s.id] ? `<div class="small grok">✓ Delivered ${tm(dm[s.id].at)}${dm[s.id].by && dm[s.id].by !== 'office' ? ' · ' + esc(pn(dm[s.id].by)) : ''}</div>` : ''}</td>
           <td class="n"><b class="${(+s.b || 1) > 1 ? 'grmany' : ''}">${+s.b || 1}</b></td>
           <td class="grbtns"><a class="btn sm" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&travelmode=driving&destination=${enc(s.a)}" title="Directions">🧭</a>
             <button class="btn sm" type="button" data-gup="${ri}.${i}" ${i ? '' : 'disabled'} title="Move up">↑</button><button class="btn sm" type="button" data-gdn="${ri}.${i}" ${i < r.stops.length - 1 ? '' : 'disabled'} title="Move down">↓</button>
@@ -68,6 +72,7 @@ export function giftTab(el) {
   $$('[data-ged]', el).forEach(b => b.onclick = () => { const [ri, i] = ix(b.dataset.ged); stopForm(ri, i); });
   $$('[data-gnew]', el).forEach(b => b.onclick = () => stopForm(+b.dataset.gnew, -1));
   $$('[data-gcrew]', el).forEach(b => b.onclick = () => crewForm(+b.dataset.gcrew));
+  $$('[data-gclr]', el).forEach(b => twoTap(b, 'Tap again to clear', async () => { try { await CX.backend.set('meta/giftdone', Object.fromEntries(Object.entries(DONE).filter(([k]) => k.split('~')[0] !== b.dataset.gclr))); toast('Ticks cleared'); } catch (e) { toast(errText(e), 'bad'); } }));
   $$('[data-gopen]', el).forEach(b => b.onclick = () => { OPEN = b.dataset.gopen; CX.draw(); });
   $$('[data-gdel]', el).forEach(b => twoTap(b, 'Tap again to delete this route', () => edit(d => { d.routes.splice(+b.dataset.gdel, 1); }, 'Route deleted')));
   $('#grAdd').onclick = () => edit(d => { d.routes.push({ id: 'r' + nid(), name: `Route ${d.routes.length + 1}`, on: false, crew: [], stops: [] }); }, 'Route added (off until you turn it on)');
