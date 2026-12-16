@@ -17,7 +17,7 @@ import { estTotals } from './estimates.js';
 let CX = null;
 const P = { list: [], boards: {}, logs: [], ests: [], cfg: null, cur: null, tab: 'over', q: '', st: 'open' };
 export const PJ_ST = ['Planning', 'Active', 'On hold', 'Substantially complete', 'Closed'];
-const ST_TAG = { Planning: 'blue', Active: 'green', 'On hold': 'amber', 'Substantially complete': 'purple', Closed: 'grey' };
+const ST_TAG = { Planning: 'blue', Active: 'green', 'On hold': 'amber', 'Substantially complete': '', Closed: 'grey' };
 const CO_ST = { Draft: '', Sent: 'amber', Approved: 'green', Rejected: 'red' };
 const nid = () => Math.random().toString(36).slice(2, 9);
 const money = n => (n < 0 ? '−$' : '$') + Math.abs(Math.round(+n || 0)).toLocaleString('en-CA');
