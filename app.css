@@ -1211,3 +1211,5 @@ tr.tot td { border-top: 2px solid var(--line) }
 @media (hover: none) { .caladd { opacity: .7 } }
 #toast { z-index: 2147483000 } dialog #toast { position: fixed }
 #toast.bad { color: #fff !important }
+dialog.docov.docdlg { width: 100vw; height: 100vh; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; border-radius: 0; inset: 0 } dialog.docov.docdlg[open] { display: flex } dialog.docov.docdlg::backdrop { background: #fff }
+.docname[hidden], .docmsg[hidden] { display: none }
