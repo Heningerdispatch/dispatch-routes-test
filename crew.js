@@ -478,6 +478,30 @@ function wireMelt(box) {
   $$('[data-ms]', box).forEach(b => b.onclick = () => { const n = Math.max(0, Math.round((cur() + +b.dataset.ms) * 4) / 4); setMelt(vid, { unit: 'bags', amt: n || null }); redraw(); });
   const c = $('[data-mclr]', box); if (c) c.onclick = () => { setMelt(vid, { amt: null }); redraw(); };
 }
+// Before a site is completed the crew must say how much ice melt went down: 0 (none) up to 100 bags.
+function askMelt(vid) {
+  return new Promise(res => {
+    const d = document.createElement('dialog'); d.className = 'meltask';
+    d.innerHTML = `<div class="db"><h3 style="margin:0 0 4px">🧂 How much ice melt did you use?</h3>
+      <p class="small muted" style="margin:0 0 10px">Enter 0 if you didn’t use any. You can’t finish the site without it.</p>
+      <button type="button" class="btn full" data-none style="margin-bottom:10px">0 – No ice melt used</button>
+      <div class="mq">${[[0.25, '¼'], [0.5, '½'], [0.75, '¾'], [1, '1'], [2, '2'], [3, '3']].map(([v, l]) => `<button type="button" data-q="${v}">${l} bag${v > 1 ? 's' : ''}</button>`).join('')}</div>
+      <label class="f" style="margin-top:10px">Or type the bags (0 to 100)<input id="maN" type="number" min="0" max="100" step="0.25" inputmode="decimal" placeholder="e.g. 4.5"></label>
+      <div class="row" style="gap:8px;margin-top:12px"><button type="button" class="btn grow" data-x>Back</button><button type="button" class="btn go grow" data-ok>Save &amp; finish</button></div></div>`;
+    document.body.appendChild(d); d.showModal();
+    let done = false; const end = ok => { if (done) return; done = true; d.close(); d.remove(); res(ok); };
+    const put = n => { setMelt(vid, { unit: 'bags', amt: n }); end(true); };
+    d.querySelector('[data-none]').onclick = () => put(0);
+    d.querySelectorAll('[data-q]').forEach(b => b.onclick = () => { d.querySelector('#maN').value = b.dataset.q; d.querySelectorAll('[data-q]').forEach(x => x.classList.toggle('on', x === b)); });
+    d.querySelector('[data-ok]').onclick = () => {
+      const raw = d.querySelector('#maN').value.trim(), n = Math.round(+raw * 4) / 4;
+      if (raw === '' || !isFinite(n) || n < 0 || n > 100) { toast('Enter a number of bags from 0 to 100', 'bad'); d.querySelector('#maN').focus(); return; }
+      put(n);
+    };
+    d.querySelector('[data-x]').onclick = () => end(false);
+    d.addEventListener('cancel', e => { e.preventDefault(); end(false); });
+  });
+}
 function photosHTML(v, edit) {
   const f = (S.pflags || {})[v.id] || {};
   return `<div class="photos">${PHOTO_SLOTS.map(([k, t]) => { const key = v.id + '~' + k, img = photoMem[key], has = !!(f[k] || img), busy = photoBusy[key];
@@ -1038,9 +1062,10 @@ function wireStops(stops, vOf, open) {
     const mb = li.querySelector('[data-meltbox]'); if (mb) wireMelt(mb);
     li.querySelectorAll('[data-sand]').forEach(b => b.onclick = () => save(backend.update(path, { sanded: b.dataset.sand === '1' })));
     if (cb && !cb.disabled) twoTap(cb, 'Tap again to lock', async () => {
+      if (mb && (meltDraft(mine.id).amt == null || meltDraft(mine.id).amt === '')) { if (!(await askMelt(mine.id))) return; }
       cb.disabled = true; cb.textContent = 'Saving… getting GPS';
       const endMs = Date.now(), geo = await getGeo(), md = mine ? meltDraft(mine.id) : {};
-      const melt = md.amt != null && md.amt !== '' && +md.amt > 0 && (md.unit === 'bags' || md.unit === 'bins') ? { amt: +md.amt, unit: md.unit } : null;
+      const melt = md.amt != null && md.amt !== '' && +md.amt >= 0 && (md.unit === 'bags' || md.unit === 'bins') ? { amt: +md.amt, unit: md.unit } : null;
       save(backend.update(path, { status: 'done', endMs, endSrv: backend.serverTime(), endBy: me, endGeo: geo, crew: S.crew, ...(melt ? { melt } : {}) }));
       if (mine) { const all = lsGet(MELT, {}) || {}; delete all[mine.id]; lsSet(MELT, all); }
       toast(`✓ ${s.site.name} done`);
