@@ -3615,21 +3615,24 @@ function empProfile(x) {
   d.classList.add('wide'); d.addEventListener('close', () => d.classList.remove('wide'), { once: true });
 }
 function people(p) {
-  p.innerHTML = `<div class="row" style="justify-content:space-between"><h2>People</h2><div class="row"><button class="btn" id="linkL" type="button">Link login</button><button class="btn primary" id="addP" type="button">+ New employee</button></div></div>
-    <p class="muted small">Crew sign in on the crew app with their name and PIN (the last 4 digits of their phone). Office admins sign in on the office page with an email and password, and can also have a PIN to log sites in the crew app, for example when they go out on equipment.</p>
-    ${S.people.length > 6 ? '<input id="pplQ" type="search" placeholder="🔍 Find a person" style="margin:6px 0" autocomplete="off">' : ''}
-    <div class="tscroll pplw"><table class="t pplt"><thead><tr><th>Name</th><th>Group</th><th>Crew PIN</th><th>Office login</th><th>Status</th><th></th></tr></thead><tbody>
-    ${S.people.map(x => `<tr data-pq="${esc((x.name + ' ' + groupOf(S.gcfg, x).name).toLowerCase())}" style="${x.active === false ? 'opacity:.55' : ''}"><td><b>${esc(x.name)}</b></td><td>${esc(groupOf(S.gcfg, x).name)}${(x.extra || {}).shop ? ' <span class="tag" title="Work orders & shop time">🔧 Shop</span>' : ''}<div class="small muted">${x.role === 'admin' ? 'Office app' + (x.pinUid ? ' + crew app' : '') : 'Crew app'}</div></td>
+  const pRow = x => `<tr data-pq="${esc((x.name + ' ' + groupOf(S.gcfg, x).name).toLowerCase())}" style="${x.active === false ? 'opacity:.55' : ''}"><td><b>${esc(x.name)}</b></td><td>${esc(groupOf(S.gcfg, x).name)}${(x.extra || {}).shop ? ' <span class="tag" title="Work orders & shop time">🔧 Shop</span>' : ''}<div class="small muted">${x.role === 'admin' ? 'Office app' + (x.pinUid ? ' + crew app' : '') : 'Crew app'}</div></td>
       <td data-l="Crew PIN">${x.pinUid ? (x.pinLen ? x.pinLen + ' digits · ' : '') + 'set ' + esc(day(x.pinSetMs)) : '<span class="muted">No PIN yet</span>'}</td><td data-l="Office login">${x.emailUid ? esc(x.email || 'Yes') : '<span class="muted">none</span>'}</td><td data-l="Status">${x.active === false ? 'Turned off' : 'Active'}</td>
       <td class="row"><button class="btn sm" data-pin="${x.id}" type="button" ${x.active === false ? 'disabled' : ''}>${x.pinUid ? 'Change PIN' : 'Set PIN'}</button>
         ${x.role === 'admin' && !x.emailUid ? `<button class="btn sm" data-office="${x.id}" type="button">Office login</button>` : ''}
         ${x.emailUid && x.email ? `<button class="btn sm" data-pw="${x.id}" type="button">Office password</button>` : ''}
         <button class="btn sm primary" data-prf="${x.id}" type="button">Profile</button><button class="btn sm" data-pe="${x.id}" type="button">Edit</button>${x.active === false ? '' : `<button class="btn sm" data-send="${x.id}" type="button" title="Text or email them the app link and how to sign in">📲 Send app link</button>${x.welcome && x.welcome.at ? ` <span class="small" style="color:var(--ok,#1e7b45)">✓ sent ${esc(day(x.welcome.at))}</span>` : ''}`}
-        ${x.id === S.me ? '' : `<button class="btn sm ${x.active === false ? '' : 'danger'}" data-act="${x.id}" type="button">${x.active === false ? 'Turn on' : 'Turn off'}</button>`}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">No people yet. Add them here or import the starting data.</td></tr>'}</tbody></table></div>`;
+        ${x.id === S.me ? '' : `<button class="btn sm ${x.active === false ? '' : 'danger'}" data-act="${x.id}" type="button">${x.active === false ? 'Turn on' : 'Turn off'}</button>`}</td></tr>`;
+  const offP = S.people.filter(x => x.active === false);
+  p.innerHTML = `<div class="row" style="justify-content:space-between"><h2>People</h2><div class="row"><button class="btn" id="linkL" type="button">Link login</button><button class="btn primary" id="addP" type="button">+ New employee</button></div></div>
+    <p class="muted small">Crew sign in on the crew app with their name and PIN (the last 4 digits of their phone). Office admins sign in on the office page with an email and password, and can also have a PIN to log sites in the crew app, for example when they go out on equipment.</p>
+    ${S.people.length > 6 ? '<input id="pplQ" type="search" placeholder="🔍 Find a person" style="margin:6px 0" autocomplete="off">' : ''}
+    <div class="tscroll pplw"><table class="t pplt"><thead><tr><th>Name</th><th>Group</th><th>Crew PIN</th><th>Office login</th><th>Status</th><th></th></tr></thead><tbody>
+    ${S.people.filter(x => x.active !== false).map(pRow).join('') || '<tr><td colspan="6" class="muted">No people yet. Add them here or import the starting data.</td></tr>'}</tbody></table></div>
+    ${offP.length ? `<details class="card" id="pplOff" style="margin-top:10px"><summary><b>Turned off (${offP.length})</b> <span class="muted small">· people who have left or aren’t working now. Turn them back on here.</span></summary><div class="tscroll pplw"><table class="t pplt"><thead><tr><th>Name</th><th>Group</th><th>Crew PIN</th><th>Office login</th><th>Status</th><th></th></tr></thead><tbody>${offP.map(pRow).join('')}</tbody></table></div></details>` : ''}`;
   p.insertAdjacentHTML('beforeend', groupsCard());
   wireGroups(p);
   $('#addP').onclick = () => personForm(null);
-  const pq = $('#pplQ', p); if (pq) pq.oninput = () => { const w = pq.value.toLowerCase().split(/\s+/).filter(Boolean); $$('[data-pq]', p).forEach(tr => { tr.hidden = !w.every(t => tr.dataset.pq.includes(t)); }); };
+  const pq = $('#pplQ', p); if (pq) pq.oninput = () => { const w = pq.value.toLowerCase().split(/\s+/).filter(Boolean); $$('[data-pq]', p).forEach(tr => { tr.hidden = !w.every(t => tr.dataset.pq.includes(t)); }); const off = $('#pplOff', p); if (off && w.length && $$('#pplOff [data-pq]', p).some(tr => !tr.hidden)) off.open = true; };
   $$('[data-pe]').forEach(b => b.onclick = () => personForm(S.people.find(x => x.id === b.dataset.pe)));
   $$('[data-prf]').forEach(b => b.onclick = () => empProfile(S.people.find(x => x.id === b.dataset.prf)));
   $$('[data-send]').forEach(b => b.onclick = () => sendWelcome(S.people.find(x => x.id === b.dataset.send)));
