@@ -551,6 +551,22 @@ function netBadge() {
 const myId = () => S.ident && S.ident.personId;
 const personName = id => (S.people.find(p => p.id === id) || {}).name || 'Someone';
 // Office's crew for this event (falls back to the route's usual crew) and the crew start time the office set.
+// Office "Send to help": a crew sent over to another route keeps its own people and works it from the bottom up (ev.mods[route].help).
+const helpsOf = (ev, r) => ((ev && ev.mods && ev.mods[r.id]) || {}).help || [];
+const myHelps = () => S.active.flatMap(ev => evRoutes(ev).flatMap(r => helpsOf(ev, r).filter(h => (h.crew || []).includes(myId())).map(h => ({ ev, r, h }))));
+const goHelp = ({ ev, r, h }) => { lsSet(PICK, { eventId: ev.id, routeId: r.id }); lsSet(HOME, null); lsSet('dr-crew-' + ev.id + '-' + r.id, h.crew); lsSet('dr-lastcrew', h.crew); lsSet(`bu:${ev.id}:${r.id}`, true); lsSet('dr-helpseen', Math.max(h.at || 0, lsGet('dr-helpseen', 0))); view = 'route'; render(); };
+function helpNotice() {
+  const seen = lsGet('dr-helpseen', 0), n = myHelps().filter(x => (x.h.at || 0) > seen).sort((a, b) => b.h.at - a.h.at)[0];
+  if (!n || $('#helpDlg')) return;
+  try { navigator.vibrate && navigator.vibrate([300, 150, 300]); } catch (e) {}
+  const d = document.createElement('dialog'); d.className = 'podlg'; d.id = 'helpDlg';
+  d.innerHTML = `<div class="dh">🤝 You’ve been sent to help</div><div class="db"><p style="font-size:1.1rem">Go help <b>${esc(n.r.label)}</b>${n.h.byName ? ` (from ${esc(n.h.byName)})` : ''}.</p>
+    <p><b>Work from the bottom of the list up.</b> The crew already there is working from the top, and you’ll meet in the middle.</p><p class="small muted">Your crew: ${esc(n.h.crew.map(id => personName(id).split(' ')[0]).join(', '))}</p></div>
+    <div class="df"><button class="btn" type="button" data-later>Later</button><button class="btn primary" type="button" data-go>Go to ${esc(n.r.label)}</button></div>`;
+  document.body.appendChild(d); d.showModal(); d.addEventListener('close', () => d.remove());
+  d.querySelector('[data-later]').onclick = () => { lsSet('dr-helpseen', n.h.at || Date.now()); d.close(); };
+  d.querySelector('[data-go]').onclick = () => { d.close(); goHelp(n); };
+}
 const crewOf = (ev, r) => (!r.temp && ev && ev.assign && ev.assign[r.id]) || r.members || [];
 const callOf = (ev, rid) => { if (!ev) return null; const b = ev.callBy || {}; return rid in b ? b[rid] : ev.callMs || null; };
 const whenTxt = ms => !ms ? '' : new Date(ms).toDateString() === new Date().toDateString() ? t12(ms) : dayTime(ms);
@@ -643,6 +659,7 @@ function render() {
     $('#out').onclick = () => backend.signOut(); return;
   }
   clearInterval(tick); tick = null;
+  setTimeout(helpNotice, 0);
   if (view === null) view = routeInfo().picked ? 'route' : 'home';   // a route already under way opens straight to it
   $('#homeBtn').hidden = !S.user || view === 'home';
   if ($('#clock')) $('#clock').hidden = view !== 'home';   // the time clock lives on the Home screen, not on the route
@@ -676,13 +693,15 @@ function showPick() {
   $('#title').textContent = 'Pick your route';
   const me = myId();
   // Their usual route(s) in the running snow events, shown first so nobody has to remember.
-  const usual = S.active.flatMap(ev => evRoutes(ev).filter(r => crewOf(ev, r).includes(me)).map(r => ({ ev, r })));
+  const helping = myHelps();
+  const usual = S.active.flatMap(ev => evRoutes(ev).filter(r => crewOf(ev, r).includes(me) && !helping.some(x => x.r.id === r.id)).map(r => ({ ev, r })));
+  const helpHTML = helping.length ? `<div class="banner warn" style="margin-top:6px"><div>🤝 <b>You’ve been sent to help:</b></div><div class="pick" style="margin-top:8px">${helping.map((x, i) => `<button type="button" data-help="${i}" class="mine" style="--c:${esc(x.r.color || '#1d5fa8')}"><b>${esc(x.r.label)}</b><small>Work from the bottom up · your crew: ${esc(x.h.crew.map(id => personName(id).split(' ')[0]).join(', '))}</small></button>`).join('')}</div></div>` : '';
   const usualHTML = usual.length
     ? `<div class="banner info" style="margin-top:6px"><div>Your route${usual.length > 1 ? 's' : ''} tonight:</div><div class="pick" style="margin-top:8px">${usual.map(({ ev, r }) =>
         `<button type="button" data-e="${esc(ev.id)}" data-r="${esc(r.id)}" class="mine" style="--c:${esc(r.color || '#1d5fa8')}"><b>${esc(r.label)}${crewLbl(ev, r) ? ' · ' + esc(crewLbl(ev, r)) : ''}</b><small>${esc(ev.name || '')} · ${esc(r.area || '')} · ${(r.stops || []).length} stops${esc(callTag(ev, r.id))}</small></button>`).join('')}</div>
         <div class="small muted" style="margin-top:6px">Tap it to start, or pick a different route below if the office moved you tonight.</div></div>`
     : `<div class="banner info" style="margin-top:6px">You don’t have a usual route in tonight’s snow event${S.active.length > 1 ? 's' : ''}. Check with the office which route you’re on, then pick it below.</div>`;
-  app.innerHTML = `${searchHTML()}<h2>Which route are you on?</h2>${usualHTML}<h3 style="margin-top:18px">All routes running now</h3>` + S.active.map(ev => {
+  app.innerHTML = `${searchHTML()}<h2>Which route are you on?</h2>${helpHTML}${usualHTML}<h3 style="margin-top:18px">All routes running now</h3>` + S.active.map(ev => {
     const rs = evRoutes(ev);
     const groups = ['quick', 'plow', 'drivelanes', 'sanding', 'sidewalk', 'day', 'touch', 'checks'].map(p => [p, rs.filter(r => r.plan === p)]).filter(g => g[1].length);
     return `<div class="card" style="padding:10px 12px"><h2 style="margin:0">${esc(ev.name || 'Snow event')}</h2><div class="muted small">${esc(evWhen(ev))}</div>` +
@@ -690,6 +709,7 @@ function showPick() {
   }).join('');
   app.insertAdjacentHTML('beforeend', `<details class="browse" style="margin-top:18px"><summary><b>Look at other routes</b> <span class="muted small">(view only)</span></summary>${browseHTML(true)}</details>`);
   $$('.pick button[data-e]').forEach(b => b.onclick = () => { lsSet(PICK, { eventId: b.dataset.e, routeId: b.dataset.r }); lsSet(HOME, null); render(); });
+  $$('.pick button[data-help]').forEach(b => b.onclick = () => goHelp(helping[+b.dataset.help]));
   wireBrowse(); wireSearch();
 }
 
@@ -749,7 +769,8 @@ function showCrew() {
   const lastCrew = lsGet('dr-lastcrew', null), home = S.active.flatMap(ev => evRoutes(ev).filter(x => x.id !== r.id && crewOf(ev, x).includes(me)).flatMap(x => crewOf(ev, x)));
   const mates = lastCrew || (home.length ? home : r.members || []);
   const otherOn = S.visits.some(v => v.routeId === r.id && v.eventId === S.event.id && v.startBy && v.startBy !== me && !mates.includes(v.startBy));
-  const pre = new Set(helping ? [me] : otherOn ? [me, ...mates] : [me, ...crewOf(S.event, r)]);
+  const sent = helpsOf(S.event, r).find(h => (h.crew || []).includes(me));
+  const pre = new Set(helping ? [me] : sent ? sent.crew : otherOn ? [me, ...mates] : [me, ...crewOf(S.event, r)]);
   const ppl = S.people.filter(p => p.active !== false).sort((a, b) => (pre.has(b.id) - pre.has(a.id)) || a.name.localeCompare(b.name));
   $('#title').textContent = r.label;
   app.innerHTML = `${callBanner(S.event, r.id)}<h2>Who’s with you tonight?</h2><p class="muted small">${helping ? `You’re doing a site on ${esc(r.label)}. Tick anyone who’s with you.` : `${esc(r.label)}. Untick anyone who isn’t here and tick anyone filling in.`}</p>
@@ -763,7 +784,7 @@ function showCrew() {
   const go = () => {
     const ids = [me, ...$$('.checks input:checked').map(i => i.value).filter(v => v !== me)];
     lsSet(crewKey(), ids); lsSet('dr-lastcrew', ids);
-    if (!helping && otherOn) lsSet(`bu:${S.event.id}:${r.id}`, true);   // the second crew on a route starts from the bottom
+    if (!helping && (otherOn || sent)) lsSet(`bu:${S.event.id}:${r.id}`, true);   // the second crew on a route starts from the bottom
     // Tell the office who's out on this route tonight (shows on the dashboard before the first site).
     if (!helping) save(backend.set(`crews/${S.event.id}__${r.id}`, { eventId: S.event.id, routeId: r.id, crew: ids, by: me, at: Date.now() }));
     render();
@@ -771,7 +792,7 @@ function showCrew() {
   // Someone who isn't on this route's crew (a supervisor checking routes) is asked first, so they don't sign on by mistake.
   const usual = crewOf(S.event, r);
   $('#crewGo').onclick = () => {
-    if (helping || !usual.length || usual.includes(me)) return go();
+    if (helping || sent || !usual.length || usual.includes(me)) return go();
     const d = document.createElement('dialog'); d.className = 'podlg';
     d.innerHTML = `<div class="dh">Sign on to this route?</div><div class="db"><p>You’re not on <b>${esc(r.label)}</b>’s crew (${esc(usual.map(personName).join(', '))}).</p><p class="small muted">If you just want to see it, pick <b>Just looking</b>. Signing on tells the office your crew is doing this route.</p></div>
       <div class="df"><button class="btn" type="button" data-look>👀 Just looking</button><button class="btn primary" type="button" data-go>Yes, I’m doing this route</button></div>`;
@@ -1047,7 +1068,17 @@ function cancelWhy(path, name) {
     if (i == null) return toast('Pick a reason', 'bad'); if (+i === R.length - 1 && !note) return toast('Say what happened', 'bad');
     save(backend.update(path, { status: 'cancelled', endMs: Date.now(), endBy: myId(), cancelWhy: R[+i] + (note ? ': ' + note : '') })); d.close(); toast('Visit cancelled'); };
 }
-async function startVisit(s, vs) {
+async function startVisit(s, vs, ok) {
+  // One person can't be on two sites at once: if someone ticked as "with you" is on an open site with another crew, ask first.
+  if (!ok) { const me = myId(), seen = new Set(), all = [...S.visits, ...recent].filter(v => !seen.has(v.id) && seen.add(v.id));
+    const clash = (S.crew || []).filter(id => id !== me).map(id => ({ id, v: all.find(v => v.status === 'open' && v.startBy !== me && !(S.crew || []).includes(v.startBy) && (v.crew || []).includes(id)) })).filter(x => x.v);
+    if (clash.length) { const d = document.createElement('dialog'); d.className = 'podlg';
+      d.innerHTML = `<div class="dh">Is everyone really with you?</div><div class="db">${clash.map(x => `<p>⚠ <b>${esc(personName(x.id))}</b> is on site at <b>${esc((S.sites[x.v.siteId] || {}).name || 'another site')}</b> with ${esc(personName(x.v.startBy).split(' ')[0])}’s crew.</p>`).join('')}
+        <p class="small muted">Untick them so this site only lists the people in your truck.</p></div><div class="df"><button class="btn" type="button" data-keep>They’re with me</button><button class="btn primary" type="button" data-un>Untick and start</button></div>`;
+      document.body.appendChild(d); d.showModal(); d.addEventListener('close', () => d.remove());
+      d.querySelector('[data-keep]').onclick = () => { d.close(); startVisit(s, vs, true); };
+      d.querySelector('[data-un]').onclick = () => { d.close(); S.crew = S.crew.filter(id => !clash.some(x => x.id === id)); lsSet(crewKey(), S.crew); lsSet('dr-lastcrew', S.crew); startVisit(s, vs, true); };
+      return; } }
   const btn = $(`li.stop[data-site="${CSS.escape(s.siteId)}"] [data-start]`);
   if (btn) { btn.disabled = true; btn.textContent = 'Starting… getting your location'; }
   const startMs = Date.now();
