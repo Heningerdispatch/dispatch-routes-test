@@ -144,30 +144,29 @@ export function dailyDashHTML() {
 const ymd6 = ms => { const d = new Date(ms); return `${String(d.getFullYear()).slice(2)}${pad(d.getMonth() + 1)}${pad(d.getDate())}`; };
 export const slipNo = v => { const s = osite(v.siteId), jc = String(s.jobCode || '').split(/[,\s]+/).filter(Boolean)[0] || String(v.siteId || '').slice(0, 6).toUpperCase(), d = new Date(v.startMs); return `SS-${ymd6(v.startMs)}-${jc}-${pad(d.getHours())}${pad(d.getMinutes())}`; };
 const gpsTxt = (s, g) => { const m = g && s && s.lat != null ? metres(s, g) : null; return m == null ? 'no GPS' : m <= 300 ? `on site ✓` : `${m >= 1000 ? (m / 1000).toFixed(1) + ' km' : m + ' m'} from the site`; };
-const SLIP_CSS = `*{box-sizing:border-box}body{font:13px/1.35 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#111;margin:0;background:#f3f4f6}
-  .bar{position:sticky;top:0;background:#1f2a36;color:#fff;padding:8px 12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;z-index:2}.bar button{font:inherit;padding:6px 12px;border-radius:8px;border:0;cursor:pointer}.bar .p{background:#2b7a3d;color:#fff;font-weight:700}
-  .slip{background:#fff;width:7.5in;margin:14px auto;padding:.3in .35in;border:1.5px solid #1f2a36;border-radius:10px;page-break-inside:avoid;break-inside:avoid}
-  header{display:flex;gap:14px;align-items:center;border-bottom:2px solid #1f2a36;padding-bottom:8px;margin-bottom:10px}header .logo img{height:54px;width:auto}header .co b{font-size:15px}header .co div{font-size:11px;color:#444}
-  .ttl{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:8px}.ttl h1{font-size:19px;margin:0;letter-spacing:.3px}.ttl .no{font-weight:700;font-size:13px}
-  .grid{display:grid;grid-template-columns:1fr 1fr;gap:6px 18px}.grid div span{display:block;font-size:10px;text-transform:uppercase;letter-spacing:.5px;color:#666}.grid div b{font-size:14px}
-  .done{margin:12px 0 6px;padding:8px 12px;border-radius:8px;background:#e7f6ec;border:1px solid #1e7b45;font-weight:700;color:#14532d}
-  .note{font-size:12px;margin-top:6px}.foot{margin-top:10px;font-size:10.5px;color:#555;border-top:1px dashed #999;padding-top:6px}
-  @media print{body{background:#fff}.bar{display:none}.slip{margin:0 auto .25in;border-radius:0}@page{size:letter;margin:.4in}}`;
+// Same look as the field tickets (TK_CSS from the office app): logo, green rules, the site table. Two slips per letter page.
+const SLIP_CSS = `.tk.slip { min-height: 5.25in; padding: 0.35in 0.5in } .tk.slip:nth-of-type(odd) { page-break-after: auto; break-after: auto; margin-bottom: 0.25in }
+  .tk.slip .logo img { height: 74px } .tk.slip .co { height: 74px; font-size: 11.5px } .tk.slip .co b { font-size: 17px }
+  .ok { margin: 10px 0 4px; padding: 7px 10px; border: 1.5px solid #2f5a1f; border-left-width: 6px; font-weight: 700; color: #2f5a1f; font-size: 13px }
+  .gen.three { grid-template-columns: repeat(3, 1fr) } .incl { font-size: 10.5px; color: #4a5866 }`;
 export function openSlips(vs, title) {
   const list = (vs || []).filter(v => v && v.status === 'done').sort((a, b) => a.startMs - b.startMs); if (!list.length) return toast('No completed visits', 'bad');
   const w = docWin(); if (!w) return toast('Allow pop-ups for this page to open the slips', 'bad');
-  const slip = v => { const s = osite(v.siteId), t = tasksOf(ODOC).find(x => x.id === v.daily) || {}, f = v.flha || {};
-    return `<div class="slip">${OX.coHeader ? OX.coHeader() : ''}
-      <div class="ttl"><h1>SERVICE SLIP · ${esc((v.svc || t.name || 'Service').toUpperCase())}</h1><span class="no">${esc(slipNo(v))}</span></div>
-      <div class="grid"><div><span>Site</span><b>${esc(s.name || '')}</b></div><div><span>Customer</span><b>${esc(s.owner || '')}</b></div>
-        <div><span>Address</span><b>${esc(addrOf(s))}</b></div><div><span>Job code</span><b>${esc(s.jobCode || '')}</b></div>
-        <div><span>Date</span><b>${esc(new Date(v.startMs).toLocaleDateString('en-CA', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }))}</b></div><div><span>Time on site</span><b>${t12(v.startMs)} – ${t12(v.endMs)} (${hm(v.endMs - v.startMs)})</b></div>
-        <div><span>Done by</span><b>${esc((v.crew || [v.startBy]).map(pn).join(', '))}</b></div><div><span>Location check</span><b>Start: ${esc(gpsTxt(s, v.startGeo))} · Finish: ${esc(gpsTxt(s, v.endGeo))}</b></div></div>
-      <div class="done">✓ ${esc(v.svc || t.name || 'Service')} completed${t.note ? ': ' + esc(t.note) : ''}</div>
-      <div class="note">🦺 Safety check (FLHA) signed ${esc(t12(f.at || v.startMs))}: ${f.ok === 'changed' ? 'updated on site: “' + esc(f.note || '') + '”' : 'reviewed, nothing changed'}.</div>
-      <div class="foot">Included in the contract price: not billed separately. Recorded in the HL app with GPS and time stamps. Field ticket: same day, same site.</div></div>`; };
+  const slip = v => { const s = osite(v.siteId), t = tasksOf(ODOC).find(x => x.id === v.daily) || {}, f = v.flha || {}, svc = v.svc || t.name || 'Service';
+    return `<section class="tk slip">${OX.coHeader ? OX.coHeader() : ''}
+      <div class="ttl"><h1>Service slip</h1><div><b>No. ${esc(slipNo(v))}</b><div>${esc(new Date(v.startMs).toLocaleDateString('en-CA', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }))}</div></div></div>
+      <table class="site"><tr><th>Site</th><td><b>${esc(s.name || '')}</b></td><th>Customer</th><td>${esc(s.owner || '')}</td></tr>
+        <tr><th>Address</th><td>${esc(addrOf(s))}</td><th>Job code</th><td>${esc(s.jobCode || '')}</td></tr></table>
+      <h2>Service</h2>
+      <table class="svc"><thead><tr><th>Service</th><th>On site</th><th>Time</th><th>Done by</th></tr></thead>
+        <tbody><tr><td><b>${esc(svc)}</b>${t.note ? `<div class="m">${esc(t.note)}</div>` : ''}</td><td>${t12(v.startMs)} – ${t12(v.endMs)}</td><td>${hm(v.endMs - v.startMs)}</td><td>${esc((v.crew || [v.startBy]).map(pn).join(', '))}</td></tr></tbody></table>
+      <div class="ok">✓ ${esc(svc)} completed</div>
+      <div class="gen three"><div><span>Location at start</span><b>${esc(gpsTxt(s, v.startGeo))}</b></div><div><span>Location at finish</span><b>${esc(gpsTxt(s, v.endGeo))}</b></div>
+        <div><span>Safety check (FLHA) ${esc(t12(f.at || v.startMs))}</span><b>${f.ok === 'changed' ? 'Updated on site' : 'Reviewed, no change'}</b></div></div>
+      ${f.ok === 'changed' && f.note ? `<p class="flnote">FLHA note: “${esc(f.note)}”</p>` : ''}
+      <footer class="incl">Included in the contract price: not billed separately. Recorded in the HL app with GPS and time stamps.</footer></section>`; };
   w.document.open();
-  w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(title || 'Service slip')}</title><style>${SLIP_CSS}</style></head><body>
+  w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(title || 'Service slip')}</title><style>${OX.tkCss ? OX.tkCss() : ''}${SLIP_CSS}</style></head><body>
     <div class="bar"><b>${list.length} service slip${list.length > 1 ? 's' : ''}</b><button class="p" onclick="print()">Print / Save as PDF</button></div>${list.map(slip).join('')}</body></html>`);
   w.document.close();
 }
