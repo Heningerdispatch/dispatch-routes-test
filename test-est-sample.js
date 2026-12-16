@@ -47,6 +47,14 @@ export async function addEstimateSample() {
   // 4. Lost
   const e4 = { ...base('EST-269004', 'Chinook Centre: curb repairs, east lot', 'Sample Mall Co', '6455 Macleod Trl SW, Calgary', 'chinook-lot', 'CHN-0004', 'Lost', rel(-30)), rates: rates(), sentAt: now - 29 * DAY, lostAt: now - 20 * DAY, lostWhy: 'Went with a cheaper concrete company',
     sections: [sec('Curb repairs', 'Concrete repairs', [item('curb', 38)]), sec('Sidewalk patches', 'Concrete repairs', [item('pad', 22)])], log: [{ at: now - 20 * DAY, by: 'art', note: 'Lost: went with a cheaper concrete company' }] };
-  for (const e of [e1, e2, e3, e4]) { e.price = estTotals(e).price; } for (const e of [e1, e2, e3, e4]) await backend.set('estimates/' + backend.newId('estimates'), e);
-  return 4;
+  // 5. Draft measured on the satellite map (open 🛰 Trace on map to see the shapes)
+  const e5 = { ...base('EST-269005', 'Fidelity Building: front beds & boulevard trees', 'Sample Properties', '6115 4 St SE, Calgary', 'fidelity', 'FID-0005', 'Draft', rel(-1)),
+    takeoffs: [{ id: 'f1', name: 'Front planting beds', kind: 'area', val: 0, unit: 'm²', src: 'map', geo: [[51.00575, -114.05995], [51.00575, -114.05935], [51.00569, -114.05935], [51.00569, -114.05995]] },
+      { id: 'f2', name: 'Bed edging', kind: 'line', val: 0, unit: 'm', src: 'map', geo: [[51.00569, -114.05995], [51.00569, -114.05935], [51.00575, -114.05935]] },
+      { id: 'f3', name: 'Boulevard trees', kind: 'count', val: 4, unit: 'each', src: 'map', geo: [[51.00555, -114.0599], [51.00555, -114.0597], [51.00555, -114.0595], [51.00555, -114.0593]] }],
+    log: [{ at: now - DAY, by: 'art', note: 'Created' }] };
+  { const { geoArea, geoLen } = await import('./estimates.js'); e5.takeoffs[0].val = Math.round(geoArea(e5.takeoffs[0].geo) * 100) / 100; e5.takeoffs[1].val = Math.round(geoLen(e5.takeoffs[1].geo) * 100) / 100; }
+  e5.sections = [sec('Front beds', 'Softscape & planting', [item('rock', e5.takeoffs[0].val, 'f1'), item('edge', e5.takeoffs[1].val, 'f2'), item('shrub', 14)]), sec('Boulevard trees', 'Softscape & planting', [item('tree', 4, 'f3')])];
+  for (const e of [e1, e2, e3, e4, e5]) { e.price = estTotals(e).price; } for (const e of [e1, e2, e3, e4, e5]) await backend.set('estimates/' + backend.newId('estimates'), e);
+  return 5;
 }
