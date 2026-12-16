@@ -3,7 +3,7 @@
 // and keeps its own FLHA: the site's standing FLHA, which the worker confirms with one tap or updates with a note.
 // meta/dailytasks = { tasks: [{ id, name, icon, siteId, people, days, due, note, on, flha, cover: { 'YYYY-MM-DD': personId } }] }
 // Included in the site's contract price: tracked for proof, never billed on its own (incl: true).
-import { $, $$, esc, t12, day, toast, errText, twoTap, getGeo, FLHA_DEFAULT } from './common.js';
+import { $, $$, esc, t12, day, toast, errText, twoTap, getGeo, FLHA_DEFAULT, docWin, metres } from './common.js';
 
 const pad = n => String(n).padStart(2, '0');
 export const dayKey = (ms = Date.now()) => { const d = new Date(ms); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
@@ -128,7 +128,7 @@ const visitsOn = (t, k) => OV.filter(v => v.daily === t.id && dayKey(v.startMs) 
 function statusHTML(t, k = dayKey()) {
   const vs = visitsOn(t, k), o = vs.find(v => v.status === 'open'), dn = vs.filter(v => v.status === 'done');
   if (o) return `<span class="tag amber">● ${esc(first(o.startBy))} on site since ${t12(o.startMs)}</span>`;
-  if (dn.length) return `<span class="tag green">✓ Done ${dn.map(v => `${t12(v.startMs)}–${t12(v.endMs)}`).join(', ')} · ${esc(first(dn[0].startBy))}</span> <button class="btn sm" type="button" data-dttk="${esc(dn.map(v => v.id).join(','))}">🧾 Ticket</button>`;
+  if (dn.length) return `<span class="tag green">✓ Done ${dn.map(v => `${t12(v.startMs)}–${t12(v.endMs)}`).join(', ')} · ${esc(first(dn[0].startBy))}</span> <button class="btn sm" type="button" data-dtss="${esc(dn.map(v => v.id).join(','))}">📄 Slip</button><button class="btn sm" type="button" data-dttk="${esc(dn.map(v => v.id).join(','))}">🧾 Ticket</button>`;
   if (!onDay(t, k)) return '<span class="muted small">Not today</span>';
   return Date.now() > dueMs(t, k) ? `<span class="tag red">⚠ Not done by ${esc(dueTxt(t.due))}</span>` : `<span class="tag">Not started · due ${esc(dueTxt(t.due))}</span>`;
 }
@@ -139,10 +139,47 @@ export function dailyDashHTML() {
   if (!OX) return ''; const k = dayKey(), ts = tasksOf(ODOC).map((t, i) => [t, i]).filter(([t]) => onDay(t, k)); if (!ts.length) return '';
   return `<div class="card dtdash"><div class="row" style="justify-content:space-between;align-items:center"><h3 style="margin:0">🗓️ Daily tasks</h3><button class="btn sm" type="button" data-dtgo>Open daily tasks</button></div>${ts.map(([t, i]) => rowHTML(t, i, k)).join('')}</div>`;
 }
+/* ---------- Service slip: a small separate proof-of-service record for each visit (the field ticket stays as it is) ----------
+   Number: SS-date-job code-start time, e.g. SS-261216-WIL-0001-0905. Same number every time it's printed. */
+const ymd6 = ms => { const d = new Date(ms); return `${String(d.getFullYear()).slice(2)}${pad(d.getMonth() + 1)}${pad(d.getDate())}`; };
+export const slipNo = v => { const s = osite(v.siteId), jc = String(s.jobCode || '').split(/[,\s]+/).filter(Boolean)[0] || String(v.siteId || '').slice(0, 6).toUpperCase(), d = new Date(v.startMs); return `SS-${ymd6(v.startMs)}-${jc}-${pad(d.getHours())}${pad(d.getMinutes())}`; };
+const gpsTxt = (s, g) => { const m = g && s && s.lat != null ? metres(s, g) : null; return m == null ? 'no GPS' : m <= 300 ? `on site ✓` : `${m >= 1000 ? (m / 1000).toFixed(1) + ' km' : m + ' m'} from the site`; };
+const SLIP_CSS = `*{box-sizing:border-box}body{font:13px/1.35 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#111;margin:0;background:#f3f4f6}
+  .bar{position:sticky;top:0;background:#1f2a36;color:#fff;padding:8px 12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;z-index:2}.bar button{font:inherit;padding:6px 12px;border-radius:8px;border:0;cursor:pointer}.bar .p{background:#2b7a3d;color:#fff;font-weight:700}
+  .slip{background:#fff;width:7.5in;margin:14px auto;padding:.3in .35in;border:1.5px solid #1f2a36;border-radius:10px;page-break-inside:avoid;break-inside:avoid}
+  header{display:flex;gap:14px;align-items:center;border-bottom:2px solid #1f2a36;padding-bottom:8px;margin-bottom:10px}header .logo img{height:54px;width:auto}header .co b{font-size:15px}header .co div{font-size:11px;color:#444}
+  .ttl{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:8px}.ttl h1{font-size:19px;margin:0;letter-spacing:.3px}.ttl .no{font-weight:700;font-size:13px}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:6px 18px}.grid div span{display:block;font-size:10px;text-transform:uppercase;letter-spacing:.5px;color:#666}.grid div b{font-size:14px}
+  .done{margin:12px 0 6px;padding:8px 12px;border-radius:8px;background:#e7f6ec;border:1px solid #1e7b45;font-weight:700;color:#14532d}
+  .note{font-size:12px;margin-top:6px}.foot{margin-top:10px;font-size:10.5px;color:#555;border-top:1px dashed #999;padding-top:6px}
+  @media print{body{background:#fff}.bar{display:none}.slip{margin:0 auto .25in;border-radius:0}@page{size:letter;margin:.4in}}`;
+export function openSlips(vs, title) {
+  const list = (vs || []).filter(v => v && v.status === 'done').sort((a, b) => a.startMs - b.startMs); if (!list.length) return toast('No completed visits', 'bad');
+  const w = docWin(); if (!w) return toast('Allow pop-ups for this page to open the slips', 'bad');
+  const slip = v => { const s = osite(v.siteId), t = tasksOf(ODOC).find(x => x.id === v.daily) || {}, f = v.flha || {};
+    return `<div class="slip">${OX.coHeader ? OX.coHeader() : ''}
+      <div class="ttl"><h1>SERVICE SLIP · ${esc((v.svc || t.name || 'Service').toUpperCase())}</h1><span class="no">${esc(slipNo(v))}</span></div>
+      <div class="grid"><div><span>Site</span><b>${esc(s.name || '')}</b></div><div><span>Customer</span><b>${esc(s.owner || '')}</b></div>
+        <div><span>Address</span><b>${esc(addrOf(s))}</b></div><div><span>Job code</span><b>${esc(s.jobCode || '')}</b></div>
+        <div><span>Date</span><b>${esc(new Date(v.startMs).toLocaleDateString('en-CA', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }))}</b></div><div><span>Time on site</span><b>${t12(v.startMs)} – ${t12(v.endMs)} (${hm(v.endMs - v.startMs)})</b></div>
+        <div><span>Done by</span><b>${esc((v.crew || [v.startBy]).map(pn).join(', '))}</b></div><div><span>Location check</span><b>Start: ${esc(gpsTxt(s, v.startGeo))} · Finish: ${esc(gpsTxt(s, v.endGeo))}</b></div></div>
+      <div class="done">✓ ${esc(v.svc || t.name || 'Service')} completed${t.note ? ': ' + esc(t.note) : ''}</div>
+      <div class="note">🦺 Safety check (FLHA) signed ${esc(t12(f.at || v.startMs))}: ${f.ok === 'changed' ? 'updated on site: “' + esc(f.note || '') + '”' : 'reviewed, nothing changed'}.</div>
+      <div class="foot">Included in the contract price: not billed separately. Recorded in the HL app with GPS and time stamps. Field ticket: same day, same site.</div></div>`; };
+  w.document.open();
+  w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(title || 'Service slip')}</title><style>${SLIP_CSS}</style></head><body>
+    <div class="bar"><b>${list.length} service slip${list.length > 1 ? 's' : ''}</b><button class="p" onclick="print()">Print / Save as PDF</button></div>${list.map(slip).join('')}</body></html>`);
+  w.document.close();
+}
 // How many are late today (for a My day notice).
 export function dailyLateCount() { if (!OX) return 0; const k = dayKey(); return tasksOf(ODOC).filter(t => onDay(t, k) && !visitsOn(t, k).length && Date.now() > dueMs(t, k)).length; }
 export function wireDailyDash(p) {
   $$('[data-dttk]', p).forEach(b => b.onclick = () => { const ids = b.dataset.dttk.split(','); OX.openTickets(OV.filter(v => ids.includes(v.id))); });
+  $$('[data-dtss]', p).forEach(b => b.onclick = () => { const ids = b.dataset.dtss.split(','); openSlips(OV.filter(v => ids.includes(v.id))); });
+  // A day on the calendar: pick the service slip or the field ticket.
+  $$('[data-dtday]', p).forEach(b => b.onclick = () => { const ids = b.dataset.dtday.split(','), vs = OV.filter(v => ids.includes(v.id));
+    OX.dialog(day(vs[0].startMs), `<p>${vs.map(v => `${esc(first(v.startBy))} ${t12(v.startMs)}–${t12(v.endMs)}${v.flha && v.flha.ok === 'changed' ? ` · ⚠ FLHA note: “${esc(v.flha.note)}”` : ' · FLHA: no change'}`).join('<br>')}</p>`,
+      [{ label: 'Close' }, { label: '🧾 Field ticket', run: dd => { dd.close(); OX.openTickets(vs); } }, { label: '📄 Service slip', cls: 'primary', run: dd => { dd.close(); openSlips(vs); } }]); });
   $$('[data-dtcv]', p).forEach(b => b.onclick = () => coverForm(+b.dataset.dtcv));
   $$('[data-dtgo]', p).forEach(b => b.onclick = () => OX.go('daily'));
 }
@@ -178,14 +215,14 @@ export function dailyTab(p) {
     for (let dd = 1; dd <= mDays; dd++) { const key = keyOf(dd), vs = visitsOn(t, key).filter(v => v.status === 'done'), sched = onDay(t, key), miss = !vs.length && late(t, key);
       if (vs.length) doneN++; if (miss) missN++;
       const cls = vs.length ? 'ok' : miss ? 'miss' : sched ? 'due' : 'off';
-      cells.push(`<button type="button" class="dtc ${cls}" ${vs.length ? `data-dttk="${esc(vs.map(v => v.id).join(','))}" title="${esc(vs.map(v => `${first(v.startBy)} ${t12(v.startMs)}–${t12(v.endMs)}${v.flha && v.flha.ok === 'changed' ? ' · FLHA note: ' + v.flha.note : ''}`).join('\n'))}"` : 'disabled'}><b>${dd}</b><span>${vs.length ? '✓ ' + esc(t12(vs[0].startMs)) : miss ? '✕' : ''}</span>${vs.some(v => v.flha && v.flha.ok === 'changed') ? '<i>⚠</i>' : ''}${t.cover && t.cover[key] ? `<em>${esc(first(t.cover[key]))}</em>` : ''}</button>`); }
+      cells.push(`<button type="button" class="dtc ${cls}" ${vs.length ? `data-dtday="${esc(vs.map(v => v.id).join(','))}" title="${esc(vs.map(v => `${first(v.startBy)} ${t12(v.startMs)}–${t12(v.endMs)}${v.flha && v.flha.ok === 'changed' ? ' · FLHA note: ' + v.flha.note : ''}`).join('\n'))}"` : 'disabled'}><b>${dd}</b><span>${vs.length ? '✓ ' + esc(t12(vs[0].startMs)) : miss ? '✕' : ''}</span>${vs.some(v => v.flha && v.flha.ok === 'changed') ? '<i>⚠</i>' : ''}${t.cover && t.cover[key] ? `<em>${esc(first(t.cover[key]))}</em>` : ''}</button>`); }
     return `<div class="card"><div class="row" style="justify-content:space-between;align-items:flex-start;gap:8px;flex-wrap:wrap"><div><h3 style="margin:0">${esc(t.icon || '🗑️')} ${esc(t.name)}${t.on === false ? ' <span class="tag">Off</span>' : ''}</h3>
         <div class="small muted">${esc(osite(t.siteId).name || 'No site')} · 👤 ${esc((t.people || []).map(pn).join(', ') || 'nobody')} · ${(t.days || []).length === 7 || !(t.days || []).length ? 'Every day' : esc(t.days.map(x => WD[x]).join(' '))} · done by ${esc(dueTxt(t.due))} · included in the contract (tracked, not billed)</div></div>
-        <div class="row" style="gap:6px"><button class="btn sm" type="button" data-dtrng="${i}">🧾 This month’s tickets</button><button class="btn sm" type="button" data-dte="${i}">Edit</button></div></div>
+        <div class="row" style="gap:6px"><button class="btn sm" type="button" data-dtrs="${i}">📄 This month’s slips</button><button class="btn sm" type="button" data-dtrng="${i}">🧾 This month’s tickets</button><button class="btn sm" type="button" data-dte="${i}">Edit</button></div></div>
       <div style="margin:8px 0">Today: ${statusHTML(t, k)} ${onDay(t, k) ? `<button class="btn sm" type="button" data-dtcv="${i}">${t.cover && t.cover[k] ? 'Change cover' : 'Someone else today'}</button>` : ''}</div>
       <div class="small"><b>${doneN}</b> done${missN ? ` · <b style="color:#b91c1c">${missN} missed</b>` : ''} in ${esc(mStart.toLocaleDateString('en-CA', { month: 'long', year: 'numeric' }))}</div>
       <div class="dtcal">${WD.map(w => `<div class="dtwd">${w}</div>`).join('')}${cells.join('')}</div>
-      <div class="small muted">✓ done (tap for the field ticket and FLHA) · ✕ missed · ⚠ the FLHA had a note · a name = someone covering</div></div>`;
+      <div class="small muted">✓ done (tap for the service slip or field ticket) · ✕ missed · ⚠ the FLHA had a note · a name = someone covering</div></div>`;
   };
   p.innerHTML = `<div class="row" style="justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><h2 style="margin:0">🗓️ Daily tasks</h2>
       <div class="row" style="gap:6px;align-items:center"><button class="btn sm" type="button" id="dtPrev">‹</button><b>${esc(mStart.toLocaleDateString('en-CA', { month: 'long', year: 'numeric' }))}</b><button class="btn sm" type="button" id="dtNext">›</button><button class="btn primary sm" type="button" id="dtNew">+ New daily task</button></div></div>
@@ -198,6 +235,8 @@ export function dailyTab(p) {
   $$('[data-dtrng]', p).forEach(b => b.onclick = () => { const t = all[+b.dataset.dtrng], a = new Date(CAL.y, CAL.m, 1).getTime(), z = new Date(CAL.y, CAL.m + 1, 1).getTime();
     const vs = OV.filter(v => v.daily === t.id && v.status === 'done' && v.startMs >= a && v.startMs < z).sort((x, y) => x.startMs - y.startMs);
     if (!vs.length) return toast('No completed visits that month', 'bad'); OX.openTickets(vs, `${t.name} · ${mStart.toLocaleDateString('en-CA', { month: 'long', year: 'numeric' })}`); });
+  $$('[data-dtrs]', p).forEach(b => b.onclick = () => { const t = all[+b.dataset.dtrs], a = new Date(CAL.y, CAL.m, 1).getTime(), z = new Date(CAL.y, CAL.m + 1, 1).getTime();
+    openSlips(OV.filter(v => v.daily === t.id && v.status === 'done' && v.startMs >= a && v.startMs < z), `${t.name} slips · ${mStart.toLocaleDateString('en-CA', { month: 'long', year: 'numeric' })}`); });
   wireDailyDash(p);
 }
 function editTask(i) {
