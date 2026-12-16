@@ -43,7 +43,8 @@ import { maintFor } from './checklists.js';
 import { startNektar, fuelFor, historyCard, wireHistory, browse as nektarBrowse } from './nektar.js';
 import { initEstimates } from './estimates.js';
 import { initWorkflow, workflowHTML, wireWorkflow } from './workflow.js';
-import { startProjects, projectsTab } from './projects.js';
+import { startProjects, projectsTab, createProject, projectFromJob, openProjectId } from './projects.js';
+const goProject = id => { openProjectId(id); S.tab = 'proj'; window.scrollTo(0, 0); drawNow(); };
 import { startGift, giftTab, giftDashHTML } from './giftadmin.js';
 import { GIFT_END, giftBestOrder } from './giftdata.js';
 const wireGiftDash = p => { const b = $('#gdGo', p); if (b) b.onclick = () => { S.tab = 'gift'; window.scrollTo(0, 0); drawNow(); }; };
@@ -140,7 +141,7 @@ function start() {
   S.unsubs.push(startAssets({ backend, me: () => S.me, people: () => S.people, pname, draw, pos: allPOs, changed: () => { if (S.tab === 'assets' || S.tab === 'wo') draw(); },
     wos: wosFor, shopHrs: assetShopHrs, fuel: fuelFor, openWO, newWO: newWOForm, report: reportForm, preuse: preuseForm, printBlank: a => printSheet(null, maintFor(a)), woHTML: woBlockHTML, woSheet: w => woSheetHTML(w), preSheet: r => preSheetHTML(r), company: () => S.company || {} }));
   S.unsubs.push(startNektar({ backend, sites: () => S.sites, dialog, tkHead: () => coHeaderHTML(), tkPrint, company: () => S.company || {}, owner: () => /^jody\b/i.test(((meP() || {}).name || '').trim()) }));
-  S.unsubs.push(startContracts({ backend, isJody: () => canDeleteEvents(), people: () => S.people, pname, ticketNo: v => ticketNo(v), meltText: v => meltText(v), eventById: id => evById(id), routeById: id => routeById(id), sites: () => S.sites, routes: () => (S.routes || []).filter(r => !r.archived), dialog, draw, tab: () => S.tab, me: () => S.me,
+  S.unsubs.push(startContracts({ canProj: () => projOk(), projectFromJob: (o, done) => projectFromJob(o, done), openProject: goProject, backend, isJody: () => canDeleteEvents(), people: () => S.people, pname, ticketNo: v => ticketNo(v), meltText: v => meltText(v), eventById: id => evById(id), routeById: id => routeById(id), sites: () => S.sites, routes: () => (S.routes || []).filter(r => !r.archived), dialog, draw, tab: () => S.tab, me: () => S.me,
     loadVisits: async (a, b) => (await loadVisits(a, b)).inRange, count: (id, kind, vis, oc) => svcInfo(id, null, kind, vis, oc).count,
     isCheck: (v, oc) => { const r = routeById(v.routeId); return !!r && (r.plan === 'checks' || (r.plan === 'quick' && qjSvcs(r).includes('checks') && (!r.bill || r.bill === 'contract' || (oc && r.bill === 'none')))); },
     openTickets: (vs, title) => openTickets(vs, title),
@@ -151,8 +152,8 @@ function start() {
     job: v => { const r = routeById(v.routeId); if (!r) return null; const q = r.plan === 'quick';
       return { name: q ? r.label || 'Quick job' : `${(PLANS[r.plan] || {}).label || r.plan}${r.label ? ' · ' + r.label : ''}`, quick: q, plan: r.plan, svcs: q ? qjSvcs(r) : ({ day: ['plow', 'sidewalk', 'sanding'], drivelanes: ['plow'] }[r.plan] || [r.plan]), lines: svcLines(r), bill: q ? r.bill || 'contract' : 'contract' }; } }));
   S.unsubs.push(startGift({ backend, me: () => S.me, people: () => S.people, sites: () => S.sites || {}, draw, dialog, view: () => S.tab }));
-  S.unsubs.push(startProjects({ backend, app: 'office', me: () => S.me, people: () => S.people, pname, sites: () => S.sites || {}, pos: () => allPOs(), company: () => S.company || {}, draw, view: () => S.tab }));
-  initEstimates({ backend, unsubs: S.unsubs, sites: () => S.sites || {}, me: () => S.me, pname, dialog, draw, company: () => S.company || {}, view: () => S.tab === 'contracts' ? contractsView() : '' });
+  S.unsubs.push(startProjects({ openJob: id => openOneOff(id), backend, app: 'office', me: () => S.me, people: () => S.people, pname, sites: () => S.sites || {}, pos: () => allPOs(), company: () => S.company || {}, draw, view: () => S.tab }));
+  initEstimates({ canProj: () => projOk(), makeProject: o => createProject(o), openProject: goProject, backend, unsubs: S.unsubs, sites: () => S.sites || {}, me: () => S.me, pname, dialog, draw, company: () => S.company || {}, view: () => S.tab === 'contracts' ? contractsView() : '' });
   initWeather({ sites: () => S.sites || {} });
   initJobHist({ backend, sub: u => S.unsubs.push(u), sites: () => S.sites || {}, isOwner: () => isOwner(meP()) || groupId(meP()) === 'safety', dialog, draw: () => draw(), tab: () => S.tab, me: () => S.me, pname });
   S.unsubs.push(startMsgs({ backend, app: 'office', me: () => S.me, people: () => S.people, pname, gcfg: () => S.gcfg, redraw: () => { if (S.tab === 'msgs' || S.tab === 'my' || String(S.tab).startsWith('time')) draw(); } }));

@@ -110,6 +110,7 @@ function plannedPct(phases) {
 
 /* ---------- Office: the Projects tab ---------- */
 export function projectsTab(el) {
+  if (P.cur && P.cur.pending && !P.list.find(x => x.id === P.cur.id)) { el.innerHTML = '<div class="card"><p class="muted">Opening the project…</p></div>'; return; }
   if (P.cur) return projectView(el, P.list.find(x => x.id === P.cur.id) || P.cur);
   const q = P.q.toLowerCase(), shown = P.list.filter(p => (P.st === 'all' || (P.st === 'open' ? p.status !== 'Closed' : p.status === 'Closed')) && (!q || [p.no, p.name, p.client, p.jobCode].join(' ').toLowerCase().includes(q)));
   const act = P.list.filter(p => p.status === 'Active'), hs = act.map(health);
@@ -140,8 +141,46 @@ function budgetFrom(est) {
   const sum = f => r2(secs.reduce((a, x) => a + (+x[f] || 0), 0));
   return { contract: T.price, budget: { secs, hrs: sum('hrs'), lab: sum('lab'), eq: sum('eq'), mat: sum('mat'), sub: sum('sub'), cost: T.cost } };
 }
+// Make a project (from a won estimate, a job, or blank) and link it to its job so it's billed in one place: progress bills here, not "Ready to invoice" in Jobs.
+// opts = { est, name, client, jobCode, siteId, addr, start, end, pm, foreman, contract, holdPct, jobId }
+export async function createProject(o) {
+  const est = o.est || null, id = CX.backend.newId('projects'), no = await nextNo(), now = Date.now(), s = o.start || ymd(), f = o.end || addD(s, 14);
+  const b = est ? budgetFrom(est) : { contract: +o.contract || 0, budget: { secs: [], hrs: 0, lab: 0, eq: 0, mat: 0, sub: 0, cost: 0 } };
+  if (est && o.contract != null && o.contract !== '') b.contract = +o.contract || b.contract;
+  const siteId = o.siteId || (est && est.siteId) || null, site = siteId ? ((CX.sites ? CX.sites() : {})[siteId] || null) : null, fo = o.foreman || '', pm = o.pm || me();
+  // Phases from the estimate sections, spread over the dates by their share of the hours.
+  const secs = b.budget.secs.filter(x => x.id !== 'cont'), totH = secs.reduce((a, x) => a + (x.hrs || 1), 0) || 1, span = daysBetween(s, f) + 1;
+  let cur = s; const phases = [{ id: nid(), name: 'Mobilize & layout', start: cur, end: cur, pct: 0, crew: [], tasks: [{ id: nid(), t: 'Utility locates confirmed', done: false }, { id: nid(), t: 'Site walk with the client', done: false }, { id: nid(), t: 'Materials ordered', done: false }] }];
+  for (const x of secs) { const n = Math.max(1, Math.round(span * (x.hrs || 1) / totH)); const st = cur, en = addD(st, n - 1); phases.push({ id: nid(), name: x.name, start: st, end: en, pct: 0, crew: [], secId: x.id, tasks: [] }); cur = addD(en, 1); }
+  phases.push({ id: nid(), name: 'Clean-up & walkthrough', start: f, end: f, pct: 0, crew: [], tasks: [{ id: nid(), t: 'Final clean-up', done: false }, { id: nid(), t: 'Walkthrough with the client', done: false }, { id: nid(), t: 'As-built photos', done: false }] });
+  const proj = { no, name: o.name || (est && est.title) || 'Project', client: o.client || (est && est.client) || '', siteId, addr: o.addr || (est && est.addr) || (site && (site.addresses || [])[0]) || '', jobCode: String(o.jobCode || (est && est.jobCode) || '').toUpperCase(),
+    estId: est ? est.id : null, estNo: est ? est.no : '', jobId: o.jobId || null, status: 'Planning', pm, start: s, end: f, contract: b.contract, budget: b.budget, cos: [], bills: [], punch: [], holdPct: o.holdPct == null || o.holdPct === '' ? null : +o.holdPct, holdRel: '',
+    sov: secs.length ? secs.map(x => ({ id: x.id, name: x.name, value: x.price })) : [{ id: 'all', name: 'Contract work', value: b.contract }], by: me(), at: now, log: [{ by: me(), at: now, note: 'Project created' + (est ? ' from ' + est.no : '') + (o.jobId ? ' and linked to its job' : '') }] };
+  const board = { no, name: proj.name, client: proj.client, siteId: proj.siteId, addr: proj.addr, status: 'Planning', pm, foreman: fo || null, crewIds: [...new Set([fo, pm].filter(Boolean))], phases, equip: ((P.cfg || {}).equip || []).map(e => ({ id: e.id, name: e.name })), updAt: now };
+  const ops = [{ op: 'set', path: 'projects/' + id, data: proj }, { op: 'set', path: 'projboard/' + id, data: board }];
+  if (o.jobId) ops.push({ op: 'update', path: 'oneoffs/' + o.jobId, data: { proj: id, projNo: no } });
+  if (est) ops.push({ op: 'update', path: 'estimates/' + est.id, data: { project: id, projNo: no } });
+  await CX.backend.batch(ops);
+  return { id, no, proj };
+}
+// From a job in Sales & Invoicing → Jobs ("Make it a project").
+export function projectFromJob(job, done) {
+  const est = job.est && job.est.id ? P.ests.find(e => e.id === job.est.id) : null, ppl = (CX.people ? CX.people() : []).filter(p => p.active !== false).sort((a, b) => a.name.localeCompare(b.name));
+  dlg('Make it a project', `<p style="margin-top:0"><b>${esc(job.name)}</b>${job.jobCode ? ' · ' + esc(job.jobCode) : ''}</p>
+    <p class="small muted">${est ? `The budget, schedule and billing lines come from ${esc(est.no)}.` : 'No estimate is linked to this job, so the project starts with the contract price below and no budget lines. You can add phases on its Schedule tab.'} From now on this job is billed by progress bills in Projects, not “Ready to invoice” in Jobs.</p>
+    <div class="two"><div><label class="f">Start</label><input id="pjS" type="date" value="${ymd()}"></div><div><label class="f">Finish (planned)</label><input id="pjF" type="date" value="${addD(ymd(), 14)}"></div></div>
+    <div class="two"><div><label class="f">Project manager</label><select id="pjPM">${ppl.map(p => `<option value="${esc(p.id)}" ${p.id === me() ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></div><div><label class="f">Foreman / lead hand</label><select id="pjFo"><option value="">–</option>${ppl.map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select></div></div>
+    <div class="two"><div><label class="f">Contract price (before GST)</label><input id="pjV" inputmode="decimal" value="${est ? estTotals(est).price : (job.est && job.est.price) || ''}"></div><div><label class="f">Holdback % <span class="small muted">· 0 if none</span></label><input id="pjH" inputmode="decimal" placeholder="Set from your contract"></div></div>`,
+    [{ label: 'Cancel' }, { label: 'Make the project', cls: 'primary', run: async dd => {
+      const s = $('#pjS', dd).value, f = $('#pjF', dd).value; if (s && f && f < s) return toast('The finish is before the start', 'bad');
+      try { const r = await createProject({ est, name: est ? est.title : job.name, client: job.client, jobCode: job.jobCode, siteId: job.siteId, addr: job.addr, start: s, end: f, pm: $('#pjPM', dd).value, foreman: $('#pjFo', dd).value,
+          contract: $('#pjV', dd).value.trim() === '' ? null : +$('#pjV', dd).value.replace(/[$,]/g, ''), holdPct: $('#pjH', dd).value.trim() === '' ? null : +$('#pjH', dd).value, jobId: job.id });
+        dd.close(); toast(r.no + ' made and linked to the job'); if (done) done(r); } catch (e) { toast(errText(e), 'bad'); }
+    } }]);
+}
+
 function newProject() {
-  const used = new Set(P.list.map(p => p.estId).filter(Boolean)), won = P.ests.filter(e => e.status === 'Won' && !used.has(e.id)).sort((a, b) => String(b.no).localeCompare(String(a.no)));
+  const used = new Set(P.list.map(p => p.estId).filter(Boolean)), won = P.ests.filter(e => e.status === 'Won' && !used.has(e.id) && !e.project).sort((a, b) => String(b.no).localeCompare(String(a.no)));
   const ppl = (CX.people ? CX.people() : []).filter(p => p.active !== false).sort((a, b) => a.name.localeCompare(b.name));
   const d = dlg('New project', `<label class="f">Start from</label><select id="npE"><option value="">A blank project</option>${won.map(e => `<option value="${esc(e.id)}">${esc(e.no)} · ${esc(e.title)}${e.client ? ' · ' + esc(e.client) : ''}</option>`).join('')}</select>
     <p class="small muted" style="margin:2px 0 6px">${won.length ? 'Won estimates bring their sections in as the budget, the schedule phases and the billing lines.' : 'No won estimates waiting. Mark an estimate Won in Sales & Invoicing → Estimates to start from it.'}</p>
@@ -155,19 +194,10 @@ function newProject() {
       const est = won.find(e => e.id === $('#npE', dd).value), name = $('#npN', dd).value.trim() || (est && est.title) || '';
       if (!name) return toast('Give the project a name', 'bad');
       const s = $('#npS', dd).value, f = $('#npF', dd).value; if (s && f && f < s) return toast('The finish is before the start', 'bad');
-      const id = CX.backend.newId('projects'), no = await nextNo(), now = Date.now(), b = est ? budgetFrom(est) : { contract: +$('#npV', dd).value.replace(/[$,]/g, '') || 0, budget: { secs: [], hrs: 0, lab: 0, eq: 0, mat: 0, sub: 0, cost: 0 } };
-      if (est && $('#npV', dd).value.trim()) b.contract = +$('#npV', dd).value.replace(/[$,]/g, '') || b.contract;
-      const site = est && est.siteId ? (CX.sites()[est.siteId] || null) : null, fo = $('#npFo', dd).value;
-      // Phases from the estimate sections, spread over the dates by their share of the hours.
-      const secs = b.budget.secs.filter(x => x.id !== 'cont'), totH = secs.reduce((a, x) => a + (x.hrs || 1), 0) || 1, span = s && f ? daysBetween(s, f) + 1 : 14;
-      let cur = s || ymd(); const phases = [{ id: nid(), name: 'Mobilize & layout', start: cur, end: cur, pct: 0, crew: [], tasks: [{ id: nid(), t: 'Utility locates confirmed', done: false }, { id: nid(), t: 'Site walk with the client', done: false }, { id: nid(), t: 'Materials ordered', done: false }] }];
-      for (const x of secs) { const n = Math.max(1, Math.round(span * (x.hrs || 1) / totH)); const st = cur, en = addD(st, n - 1); phases.push({ id: nid(), name: x.name, start: st, end: en, pct: 0, crew: [], secId: x.id, tasks: [] }); cur = addD(en, 1); }
-      phases.push({ id: nid(), name: 'Clean-up & walkthrough', start: f || cur, end: f || cur, pct: 0, crew: [], tasks: [{ id: nid(), t: 'Final clean-up', done: false }, { id: nid(), t: 'Walkthrough with the client', done: false }, { id: nid(), t: 'As-built photos', done: false }] });
-      const proj = { no, name, client: $('#npC', dd).value.trim() || (est && est.client) || '', siteId: (est && est.siteId) || null, addr: (est && est.addr) || (site && (site.addresses || [])[0]) || '', jobCode: $('#npJ', dd).value.trim().toUpperCase() || (est && est.jobCode) || '',
-        estId: est ? est.id : null, estNo: est ? est.no : '', status: 'Planning', pm: $('#npPM', dd).value, start: s, end: f, contract: b.contract, budget: b.budget, cos: [], bills: [], punch: [], holdPct: $('#npH', dd).value.trim() === '' ? null : +$('#npH', dd).value, holdRel: '',
-        sov: secs.length ? secs.map(x => ({ id: x.id, name: x.name, value: x.price })) : [{ id: 'all', name: 'Contract work', value: b.contract }], by: me(), at: now, log: [{ by: me(), at: now, note: 'Project created' + (est ? ' from ' + est.no : '') }] };
-      const board = { no, name, client: proj.client, siteId: proj.siteId, addr: proj.addr, status: 'Planning', pm: proj.pm, foreman: fo || null, crewIds: [...new Set([fo, proj.pm].filter(Boolean))], phases, equip: ((P.cfg || {}).equip || []).map(e => ({ id: e.id, name: e.name })), updAt: now };
-      try { await CX.backend.batch([{ op: 'set', path: 'projects/' + id, data: proj }, { op: 'set', path: 'projboard/' + id, data: board }]); dd.close(); P.cur = { id, ...proj }; P.tab = 'over'; toast(no + ' created'); CX.draw(); } catch (e) { toast(errText(e), 'bad'); }
+      const v = $('#npV', dd).value.trim();
+      try { const r = await createProject({ est, name, client: $('#npC', dd).value.trim(), jobCode: $('#npJ', dd).value.trim(), start: s, end: f, pm: $('#npPM', dd).value, foreman: $('#npFo', dd).value,
+          contract: v ? +v.replace(/[$,]/g, '') || 0 : null, holdPct: $('#npH', dd).value.trim() === '' ? null : +$('#npH', dd).value, jobId: est && est.job ? est.job : null });
+        dd.close(); P.cur = { id: r.id, ...r.proj }; P.tab = 'over'; toast(r.no + ' created' + (r.proj.jobId ? ', linked to its job' : '')); CX.draw(); } catch (e) { toast(errText(e), 'bad'); }
     } }]);
   $('#npE', d).onchange = e => { const est = won.find(x => x.id === e.target.value); if (!est) return; $('#npN', d).value = est.title || ''; $('#npC', d).value = est.client || ''; $('#npJ', d).value = est.jobCode || ''; $('#npV', d).value = String(estTotals(est).price); };
 }
@@ -181,7 +211,7 @@ function projectView(el, p) {
   const b = boardOf(p), h = health(p);
   el.innerHTML = `<p class="noprint" style="margin:0 0 6px"><button class="btn" type="button" id="pjBack">‹ All projects</button></p>
     <div class="card pjhead h-${h.level}"><div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:flex-start">
-      <div><h2 style="margin:0">${esc(p.no)} · ${esc(p.name)}</h2><div class="small muted">${esc([p.client, p.addr, p.jobCode, p.estNo ? 'from ' + p.estNo : ''].filter(Boolean).join(' · '))}</div>
+      <div><h2 style="margin:0">${esc(p.no)} · ${esc(p.name)}</h2><div class="small muted">${esc([p.client, p.addr, p.jobCode, p.estNo ? 'from ' + p.estNo : ''].filter(Boolean).join(' · '))}</div>${p.jobId ? `<div class="small">🔗 Linked job in Sales & Invoicing → Jobs <button class="link small" type="button" id="pjJob">Open the job</button> · <span class="muted">billed by progress bills here</span></div>` : ''}
         <div class="small">PM <b>${esc(pn(p.pm))}</b>${b.foreman ? ` · Foreman <b>${esc(pn(b.foreman))}</b>` : ''}${(b.crewIds || []).length ? ` · 👷 ${esc((b.crewIds || []).map(first).join(', '))}` : ''} <button class="link small" type="button" id="pjTeam">Edit team</button></div></div>
       <div class="row" style="gap:6px;align-items:center"><select id="pjSt" aria-label="Status">${PJ_ST.map(s => `<option ${s === p.status ? 'selected' : ''}>${s}</option>`).join('')}</select><button class="btn sm" type="button" id="pjEdit">Edit details</button></div></div>
     <div class="pjkpi"><div><span>Contract</span><b>${money(revised(p))}</b>${approvedCOs(p).length ? `<em>${money(p.contract)} + ${approvedCOs(p).length} CO</em>` : ''}</div>
@@ -196,7 +226,7 @@ function projectView(el, p) {
   $('#pjSt').onchange = e => { const v = e.target.value, patch = { status: v };
     if (v === 'Active' && !p.actualStart) patch.actualStart = ymd(); if (v === 'Substantially complete' && !p.subDone) patch.subDone = ymd(); if (v === 'Closed') patch.closedAt = Date.now();
     saveP(p, patch, 'Status: ' + v); saveB(p, { status: v }); };
-  $('#pjEdit').onclick = () => editDetails(p); $('#pjTeam').onclick = () => editTeam(p);
+  $('#pjEdit').onclick = () => editDetails(p); { const jb = $('#pjJob'); if (jb) jb.onclick = () => CX.openJob && CX.openJob(p.jobId); } $('#pjTeam').onclick = () => editTeam(p);
   const body = $('#pjBody');
   ({ over: overTab, sched: schedTab, budget: budgetTab, co: coTab, logs: logsTab, bill: billTab, punch: punchTab }[P.tab] || overTab)(body, p, h);
 }
@@ -486,4 +516,4 @@ function crewProject(id) {
     try { await CX.backend.set('projboard/' + id, { phases: cl, updBy: me(), updAt: Date.now() }, { merge: true }); P.boards[id] = { ...b, phases: cl }; } catch (e) { toast(errText(e), 'bad'); c.checked = !c.checked; } });
 }
 export const projView = () => P.cur ? 'project' : 'list';
-export const openProjectId = id => { P.cur = P.list.find(x => x.id === id) || null; P.tab = 'over'; };
+export const openProjectId = id => { P.cur = P.list.find(x => x.id === id) || { id, pending: true }; P.tab = 'over'; };
