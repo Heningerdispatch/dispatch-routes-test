@@ -3,7 +3,7 @@
 // and keeps its own FLHA: the site's standing FLHA, which the worker confirms with one tap or updates with a note.
 // meta/dailytasks = { tasks: [{ id, name, icon, siteId, people, days, due, note, on, flha, cover: { 'YYYY-MM-DD': personId } }] }
 // Included in the site's contract price: tracked for proof, never billed on its own (incl: true).
-import { $, $$, esc, t12, day, toast, errText, twoTap, getGeo, FLHA_DEFAULT, docWin, metres } from './common.js';
+import { $, $$, esc, t12, day, toast, errText, twoTap, getGeo, FLHA_DEFAULT, docWin, metres, flhaRating } from './common.js';
 
 const pad = n => String(n).padStart(2, '0');
 export const dayKey = (ms = Date.now()) => { const d = new Date(ms); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
@@ -145,7 +145,8 @@ const ymd6 = ms => { const d = new Date(ms); return `${String(d.getFullYear()).s
 export const slipNo = v => { const s = osite(v.siteId), jc = String(s.jobCode || '').split(/[,\s]+/).filter(Boolean)[0] || String(v.siteId || '').slice(0, 6).toUpperCase(), d = new Date(v.startMs); return `SS-${ymd6(v.startMs)}-${jc}-${pad(d.getHours())}${pad(d.getMinutes())}`; };
 const gpsTxt = (s, g) => { const m = g && s && s.lat != null ? metres(s, g) : null; return m == null ? 'no GPS' : m <= 300 ? `on site ✓` : `${m >= 1000 ? (m / 1000).toFixed(1) + ' km' : m + ' m'} from the site`; };
 // Same look as the field tickets (TK_CSS from the office app): logo, green rules, the site table. Two slips per letter page.
-const SLIP_CSS = `.tk.slip { min-height: 5.25in; padding: 0.35in 0.5in } .tk.slip:nth-of-type(odd) { page-break-after: auto; break-after: auto; margin-bottom: 0.25in }
+const SLIP_CSS = `.tk.slip { min-height: 0; padding: 0.35in 0.5in; page-break-after: auto; break-after: auto; break-inside: avoid; page-break-inside: avoid; margin-bottom: 0.25in }
+  .flt th { text-align: left; font-size: 10px; text-transform: uppercase; letter-spacing: .04em; color: #4a5866; border-bottom: 1.5px solid #2f5a1f; padding: 3px 6px 3px 0 } .flt td { padding: 4px 6px 4px 0; border-bottom: 1px solid #dde3e8; vertical-align: top }
   .tk.slip .logo img { height: 74px } .tk.slip .co { height: 74px; font-size: 11.5px } .tk.slip .co b { font-size: 17px }
   .ok { margin: 10px 0 4px; padding: 7px 10px; border: 1.5px solid #2f5a1f; border-left-width: 6px; font-weight: 700; color: #2f5a1f; font-size: 13px }
   .gen.three { grid-template-columns: repeat(3, 1fr) } .incl { font-size: 10.5px; color: #4a5866 }`;
@@ -163,7 +164,10 @@ export function openSlips(vs, title) {
       <div class="ok">✓ ${esc(svc)} completed</div>
       <div class="gen three"><div><span>Location at start</span><b>${esc(gpsTxt(s, v.startGeo))}</b></div><div><span>Location at finish</span><b>${esc(gpsTxt(s, v.endGeo))}</b></div>
         <div><span>Safety check (FLHA) ${esc(t12(f.at || v.startMs))}</span><b>${f.ok === 'changed' ? 'Updated on site' : 'Reviewed, no change'}</b></div></div>
-      ${f.ok === 'changed' && f.note ? `<p class="flnote">FLHA note: “${esc(f.note)}”</p>` : ''}
+      <h2>Field level hazard assessment (FLHA) · ${esc(f.task || svc)}</h2>
+      <table class="flt"><thead><tr><th>Hazard</th><th>Control</th><th>Rating</th></tr></thead><tbody>${(f.rows || []).map(r => `<tr><td>${esc(r.h)}</td><td>${esc(r.c)}</td><td>${esc(flhaRating(r))}</td></tr>`).join('')}</tbody></table>
+      <div class="gen" style="margin-top:6px"><div><span>PPE</span><b>${esc((f.ppe || []).join(', ') || '—')}</b></div><div><span>Working alone</span><b>${esc(f.alone || '—')}</b></div><div><span>Emergency plan reviewed</span><b>${esc(f.erp || '—')}</b></div><div><span>Muster point</span><b>${esc(f.muster || '—')}</b></div></div>
+      <p class="flnote">${f.ok === 'changed' ? `Changed on site: “${esc(f.note || '')}”` : 'Reviewed on site: nothing changed from the site’s standing FLHA.'} Signed by ${esc((f.signed || [v.startBy]).map(pn).join(', '))} at ${esc(t12(f.at || v.startMs))} on ${esc(day(f.at || v.startMs))}.</p>
       <footer class="incl">Included in the contract price: not billed separately. Recorded in the HL app with GPS and time stamps.</footer></section>`; };
   w.document.open();
   w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(title || 'Service slip')}</title><style>${OX.tkCss ? OX.tkCss() : ''}${SLIP_CSS}</style></head><body>
