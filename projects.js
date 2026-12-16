@@ -255,7 +255,8 @@ function overTab(el, p, h) {
   const b = boardOf(p), t = ymd(), soon = addD(t, 14), L = logsOf(p);
   const ahead = (b.phases || []).filter(x => x.end >= t && x.start <= soon && (+x.pct || 0) < 100);
   const behind = (b.phases || []).filter(x => x.end < t && (+x.pct || 0) < 100);
-  const openTasks = (b.phases || []).flatMap(x => (x.tasks || []).filter(k => !k.done).map(k => ({ ...k, ph: x.name })));
+  const openTasks = (b.phases || []).flatMap((x, i) => (x.tasks || []).map((k, j) => ({ ...k, ph: x.name, i, j })).filter(k => !k.done)).sort((a, c) => (a.due || '9999').localeCompare(c.due || '9999') || a.i - c.i || a.j - c.j);
+  const doneN = (b.phases || []).reduce((a, x) => a + (x.tasks || []).filter(k => k.done).length, 0), team = b.crewIds || [];
   const issues = L.filter(l => (l.issues || l.delays)).slice(0, 5), waiting = (p.cos || []).filter(c => c.status === 'Sent');
   el.innerHTML = `<div class="pjgrid">
     <div class="card"><h3 style="margin-top:0">📅 Next two weeks</h3>${ahead.map(x => `<div class="pjline"><b>${esc(x.name)}</b> <span class="small muted">${dLong(x.start)} → ${dLong(x.end)}${(x.crew || []).length ? ' · 👷 ' + esc(x.crew.map(first).join(', ')) : ''}</span><span class="pjbar sm"><i style="width:${+x.pct || 0}%"></i></span></div>`).join('') || '<p class="small muted">Nothing scheduled in the next two weeks.</p>'}
@@ -267,12 +268,22 @@ function overTab(el, p, h) {
       <div class="pjline"><span>Billed to date</span><b>${money((p.bills || []).reduce((a, x) => a + (x.gross || 0), 0))}</b></div>
       <div class="pjline"><span>Holdback kept</span><b>${money((p.bills || []).reduce((a, x) => a + (x.hold || 0), 0))}</b></div>
       <p class="small muted" style="margin:6px 0 0">${h.a.cost ? (h.cpi >= 1 ? `✓ Spending is on pace: every $1 spent has earned ${money2(h.cpi)} of budget.` : `⚠ Spending is ahead of the work: every $1 spent has earned only ${money2(h.cpi)} of budget.`) : 'No cost yet: costs come from daily logs (crew and equipment hours) and purchase orders coded to this job.'}</p></div>
-    <div class="card"><h3 style="margin-top:0">✅ Open tasks</h3>${openTasks.slice(0, 10).map(k => `<div class="small">☐ ${esc(k.t)} <span class="muted">· ${esc(k.ph)}</span></div>`).join('') || '<p class="small muted">No open tasks.</p>'}</div>
+    <div class="card"><div class="row" style="justify-content:space-between;align-items:center"><h3 style="margin:0">✅ Open tasks <span class="small muted">· ${openTasks.length} open${doneN ? `, ${doneN} done` : ''}</span></h3><button class="link small" type="button" data-pjt="sched">All on Schedule ›</button></div>
+      <div class="otl">${openTasks.slice(0, 12).map(k => `<div class="otrow"><input type="checkbox" data-otk="${k.i}.${k.j}" id="otk${k.i}_${k.j}" style="width:auto"><span class="ott"><span class="otn">${esc(k.t)}</span><span class="small muted">${esc(k.ph)}${k.who ? ' · 👤 ' + esc(first(k.who)) : ''}${k.due ? ` · <span class="${k.due < t ? 'bad' : ''}">due ${dLong(k.due)}${k.due < t ? ' (late)' : ''}</span>` : ''}</span></span></div>`).join('') || '<p class="small muted">No open tasks.</p>'}${openTasks.length > 12 ? `<p class="small muted">+ ${openTasks.length - 12} more on the Schedule tab</p>` : ''}</div>
+      ${(b.phases || []).length ? `<div class="otadd"><input id="otT" placeholder="+ New task, e.g. Order the planters"><select id="otP" aria-label="Phase">${(b.phases || []).map((x, i) => `<option value="${i}" ${x.start <= t && x.end >= t ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>
+        <input id="otD" type="date" aria-label="Due date"><select id="otW" aria-label="Who"><option value="">Anyone</option>${team.map(id => `<option value="${esc(id)}">${esc(pn(id))}</option>`).join('')}</select><button class="btn sm" type="button" id="otA">Add</button></div>` : '<p class="small muted">Add a phase on the Schedule tab first.</p>'}</div>
     <div class="card"><h3 style="margin-top:0">⚠ Issues & decisions</h3>${waiting.map(c => `<div class="small">🧾 <b>${esc(c.no)}</b> ${esc(c.title)}: ${money(c.price)} waiting on the client since ${dLong(ymd(new Date(c.sentAt || c.at)))}</div>`).join('')}
       ${issues.map(l => `<div class="small">📝 <b>${dLong(l.day)}</b> ${esc([l.issues, l.delays].filter(Boolean).join(' · ').slice(0, 140))} <span class="muted">· ${esc(first(l.by))}</span></div>`).join('') || (waiting.length ? '' : '<p class="small muted">Nothing flagged in the daily logs.</p>')}</div>
   </div>
   <div class="card"><h3 style="margin-top:0">📝 Latest daily logs</h3>${L.slice(0, 3).map(logCard).join('') || '<p class="small muted">No daily logs yet. The foreman does them in the crew app (🏗️ My projects), or add one on the Daily logs tab.</p>'}</div>`;
   wireLogCards(el);
+  const ph = () => JSON.parse(JSON.stringify(b.phases || []));
+  $$('[data-otk]', el).forEach(c => c.onchange = () => { const [i, j] = c.dataset.otk.split('.').map(Number), cl = ph(); Object.assign(cl[i].tasks[j], { done: c.checked, by: me(), at: Date.now() }); c.closest('.otrow').classList.add('otdone'); saveB(p, { phases: cl }); toast('Task done'); });
+  $$('.otrow', el).forEach(r => r.onclick = e => { if (e.target.tagName === 'INPUT') return; const c = $('input', r); c.checked = !c.checked; c.onchange(); });
+  $$('[data-pjt]', el).forEach(x => x.onclick = () => { P.tab = x.dataset.pjt; CX.draw(); });
+  const add = $('#otA', el); if (add) add.onclick = () => { const v = $('#otT', el).value.trim(); if (!v) return toast('Type the task', 'bad'); const cl = ph(), i = +$('#otP', el).value;
+    cl[i].tasks = [...(cl[i].tasks || []), { id: nid(), t: v, done: false, ...($('#otD', el).value ? { due: $('#otD', el).value } : {}), ...($('#otW', el).value ? { who: $('#otW', el).value } : {}), by: me(), at: Date.now() }]; saveB(p, { phases: cl }); toast('Task added'); };
+  { const ti = $('#otT', el); if (ti) ti.onkeydown = e => { if (e.key === 'Enter') add.click(); }; }
 }
 
 /* Schedule: phases with dates, crew and % done, a bar chart (Gantt) and each phase's checklist. Crews see this in their app. */
@@ -289,7 +300,7 @@ function schedTab(el, p) {
         return `<div class="grow"><button type="button" class="gname link" data-phe="${i}">${esc(x.name)}</button><div class="gtrack"><div class="gbar ${late ? 'late' : (+x.pct || 0) >= 100 ? 'done' : ''}" style="left:${X(s)}%;width:${Math.max(1.5, (daysBetween(s, e) + 1) / span * 100)}%"><i style="width:${+x.pct || 0}%"></i></div>${t >= lo && t <= hi ? `<i class="gtoday" style="left:${X(t)}%"></i>` : ''}</div><span class="gpct">${+x.pct || 0}%</span></div>`; }).join('') || '<p class="small muted">No phases yet: add one.</p>'}</div></div>
     ${ph.map((x, i) => `<div class="card phcard"><div class="row" style="justify-content:space-between;gap:6px;flex-wrap:wrap"><div><b>${esc(x.name)}</b> <span class="small muted">${dLong(x.start)} → ${dLong(x.end)} · ${x.start && x.end ? daysBetween(x.start, x.end) + 1 : '?'} day${x.start && x.end && x.start === x.end ? '' : 's'}${(x.crew || []).length ? ' · 👷 ' + esc(x.crew.map(first).join(', ')) : ''}</span></div>
         <div class="row" style="gap:6px;align-items:center"><input type="range" min="0" max="100" step="5" value="${+x.pct || 0}" data-php="${i}" aria-label="% complete" style="width:140px"><b data-phpv="${i}">${+x.pct || 0}%</b><button class="btn sm" type="button" data-phe="${i}">Edit</button></div></div>
-      <div class="phtasks">${(x.tasks || []).map((k, j) => `<label class="chk"><input type="checkbox" data-tk="${i}.${j}" ${k.done ? 'checked' : ''} style="width:auto"> <span class="${k.done ? 'muted' : ''}">${esc(k.t)}</span>${k.done && k.by ? ` <span class="small muted">· ${esc(first(k.by))}</span>` : ''}</label>`).join('')}
+      <div class="phtasks">${(x.tasks || []).map((k, j) => `<label class="chk"><input type="checkbox" data-tk="${i}.${j}" ${k.done ? 'checked' : ''} style="width:auto"> <span class="${k.done ? 'muted' : ''}">${esc(k.t)}</span>${!k.done && (k.who || k.due) ? ` <span class="small ${k.due && k.due < t && !k.done ? 'bad' : 'muted'}">·${k.who ? ' 👤 ' + esc(first(k.who)) : ''}${k.due ? ' due ' + dLong(k.due) : ''}</span>` : ''}${k.done && k.by ? ` <span class="small muted">· ✓ ${esc(first(k.by))}</span>` : ''}</label>`).join('')}
         <div class="row" style="gap:6px;margin-top:4px"><input data-tkn="${i}" placeholder="+ Add a task" style="flex:1"><button class="btn sm" type="button" data-tka="${i}">Add</button></div></div></div>`).join('')}`;
   const put = ph2 => saveB(p, { phases: ph2 });
   const clone = () => JSON.parse(JSON.stringify(ph));
