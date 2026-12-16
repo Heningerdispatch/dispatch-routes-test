@@ -334,7 +334,7 @@ async function mapTakeoff(est, lk) {
   const ov = document.createElement('div'); ov.className = 'pdfv';
   ov.innerHTML = `<div class="pdfvh"><button class="btn sm" type="button" data-x>‹ Done</button><b class="pdfvt">🛰 ${esc(est.no)} · trace on the map</b></div>
     <div class="tkbar"><input id="tkA" placeholder="Find an address" value="${esc(est.addr || '')}" style="flex:1 1 220px;width:auto"><button class="btn sm" type="button" id="tkGo">Go</button>
-      ${lk ? '' : `<span class="tkmodes"><button class="btn sm" type="button" data-tm="area">▱ Area</button><button class="btn sm" type="button" data-tm="line">⟋ Length</button><button class="btn sm" type="button" data-tm="count">• Count</button></span>`}
+      ${lk ? '<span class="small" style="color:#b45309"><b>View only:</b> this estimate has been sent, so it can’t be measured. Close this and tap <b>Back to draft</b> first.</span>' : `<span class="tkmodes"><button class="btn sm" type="button" data-tm="area">▱ Area</button><button class="btn sm" type="button" data-tm="line">⟋ Length</button><button class="btn sm" type="button" data-tm="count">• Count</button></span>`}
       <span id="tkInfo" class="small"></span><button class="btn sm" type="button" id="tkUndo" hidden>Undo point</button><button class="btn sm primary" type="button" id="tkSave" hidden>Save</button></div>
     <div id="tkMap" style="flex:1;min-height:300px"></div>
     <div class="tklist small" id="tkList"></div>`;
