@@ -35,7 +35,7 @@ export const todaysTasks = (doc, pid, k = dayKey()) => tasksOf(doc).filter(t => 
 const isDaily = v => !!v.daily && v.status !== 'cancelled';
 
 /* ---------- Crew app ---------- */
-let CC = null, DOC = null, MINE = [];
+let CC = null, DOC = null, MINE = [], ERR = '';
 export function startCrewDaily(ctx) {
   CC = ctx;
   const re = () => { ctx.changed && ctx.changed(); if ($('#dtDlg')) crewTask($('#dtDlg').dataset.tid); };
@@ -72,6 +72,7 @@ export function crewTask(tid) {
   d.innerHTML = `<div class="dh">${esc(t.icon || '🗑️')} ${esc(t.name)}<button type="button" class="dlgx" aria-label="Close" data-x>✕</button></div><div class="db">
     <div class="dtsite"><b>${esc(s.name || 'Site')}</b><div class="small">${esc(addrOf(s))}</div>
       <a class="btn full" target="_blank" rel="noopener" href="${esc(driveUrl(s))}" style="margin-top:8px">🚗 Directions ↗</a></div>
+    ${ERR ? `<div class="banner warn" style="margin:10px 0"><b>Couldn’t save.</b> ${esc(ERR)}</div>` : ''}
     ${done.length ? `<div class="banner ok" style="margin:10px 0">✓ Done today ${done.map(v => `${t12(v.startMs)}–${t12(v.endMs)}`).join(', ')}</div>` : ''}
     ${open ? `<div class="dton"><div>On site since <b>${t12(open.startMs)}</b> · ${hm(Date.now() - open.startMs)}</div>
         <div class="small" style="margin-top:4px">🦺 Safety check: ${open.flha && open.flha.ok === 'changed' ? 'updated: “' + esc(open.flha.note || '') + '”' : 'nothing changed ✓'}</div></div>
@@ -92,9 +93,9 @@ export function crewTask(tid) {
     const g = await getGeo().catch(() => null), now = Date.now(), id = CC.backend.newId('visits'), me = CC.me();
     const rec = { eventId: null, routeId: null, daily: t.id, svc: t.name, incl: true, siteId: t.siteId || '', n: 1, status: 'open', crew: [me], startMs: now, startSrv: CC.backend.serverTime(), startBy: me, startGeo: g || null, addrTicks: [], nfMs: null,
       flha: { ...f, task: f.task || t.name, ppeOk: true, signed: [me], ok: note ? 'changed' : 'same', note: note || '', at: now } };
-    MINE = [...MINE, { id, ...rec }]; crewTask(t.id);
+    ERR = ''; MINE = [...MINE, { id, ...rec }]; crewTask(t.id);
     try { await CC.backend.set('visits/' + id, rec); toast(note ? 'Started. Your note is saved with today’s FLHA.' : 'Started. Safety check saved.'); }
-    catch (e) { MINE = MINE.filter(v => v.id !== id); crewTask(t.id); toast(errText(e), 'bad'); }
+    catch (e) { MINE = MINE.filter(v => v.id !== id); ERR = (e && e.code === 'permission-denied' ? 'The app isn’t allowed to save this yet. Call the office.' : errText(e)) + ' (' + ((e && e.code) || 'error') + ')'; crewTask(t.id); }
   }, { what: 'Starting ' + t.name });
   const st = d.querySelector('[data-start]'); if (st) st.onclick = () => start('');
   const ch = d.querySelector('[data-chg]'); if (ch) ch.onclick = () => { d.querySelector('[data-chgbox]').hidden = false; ch.hidden = true; st.hidden = true; d.querySelector('#dtN').focus(); };
@@ -102,8 +103,8 @@ export function crewTask(tid) {
   const dn = d.querySelector('[data-done]'); if (dn) twoTap(dn, 'Tap again to finish', async () => {
     dn.disabled = true; dn.textContent = 'Saving…';
     const g = await getGeo().catch(() => null), now = Date.now();
-    try { await CC.backend.update('visits/' + open.id, { status: 'done', endMs: now, endSrv: CC.backend.serverTime(), endBy: CC.me(), endGeo: g || null }); d.close(); toast(`✓ ${t.name} done · ${hm(now - open.startMs)}`); }
-    catch (e) { toast(errText(e), 'bad'); dn.disabled = false; dn.textContent = '✓ Done'; }
+    try { await CC.backend.update('visits/' + open.id, { status: 'done', endMs: now, endSrv: CC.backend.serverTime(), endBy: CC.me(), endGeo: g || null }); ERR = ''; d.close(); toast(`✓ ${t.name} done · ${hm(now - open.startMs)}`); }
+    catch (e) { ERR = errText(e) + ' (' + ((e && e.code) || 'error') + ')'; crewTask(t.id); }
   });
   const cx = d.querySelector('[data-cancel]'); if (cx) twoTap(cx, 'Tap again to cancel this visit', async () => {
     try { await CC.backend.update('visits/' + open.id, { status: 'cancelled', endMs: Date.now(), endBy: CC.me(), cancelWhy: 'Started by mistake' }); toast('Cancelled'); } catch (e) { toast(errText(e), 'bad'); }
