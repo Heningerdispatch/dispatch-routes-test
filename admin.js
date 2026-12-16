@@ -297,8 +297,8 @@ const NAV = [
 const baseTab = t => t.startsWith('time') ? 'time' : t.startsWith('rep:') ? 'reports' : t;
 // Credit cards tab: only the Owner, CFO and Office Manager groups (and owners), whatever else a group can do.
 const cardsOk = () => { const p = meP(); return !!p && (isOwner(p) || ['owner', 'cfo', 'office'].includes(groupOf(S.gcfg || groupsCfg(null), p).id)); };
-// Projects: Jody (owner), Art and Ryan only, all with full access.
-const PROJ_PEOPLE = ['jody', 'art', 'ryan'];
+// Projects: Jody (owner), Art, Ryan and Dianna, all with full access.
+const PROJ_PEOPLE = ['jody', 'art', 'ryan', 'dianna'];
 const projOk = () => { const p = meP(); return !!p && (isOwner(p) || PROJ_PEOPLE.includes(S.me)); };
 const navMods = () => NAV.filter(m => modOk(m.mod) && (m.k !== 'proj' || projOk())).map(m => ({ ...m, tabs: m.tabs.filter(([t]) => (t !== 'poacct' || cardsOk()) && (t !== 'flha' || !modOk('sforms')) && modOk(tabMod(t)) && (!t.startsWith('rep:') || rtypesAll().some(r => inRpGrp(r, t.slice(4))))) })).filter(m => m.tabs.length);
 const modOfTab = t => navMods().find(m => m.tabs.some(([k]) => k === t)) || navMods()[0];
