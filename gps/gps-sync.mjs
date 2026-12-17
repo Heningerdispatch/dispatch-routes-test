@@ -7,7 +7,7 @@ import fs from 'node:fs';
 const BASE = 'https://locate.gpspolice.com/api/v1.3';
 const APP_KEY = process.env.GPS_TOKEN || '';            // the Application Key: sent as the "device token" when signing in
 const EMAIL = process.env.GPS_EMAIL || '', PASS = process.env.GPS_PASSWORD || '';   // a GPS Police user just for this job
-let TOKEN = '', SETCOOKIE = '';                                            // the session token sign-in gives back (X-Auth-Token)
+let TOKEN = '', SETCOOKIE = '', DEVTOK = '';                                            // the session token sign-in gives back (X-Auth-Token)
 const MODE = (process.env.MODE || 'dry').toLowerCase();
 const out = { at: new Date().toISOString(), mode: MODE, ok: false, steps: [] };
 const note = (s, x) => { out.steps.push(x === undefined ? s : { [s]: x }); console.log(s, x === undefined ? '' : JSON.stringify(x).slice(0, 400)); };
@@ -27,7 +27,7 @@ async function deviceToken() {
 }
 // Sign in once per run: email + password + the device token → session token. Nothing secret is logged.
 async function signIn() {
-  const DEV = await deviceToken(); if (!DEV) return false;
+  DEVTOK = await deviceToken(); const DEV = DEVTOK; if (!DEV) return false;
   const r = await fetch(BASE + '/users/sign_in', { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'Locate-Accept-Language': 'en' }, body: JSON.stringify({ email: EMAIL, password: PASS, token: DEV, mfa_supported: false }) });
   const txt = await r.text(); let b = null; try { b = JSON.parse(txt); } catch (e) {}
   note('sign-in status', r.status);
@@ -42,6 +42,11 @@ async function signIn() {
   note('sign-in reply shape', shape(b)); if (r.status >= 300) note('sign-in message', b && (b.error || b.message || b.errors) || txt.slice(0, 200));
   note('session token found', !!TOKEN);
   if (b && b.user) note('user status / role', { status: b.user.status && b.user.status.name, role: b.user.frontend_role && b.user.frontend_role.name, token_len: (b.user.token || '').length });
+  // Which token does GPS Police want in X-Auth-Token? Try each on current_user and keep the one that works.
+  for (const [lab, tok] of [['user token', TOKEN], ['device token', DEVTOK]]) {
+    const r2 = await fetch(BASE + '/users/current_user', { headers: { 'X-Auth-Token': tok, Accept: 'application/json', 'Locate-Accept-Language': 'en' } });
+    note('current_user with ' + lab, r2.status); if (r2.status === 200) { TOKEN = tok; break; }
+  }
   for (const path of ['/users/current_user', '/equipment/simplified_list', '/accounts']) { const t = await api(path); note('check ' + path, { status: t.status, msg: t.body && (t.body.error || t.body.message), shape: t.status === 200 ? shape(t.body) : undefined }); }
   return !!TOKEN;
 }
