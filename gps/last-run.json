@@ -1,8 +1,22 @@
 {
-  "at": "2026-12-17T02:49:33.266Z",
+  "at": "2026-12-17T02:52:49.423Z",
   "mode": "dry",
   "ok": false,
   "steps": [
-    "No GPS_TOKEN secret set"
+    {
+      "equipment status": 401
+    },
+    {
+      "equipment shape": {
+        "status_code": "string",
+        "error": "string"
+      }
+    },
+    {
+      "equipment error": {
+        "status_code": "string",
+        "error": "string"
+      }
+    }
   ]
 }
