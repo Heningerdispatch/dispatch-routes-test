@@ -7,7 +7,7 @@ import fs from 'node:fs';
 const BASE = 'https://locate.gpspolice.com/api/v1.3';
 const APP_KEY = process.env.GPS_TOKEN || '';            // the Application Key: sent as the "device token" when signing in
 const EMAIL = process.env.GPS_EMAIL || '', PASS = process.env.GPS_PASSWORD || '';   // a GPS Police user just for this job
-let TOKEN = '';                                            // the session token sign-in gives back (X-Auth-Token)
+let TOKEN = '', SETCOOKIE = '';                                            // the session token sign-in gives back (X-Auth-Token)
 const MODE = (process.env.MODE || 'dry').toLowerCase();
 const out = { at: new Date().toISOString(), mode: MODE, ok: false, steps: [] };
 const note = (s, x) => { out.steps.push(x === undefined ? s : { [s]: x }); console.log(s, x === undefined ? '' : JSON.stringify(x).slice(0, 400)); };
@@ -32,6 +32,9 @@ async function signIn() {
   const txt = await r.text(); let b = null; try { b = JSON.parse(txt); } catch (e) {}
   note('sign-in status', r.status);
   const hdr = r.headers.get('x-auth-token') || r.headers.get('authorization');
+  note('sign-in header names', [...r.headers.keys()]);
+  const hv = {}; for (const [k, v] of r.headers) if (/token|auth|session|cookie/i.test(k)) hv[k] = (v || '').length; note('token-ish header lengths', hv);
+  SETCOOKIE = (r.headers.getSetCookie ? r.headers.getSetCookie() : [r.headers.get('set-cookie')]).filter(Boolean).map(c => c.split(';')[0]).join('; ');
   const find = o => { if (!o || typeof o !== 'object') return null; for (const [k, v] of Object.entries(o)) { if (/^(auth_token|x-auth-token|access_token|token|session_token|jwt)$/i.test(k) && typeof v === 'string' && v.length > 15) return v; if (v && typeof v === 'object') { const f = find(v); if (f) return f; } } return null; };
   TOKEN = (b && b.user && b.user.token) || find(b) || hdr || '';
   note('session token from', b && b.user && b.user.token ? 'user.token' : hdr ? 'header' : 'other');
@@ -46,6 +49,7 @@ async function api(path, params = {}) {
   const u = new URL(BASE + path);
   for (const [k, v] of Object.entries(params)) if (v != null) u.searchParams.set(k, v);
   let r = await fetch(u, { headers: { 'X-Auth-Token': TOKEN, Accept: 'application/json', 'Locate-Accept-Language': 'en' } });
+  if (r.status === 401 && SETCOOKIE) { const r3 = await fetch(u, { headers: { Cookie: SETCOOKIE, 'X-Auth-Token': TOKEN, Accept: 'application/json', 'Locate-Accept-Language': 'en' } }); if (r3.status !== 401) { note('auth works with', 'cookie'); r = r3; } }
   if (r.status === 401) { const r2 = await fetch(u, { headers: { Authorization: 'Bearer ' + TOKEN, 'X-Auth-Token': TOKEN, Accept: 'application/json', 'Locate-Accept-Language': 'en' } }); if (r2.status !== 401) { note('auth works with', 'Bearer'); r = r2; } }
   const txt = await r.text(); let body = null; try { body = JSON.parse(txt); } catch (e) { body = txt.slice(0, 300); }
   return { status: r.status, body };
