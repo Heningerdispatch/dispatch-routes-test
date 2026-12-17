@@ -1,5 +1,5 @@
 {
-  "at": "2026-12-17T03:10:16.627Z",
+  "at": "2026-12-17T03:11:59.436Z",
   "mode": "dry",
   "ok": false,
   "steps": [
@@ -125,6 +125,12 @@
         "role": "Standard User w/Video access",
         "token_len": 20
       }
+    },
+    {
+      "current_user with user token": 401
+    },
+    {
+      "current_user with device token": 401
     },
     {
       "check /users/current_user": {
