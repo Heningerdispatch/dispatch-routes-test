@@ -33,16 +33,18 @@ async function signIn() {
   note('sign-in status', r.status);
   const hdr = r.headers.get('x-auth-token') || r.headers.get('authorization');
   const find = o => { if (!o || typeof o !== 'object') return null; for (const [k, v] of Object.entries(o)) { if (/^(auth_token|x-auth-token|access_token|token|session_token|jwt)$/i.test(k) && typeof v === 'string' && v.length > 15) return v; if (v && typeof v === 'object') { const f = find(v); if (f) return f; } } return null; };
-  TOKEN = hdr || find(b) || '';
+  TOKEN = (b && b.user && b.user.token) || find(b) || hdr || '';
+  note('session token from', b && b.user && b.user.token ? 'user.token' : hdr ? 'header' : 'other');
   if (r.status === 401 && /device/i.test(JSON.stringify(b || ''))) { try { fs.unlinkSync(DEV_FILE); } catch (e) {} }   // a stale device: register a new one next run
-  note('sign-in reply shape', shape(b)); if (r.status !== 200) note('sign-in message', b && (b.error || b.message || b.errors) || txt.slice(0, 200));
+  note('sign-in reply shape', shape(b)); if (r.status >= 300) note('sign-in message', b && (b.error || b.message || b.errors) || txt.slice(0, 200));
   note('session token found', !!TOKEN);
   return !!TOKEN;
 }
 async function api(path, params = {}) {
   const u = new URL(BASE + path);
   for (const [k, v] of Object.entries(params)) if (v != null) u.searchParams.set(k, v);
-  const r = await fetch(u, { headers: { 'X-Auth-Token': TOKEN, Accept: 'application/json', 'Locate-Accept-Language': 'en' } });
+  let r = await fetch(u, { headers: { 'X-Auth-Token': TOKEN, Accept: 'application/json', 'Locate-Accept-Language': 'en' } });
+  if (r.status === 401) { const r2 = await fetch(u, { headers: { Authorization: 'Bearer ' + TOKEN, 'X-Auth-Token': TOKEN, Accept: 'application/json', 'Locate-Accept-Language': 'en' } }); if (r2.status !== 401) { note('auth works with', 'Bearer'); r = r2; } }
   const txt = await r.text(); let body = null; try { body = JSON.parse(txt); } catch (e) { body = txt.slice(0, 300); }
   return { status: r.status, body };
 }
