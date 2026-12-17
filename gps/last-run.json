@@ -1,5 +1,5 @@
 {
-  "at": "2026-12-17T03:08:49.772Z",
+  "at": "2026-12-17T03:10:16.627Z",
   "mode": "dry",
   "ok": false,
   "steps": [
@@ -8,6 +8,33 @@
     },
     {
       "sign-in status": 201
+    },
+    {
+      "sign-in header names": [
+        "alt-svc",
+        "cache-control",
+        "cf-cache-status",
+        "cf-ray",
+        "connection",
+        "content-encoding",
+        "content-type",
+        "date",
+        "etag",
+        "nel",
+        "report-to",
+        "server",
+        "set-cookie",
+        "strict-transport-security",
+        "transfer-encoding",
+        "vary",
+        "x-request-id",
+        "x-runtime"
+      ]
+    },
+    {
+      "token-ish header lengths": {
+        "set-cookie": 893
+      }
     },
     {
       "session token from": "user.token"
