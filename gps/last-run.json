@@ -1,7 +1,7 @@
 {
-  "at": "2026-12-17T03:27:23.480Z",
+  "at": "2026-12-17T03:30:18.980Z",
   "mode": "dry",
-  "ok": false,
+  "ok": true,
   "steps": [
     {
       "device": "reused"
@@ -132,64 +132,120 @@
       }
     },
     {
-      "current_user user header": "401 Unauthorized"
+      "accounts status": 200
     },
     {
-      "current_user user q-token": "401 Unauthorized"
+      "accounts": [
+        {
+          "name": "Heninger Landscaping (2022) Inc",
+          "default": true,
+          "hasToken": true
+        }
+      ]
     },
     {
-      "current_user user q-auth_token": "401 Unauthorized"
+      "current_user with account token": 200
     },
     {
-      "current_user user bearer": "401 Unauthorized"
-    },
-    {
-      "current_user user both": "401 Unauthorized"
-    },
-    {
-      "current_user device header": "401 Unauthorized"
-    },
-    {
-      "current_user device q-token": "401 Unauthorized"
-    },
-    {
-      "current_user device q-auth_token": "401 Unauthorized"
-    },
-    {
-      "current_user device bearer": "401 Unauthorized"
-    },
-    {
-      "current_user device both": "401 Unauthorized"
-    },
-    {
-      "check /users/current_user": {
-        "status": 401,
-        "msg": "Unauthorized"
-      }
-    },
-    {
-      "check /equipment/simplified_list": {
-        "status": 401,
-        "msg": "Unauthorized"
-      }
-    },
-    {
-      "check /accounts": {
-        "status": 400,
-        "msg": "token is missing"
-      }
-    },
-    {
-      "equipment status": 401
+      "equipment status": 200
     },
     {
       "equipment shape": {
-        "status_code": "string",
-        "error": "string"
+        "equipment": [
+          {
+            "id": "number",
+            "name": "string",
+            "device_id": "number",
+            "account_id": "number",
+            "hex_color": "string",
+            "property_additions": [
+              "empty"
+            ],
+            "average_fuel_consumption": "object",
+            "idling_fuel_consumption": "number",
+            "show_coordinates": "boolean",
+            "unread_messages_count": "number",
+            "features": [
+              "object"
+            ],
+            "license_plate": "string",
+            "vin_number": "object",
+            "activated_at": "string",
+            "show_on_map": "boolean",
+            "equipment_state_cache_source_availability": "boolean",
+            "current_odometer": "number",
+            "current_chronometer": "number",
+            "external_voltage_threshold": "number",
+            "notes": "object",
+            "vehicle_make": "object",
+            "vehicle_year": "object",
+            "vehicle_model": "object",
+            "vehicle_color": "object",
+            "engine_number": "object",
+            "speeding_buffer_measurement": "string",
+            "speeding_buffer": "object",
+            "speeding_threshold": "object",
+            "open_emergency_request": "boolean",
+            "power_saving_mode": "boolean",
+            "pinned": "boolean",
+            "body_class": "object",
+            "rpm_threshold": "object",
+            "default_driver": "object",
+            "data_usage_notifications_enabled": "boolean",
+            "data_usage_email_notifications_enabled": "boolean",
+            "fuel_tank_capacity": "object",
+            "equipment_type": {
+              "id": "number",
+              "name": "string",
+              "symbol": "string"
+            },
+            "equipment_marker_color": {
+              "id": "number",
+              "name": "string",
+              "symbol": "string"
+            },
+            "license_region_country": "object"
+          }
+        ]
       }
     },
     {
-      "equipment error": "Unauthorized"
+      "equipment count": 11
+    },
+    {
+      "equipment names": [
+        "2008 F250 (HV-020) → HV-020",
+        "2021 F250 (HV-001) → HV-001",
+        "2021 F250 (HV-005) → HV-005",
+        "2020 F350 (HV-002) → HV-002",
+        "2012 GMC 3500 Sand/Water Truck (HV-007) → HV-007",
+        "2011 F450-Sand/Water Truck (HV-004) → HV-004",
+        "2012 F150 (HV-006) → HV-006",
+        "2006 Dodge 2500 (HV-003) → HV-003",
+        "2013 GMC 1500 - Dumper Dog (HV-009) → HV-009",
+        "2013 GMC 1500 - 2 Door (HV-008) → HV-008",
+        "2015 GMC 2500 (HV-010) → HV-010"
+      ]
+    },
+    {
+      "metrics status": 200
+    },
+    {
+      "metrics shape": {
+        "equipment_metric": {
+          "odometer": {
+            "start": "number",
+            "end": "number"
+          },
+          "chronometer": {
+            "start": "number",
+            "end": "number"
+          }
+        }
+      }
+    },
+    {
+      "metrics sample": "{\"equipment_metric\":{\"odometer\":{\"start\":5437178,\"end\":5572912},\"chronometer\":{\"start\":1384963,\"end\":1406422}}}"
     }
   ]
 }
