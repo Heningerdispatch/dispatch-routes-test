@@ -1,22 +1,8 @@
 {
-  "at": "2026-12-17T02:52:49.423Z",
+  "at": "2026-12-17T02:55:02.052Z",
   "mode": "dry",
   "ok": false,
   "steps": [
-    {
-      "equipment status": 401
-    },
-    {
-      "equipment shape": {
-        "status_code": "string",
-        "error": "string"
-      }
-    },
-    {
-      "equipment error": {
-        "status_code": "string",
-        "error": "string"
-      }
-    }
+    "No GPS_EMAIL / GPS_PASSWORD secrets set"
   ]
 }
