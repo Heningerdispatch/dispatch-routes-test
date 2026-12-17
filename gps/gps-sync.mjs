@@ -38,6 +38,8 @@ async function signIn() {
   if (r.status === 401 && /device/i.test(JSON.stringify(b || ''))) { try { fs.unlinkSync(DEV_FILE); } catch (e) {} }   // a stale device: register a new one next run
   note('sign-in reply shape', shape(b)); if (r.status >= 300) note('sign-in message', b && (b.error || b.message || b.errors) || txt.slice(0, 200));
   note('session token found', !!TOKEN);
+  if (b && b.user) note('user status / role', { status: b.user.status && b.user.status.name, role: b.user.frontend_role && b.user.frontend_role.name, token_len: (b.user.token || '').length });
+  for (const path of ['/users/current_user', '/equipment/simplified_list', '/accounts']) { const t = await api(path); note('check ' + path, { status: t.status, msg: t.body && (t.body.error || t.body.message), shape: t.status === 200 ? shape(t.body) : undefined }); }
   return !!TOKEN;
 }
 async function api(path, params = {}) {
