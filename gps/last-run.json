@@ -1,8 +1,22 @@
 {
-  "at": "2026-12-17T02:55:02.052Z",
+  "at": "2026-12-17T03:02:06.546Z",
   "mode": "dry",
   "ok": false,
   "steps": [
-    "No GPS_EMAIL / GPS_PASSWORD secrets set"
+    {
+      "sign-in status": 401
+    },
+    {
+      "sign-in reply shape": {
+        "status_code": "string",
+        "error": "string"
+      }
+    },
+    {
+      "sign-in message": "Not a valid device token"
+    },
+    {
+      "session token found": false
+    }
   ]
 }
