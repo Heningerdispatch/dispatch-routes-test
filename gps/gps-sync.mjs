@@ -42,17 +42,15 @@ async function signIn() {
   note('sign-in reply shape', shape(b)); if (r.status >= 300) note('sign-in message', b && (b.error || b.message || b.errors) || txt.slice(0, 200));
   note('session token found', !!TOKEN);
   if (b && b.user) note('user status / role', { status: b.user.status && b.user.status.name, role: b.user.frontend_role && b.user.frontend_role.name, token_len: (b.user.token || '').length });
-  // Which token does GPS Police want in X-Auth-Token? Try each on current_user and keep the one that works.
-  const tries = [];
-  for (const [lab, tok] of [['user', TOKEN], ['device', DEVTOK]]) for (const how of ['header', 'q-token', 'q-auth_token', 'bearer', 'both']) tries.push([lab, tok, how]);
-  for (const [lab, tok, how] of tries) {
-    const u = new URL(BASE + '/users/current_user'); const h = { Accept: 'application/json', 'Locate-Accept-Language': 'en' };
-    if (how === 'header') h['X-Auth-Token'] = tok; if (how === 'q-token') u.searchParams.set('token', tok); if (how === 'q-auth_token') u.searchParams.set('auth_token', tok);
-    if (how === 'bearer') h.Authorization = 'Bearer ' + tok; if (how === 'both') { h['X-Auth-Token'] = TOKEN; h['X-Device-Token'] = DEVTOK; }
-    const r2 = await fetch(u, { headers: h }); let m = ''; try { const jb = await r2.json(); m = jb.error || jb.message || (jb.user ? 'user ok' : ''); } catch (e) {}
-    note(`current_user ${lab} ${how}`, `${r2.status} ${m}`); if (r2.status === 200) { note('WORKS', `${lab} ${how}`); AUTHHOW = how; TOKEN = tok; break; }
-  }
-  for (const path of ['/users/current_user', '/equipment/simplified_list', '/accounts']) { const t = await api(path); note('check ' + path, { status: t.status, msg: t.body && (t.body.error || t.body.message), shape: t.status === 200 ? shape(t.body) : undefined }); }
+  // The user token opens the account list; each account has its own token, which is the X-Auth-Token for data calls.
+  const ua = new URL(BASE + '/accounts'); ua.searchParams.set('token', TOKEN);
+  const ra = await fetch(ua, { headers: { Accept: 'application/json', 'Locate-Accept-Language': 'en' } }); let ab = null; try { ab = await ra.json(); } catch (e) {}
+  const accts = listOf(ab).length ? listOf(ab) : Array.isArray(ab?.accounts) ? ab.accounts : [];
+  note('accounts status', ra.status); note('accounts', accts.map(x => ({ name: x.name, default: x.default, hasToken: !!x.token })));
+  const acct = accts.find(x => x.default) || accts[0];
+  if (!acct || !acct.token) { note('no account token', ab && (ab.error || ab.message)); return false; }
+  TOKEN = acct.token;
+  const cu = await api('/users/current_user'); note('current_user with account token', cu.status);
   return !!TOKEN;
 }
 async function api(path, params = {}) {
