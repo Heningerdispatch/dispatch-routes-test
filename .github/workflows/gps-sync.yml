@@ -16,6 +16,8 @@ jobs:
       - name: Look at GPS Police
         env:
           GPS_TOKEN: ${{ secrets.GPS_TOKEN }}
+          GPS_EMAIL: ${{ secrets.GPS_EMAIL }}
+          GPS_PASSWORD: ${{ secrets.GPS_PASSWORD }}
           MODE: dry
         run: node gps/gps-sync.mjs
       - name: Save the summary

@@ -5,12 +5,26 @@
 import fs from 'node:fs';
 
 const BASE = 'https://locate.gpspolice.com/api/v1.3';
-const TOKEN = process.env.GPS_TOKEN || '';
+const APP_KEY = process.env.GPS_TOKEN || '';            // the Application Key: sent as the "device token" when signing in
+const EMAIL = process.env.GPS_EMAIL || '', PASS = process.env.GPS_PASSWORD || '';   // a GPS Police user just for this job
+let TOKEN = '';                                            // the session token sign-in gives back (X-Auth-Token)
 const MODE = (process.env.MODE || 'dry').toLowerCase();
 const out = { at: new Date().toISOString(), mode: MODE, ok: false, steps: [] };
 const note = (s, x) => { out.steps.push(x === undefined ? s : { [s]: x }); console.log(s, x === undefined ? '' : JSON.stringify(x).slice(0, 400)); };
 const save = () => fs.writeFileSync('gps/last-run.json', JSON.stringify(out, null, 2));
 
+// Sign in once per run: email + password + Application Key → session token. Nothing secret is logged.
+async function signIn() {
+  const r = await fetch(BASE + '/users/sign_in', { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'Locate-Accept-Language': 'en' }, body: JSON.stringify({ email: EMAIL, password: PASS, token: APP_KEY, mfa_supported: false }) });
+  const txt = await r.text(); let b = null; try { b = JSON.parse(txt); } catch (e) {}
+  note('sign-in status', r.status);
+  const hdr = r.headers.get('x-auth-token') || r.headers.get('authorization');
+  const find = o => { if (!o || typeof o !== 'object') return null; for (const [k, v] of Object.entries(o)) { if (/^(auth_token|x-auth-token|access_token|token|session_token|jwt)$/i.test(k) && typeof v === 'string' && v.length > 15) return v; if (v && typeof v === 'object') { const f = find(v); if (f) return f; } } return null; };
+  TOKEN = hdr || find(b) || '';
+  note('sign-in reply shape', shape(b)); if (r.status !== 200) note('sign-in message', b && (b.error || b.message || b.errors) || txt.slice(0, 200));
+  note('session token found', !!TOKEN);
+  return !!TOKEN;
+}
 async function api(path, params = {}) {
   const u = new URL(BASE + path);
   for (const [k, v] of Object.entries(params)) if (v != null) u.searchParams.set(k, v);
@@ -26,13 +40,15 @@ const unitOf = name => { const m = String(name || '').match(/\(([A-Z]{1,4}-?\d{1
 const num = v => v == null || v === '' ? null : isFinite(+v) ? +v : null;
 
 async function main() {
-  if (!TOKEN) { note('No GPS_TOKEN secret set'); return; }
+  if (!APP_KEY) { note('No GPS_TOKEN secret set'); return; }
+  if (!EMAIL || !PASS) { note('No GPS_EMAIL / GPS_PASSWORD secrets set'); return; }
+  if (!(await signIn())) return;
   // 1) equipment list
   const eq = []; let page = 1;
   for (; page <= 20; page++) {
     const r = await api('/equipment', { page, per_page: 100 });
     if (page === 1) note('equipment status', r.status), note('equipment shape', shape(r.body));
-    if (r.status !== 200) { note('equipment error', typeof r.body === 'string' ? r.body : shape(r.body)); return; }
+    if (r.status !== 200) { note('equipment error', typeof r.body === 'string' ? r.body : (r.body && (r.body.error || r.body.message)) || shape(r.body)); return; }
     const l = listOf(r.body); eq.push(...l); if (l.length < 100) break;
   }
   const units = eq.map(e => ({ id: e.id, name: e.name || e.title || e.label, unit: unitOf(e.name || e.title || e.label) }));
