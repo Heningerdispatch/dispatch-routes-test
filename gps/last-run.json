@@ -1,5 +1,5 @@
 {
-  "at": "2026-12-17T03:13:36.680Z",
+  "at": "2026-12-17T03:27:23.480Z",
   "mode": "dry",
   "ok": false,
   "steps": [
@@ -47,12 +47,12 @@
           "first_name": "string",
           "last_name": "string",
           "middle_name": "object",
-          "job_title": "object",
-          "phone_country_code": "object",
-          "phone_number": "object",
+          "job_title": "string",
+          "phone_country_code": "string",
+          "phone_number": "string",
           "twoway_forward": "boolean",
           "display_multi_account": "boolean",
-          "home_page_id": "object",
+          "home_page_id": "number",
           "telegram_chat_id": "object",
           "token": "string",
           "avatar": {
@@ -92,7 +92,7 @@
           "displaying_setting": {
             "id": "number",
             "notification_lang": "object",
-            "time_zone": "object",
+            "time_zone": "string",
             "use_monday_as_first_day_of_week": "object",
             "use_24_hours_clock": "object",
             "use_celsius_temperature": "object",
@@ -103,7 +103,12 @@
             "date_format": "object",
             "displaying_currency": "object"
           },
-          "home_page": "object",
+          "home_page": {
+            "id": "number",
+            "name": "string",
+            "symbol": "string",
+            "page_path": "string"
+          },
           "oauth_credentials": [
             "empty"
           ],
@@ -122,7 +127,7 @@
     {
       "user status / role": {
         "status": "Active",
-        "role": "Standard User w/Video access",
+        "role": "Admin",
         "token_len": 20
       }
     },
