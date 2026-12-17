@@ -222,7 +222,7 @@ const wireRows = root => { $$('[data-asset]', root).forEach(b => b.onclick = () 
 export function assetLabels(preset = []) {
   const L = A.list.filter(a => a.active !== false && a.unit && a.status !== 'Sold / retired').sort((a, b) => String(a.unit).localeCompare(String(b.unit), undefined, { numeric: true }));
   const ord = c => CATS.indexOf(c) + 1 || 99;
-  labelDialog(dlg, { title: '🏷️ QR labels for units', preset, foot: 'Each label’s QR code opens that unit in the crew app: pre-use, report a problem, update km/hours. Any phone camera can scan it.',
+  labelDialog(dlg, { title: '🏷️ QR labels for units', preset, backend: CX.backend, me, foot: 'Each label’s QR code opens that unit in the crew app: pre-use, report a problem, update km/hours. Any phone camera can scan it.',
     items: L.sort((a, b) => ord(a.cat) - ord(b.cat)).map(a => ({ id: a.id, group: a.cat || 'No category', big: a.unit, sub: assetLabel(a), link: unitLink(a.unit), foot: 'Scan for pre-use · report a problem' })) });
 }
 

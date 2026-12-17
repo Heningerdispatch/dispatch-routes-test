@@ -105,7 +105,7 @@ export function invTab(p) {
   $('#ivOut', p).onclick = () => useForm({});
   $('#ivCount', p).onclick = () => countForm();
   $('#ivRep', p).onclick = () => reportForm();
-  $('#ivLbl', p).onclick = () => labelDialog(dlg, { title: '🏷️ QR labels for bins', items: invItems().map(x => ({ id: x.id, group: x.cat || 'Other', big: x.name, sub: [x.partNo, x.loc].filter(Boolean).join(' · '), link: binLink(x.id), foot: 'Scan to take out or count' })),
+  $('#ivLbl', p).onclick = () => labelDialog(dlg, { title: '🏷️ QR labels for bins', backend: I.ctx.backend, me: () => I.ctx.me(), items: invItems().map(x => ({ id: x.id, group: x.cat || 'Other', big: x.name, sub: [x.partNo, x.loc].filter(Boolean).join(' · '), link: binLink(x.id), foot: 'Scan to take out or count' })),
     foot: 'Scanning a bin label opens that item: Take out in the crew app, the item in HL Office. Every 📷 Scan button in Inventory reads these labels too.' });
   $('#ivLow', p).onclick = () => { I.q = ''; I.cat = ''; lowView(); };
   const q = $('#ivQ', p); q.oninput = () => { I.q = q.value; const pos = q.selectionStart; invTab(p); const n = $('#ivQ', p); n.focus(); n.setSelectionRange(pos, pos); };
