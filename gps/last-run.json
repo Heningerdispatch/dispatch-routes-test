@@ -1,34 +1,16 @@
 {
-  "at": "2026-12-17T03:05:13.998Z",
+  "at": "2026-12-17T03:07:03.919Z",
   "mode": "dry",
   "ok": false,
   "steps": [
     {
-      "device create status": 201
-    },
-    {
-      "device reply shape": {
-        "api_device": {
-          "id": "number",
-          "title": "string",
-          "token": "string",
-          "detail": {
-            "app": "string",
-            "by": "string"
-          },
-          "api_application": {
-            "id": "number",
-            "title": "string",
-            "key": "string"
-          }
-        }
-      }
-    },
-    {
-      "device token found": true
+      "device": "reused"
     },
     {
       "sign-in status": 201
+    },
+    {
+      "session token from": "user.token"
     },
     {
       "sign-in reply shape": {
@@ -106,9 +88,6 @@
           }
         }
       }
-    },
-    {
-      "sign-in message": "{\"user\":{\"id\":84771,\"email\":\"gps-api@heningerlandscaping.com\",\"first_name\":\"HL\",\"last_name\":\"App\",\"middle_name\":null,\"job_title\":null,\"phone_country_code\":null,\"phone_number\":null,\"twoway_forward\":fal"
     },
     {
       "session token found": true
