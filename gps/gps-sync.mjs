@@ -81,7 +81,8 @@ async function main() {
     if (r.status !== 200) { note('equipment error', typeof r.body === 'string' ? r.body : (r.body && (r.body.error || r.body.message)) || shape(r.body)); return; }
     const l = listOf(r.body); eq.push(...l); if (l.length < 100) break;
   }
-  const units = eq.map(e => ({ id: e.id, name: e.name || e.title || e.label, unit: unitOf(e.name || e.title || e.label) }));
+  const units = eq.map(e => ({ id: e.id, name: e.name || e.title || e.label, unit: unitOf(e.name || e.title || e.label), odo: num(e.current_odometer), chrono: num(e.current_chronometer) }));
+  note('current readings (raw)', units.map(u => `${u.unit}: odo ${u.odo} · chrono ${u.chrono}`));
   note('equipment count', units.length);
   note('equipment names', units.map(u => `${u.name} → ${u.unit || '?'}`));
   // 2) metrics (odometer, engine hours) for today, first few units in dry mode to learn the shape
