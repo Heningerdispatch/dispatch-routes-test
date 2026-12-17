@@ -1,5 +1,5 @@
 {
-  "at": "2026-12-17T03:30:18.980Z",
+  "at": "2026-12-17T03:32:05.236Z",
   "mode": "dry",
   "ok": true,
   "steps": [
@@ -208,6 +208,21 @@
           }
         ]
       }
+    },
+    {
+      "current readings (raw)": [
+        "HV-020: odo 5572912 · chrono 1406422",
+        "HV-001: odo 16991040 · chrono 3690567",
+        "HV-005: odo 46493500 · chrono 7833168",
+        "HV-002: odo 33544599 · chrono 4956816",
+        "HV-007: odo 2490632 · chrono 633624",
+        "HV-004: odo 30193137 · chrono 5412171",
+        "HV-006: odo 32012716 · chrono 6382074",
+        "HV-003: odo 23287516 · chrono 14692188",
+        "HV-009: odo 37373111 · chrono 8179936",
+        "HV-008: odo 26029465 · chrono 6075003",
+        "HV-010: odo 31336148 · chrono 8514282"
+      ]
     },
     {
       "equipment count": 11
