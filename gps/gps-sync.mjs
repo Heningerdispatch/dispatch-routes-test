@@ -13,14 +13,28 @@ const out = { at: new Date().toISOString(), mode: MODE, ok: false, steps: [] };
 const note = (s, x) => { out.steps.push(x === undefined ? s : { [s]: x }); console.log(s, x === undefined ? '' : JSON.stringify(x).slice(0, 400)); };
 const save = () => fs.writeFileSync('gps/last-run.json', JSON.stringify(out, null, 2));
 
-// Sign in once per run: email + password + Application Key → session token. Nothing secret is logged.
+// GPS Police signs in a "device": registered once with the Application Key, its device token is kept in GitHub's
+// private job cache (.gps-device, never committed or printed) and reused every run.
+const DEV_FILE = '.gps-device';
+async function deviceToken() {
+  try { const t = fs.readFileSync(DEV_FILE, 'utf8').trim(); if (t) { note('device', 'reused'); return t; } } catch (e) {}
+  const r = await fetch(BASE + '/api_devices', { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'Locate-Accept-Language': 'en' }, body: JSON.stringify({ title: 'HL App sync (GitHub)', application_key: APP_KEY, detail: { app: 'HL app', by: 'gps-sync' } }) });
+  const txt = await r.text(); let b = null; try { b = JSON.parse(txt); } catch (e) {}
+  note('device create status', r.status); note('device reply shape', shape(b));
+  if (r.status >= 300) { note('device message', b && (b.error || b.message || b.errors) || txt.slice(0, 200)); return ''; }
+  const find = o => { if (!o || typeof o !== 'object') return null; for (const [k, v] of Object.entries(o)) { if (/^(token|device_token|access_token|key)$/i.test(k) && typeof v === 'string' && v.length > 10) return v; if (v && typeof v === 'object') { const f = find(v); if (f) return f; } } return null; };
+  const t = find(b) || ''; if (t) fs.writeFileSync(DEV_FILE, t); note('device token found', !!t); return t;
+}
+// Sign in once per run: email + password + the device token → session token. Nothing secret is logged.
 async function signIn() {
-  const r = await fetch(BASE + '/users/sign_in', { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'Locate-Accept-Language': 'en' }, body: JSON.stringify({ email: EMAIL, password: PASS, token: APP_KEY, mfa_supported: false }) });
+  const DEV = await deviceToken(); if (!DEV) return false;
+  const r = await fetch(BASE + '/users/sign_in', { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'Locate-Accept-Language': 'en' }, body: JSON.stringify({ email: EMAIL, password: PASS, token: DEV, mfa_supported: false }) });
   const txt = await r.text(); let b = null; try { b = JSON.parse(txt); } catch (e) {}
   note('sign-in status', r.status);
   const hdr = r.headers.get('x-auth-token') || r.headers.get('authorization');
   const find = o => { if (!o || typeof o !== 'object') return null; for (const [k, v] of Object.entries(o)) { if (/^(auth_token|x-auth-token|access_token|token|session_token|jwt)$/i.test(k) && typeof v === 'string' && v.length > 15) return v; if (v && typeof v === 'object') { const f = find(v); if (f) return f; } } return null; };
   TOKEN = hdr || find(b) || '';
+  if (r.status === 401 && /device/i.test(JSON.stringify(b || ''))) { try { fs.unlinkSync(DEV_FILE); } catch (e) {} }   // a stale device: register a new one next run
   note('sign-in reply shape', shape(b)); if (r.status !== 200) note('sign-in message', b && (b.error || b.message || b.errors) || txt.slice(0, 200));
   note('session token found', !!TOKEN);
   return !!TOKEN;
