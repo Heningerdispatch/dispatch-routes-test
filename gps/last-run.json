@@ -1,22 +1,129 @@
 {
-  "at": "2026-12-17T03:02:06.546Z",
+  "at": "2026-12-17T03:05:13.998Z",
   "mode": "dry",
   "ok": false,
   "steps": [
     {
-      "sign-in status": 401
+      "device create status": 201
+    },
+    {
+      "device reply shape": {
+        "api_device": {
+          "id": "number",
+          "title": "string",
+          "token": "string",
+          "detail": {
+            "app": "string",
+            "by": "string"
+          },
+          "api_application": {
+            "id": "number",
+            "title": "string",
+            "key": "string"
+          }
+        }
+      }
+    },
+    {
+      "device token found": true
+    },
+    {
+      "sign-in status": 201
     },
     {
       "sign-in reply shape": {
+        "user": {
+          "id": "number",
+          "email": "string",
+          "first_name": "string",
+          "last_name": "string",
+          "middle_name": "object",
+          "job_title": "object",
+          "phone_country_code": "object",
+          "phone_number": "object",
+          "twoway_forward": "boolean",
+          "display_multi_account": "boolean",
+          "home_page_id": "object",
+          "telegram_chat_id": "object",
+          "token": "string",
+          "avatar": {
+            "url": "string",
+            "versions": [
+              "object"
+            ]
+          },
+          "status": {
+            "id": "number",
+            "name": "string",
+            "symbol": "string"
+          },
+          "user_map_setting": {
+            "id": "number",
+            "map_landmarks": "boolean",
+            "map_landmark_labels": "boolean",
+            "map_equipment_labels": "boolean",
+            "map_landmark_cluster": "boolean",
+            "map_equipment_cluster": "boolean",
+            "map_traffic": "boolean",
+            "map_events": "boolean",
+            "map_township": "boolean",
+            "map_geofences": "object",
+            "map_township_hovering": "boolean",
+            "map_skybase": "object",
+            "smart_following": "boolean",
+            "map_type": "string",
+            "working_area": "boolean",
+            "charts": "boolean",
+            "show_only_pinned_equipment": "boolean",
+            "map_assets": "boolean",
+            "map_asset_labels": "boolean",
+            "map_asset_cluster": "boolean",
+            "map_equipment": "boolean"
+          },
+          "displaying_setting": {
+            "id": "number",
+            "notification_lang": "object",
+            "time_zone": "object",
+            "use_monday_as_first_day_of_week": "object",
+            "use_24_hours_clock": "object",
+            "use_celsius_temperature": "object",
+            "use_imperial_measurement": "object",
+            "fuel_price": "object",
+            "tire_pressure_unit": "object",
+            "fuel_consumption_rate_format": "object",
+            "date_format": "object",
+            "displaying_currency": "object"
+          },
+          "home_page": "object",
+          "oauth_credentials": [
+            "empty"
+          ],
+          "frontend_role": {
+            "id": "number",
+            "name": "string",
+            "symbol": "string",
+            "account_id": "object"
+          }
+        }
+      }
+    },
+    {
+      "sign-in message": "{\"user\":{\"id\":84771,\"email\":\"gps-api@heningerlandscaping.com\",\"first_name\":\"HL\",\"last_name\":\"App\",\"middle_name\":null,\"job_title\":null,\"phone_country_code\":null,\"phone_number\":null,\"twoway_forward\":fal"
+    },
+    {
+      "session token found": true
+    },
+    {
+      "equipment status": 401
+    },
+    {
+      "equipment shape": {
         "status_code": "string",
         "error": "string"
       }
     },
     {
-      "sign-in message": "Not a valid device token"
-    },
-    {
-      "session token found": false
+      "equipment error": "Unauthorized"
     }
   ]
 }
