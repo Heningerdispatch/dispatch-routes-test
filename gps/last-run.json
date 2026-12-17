@@ -1,5 +1,5 @@
 {
-  "at": "2026-12-17T03:11:59.436Z",
+  "at": "2026-12-17T03:13:36.680Z",
   "mode": "dry",
   "ok": false,
   "steps": [
@@ -127,10 +127,34 @@
       }
     },
     {
-      "current_user with user token": 401
+      "current_user user header": "401 Unauthorized"
     },
     {
-      "current_user with device token": 401
+      "current_user user q-token": "401 Unauthorized"
+    },
+    {
+      "current_user user q-auth_token": "401 Unauthorized"
+    },
+    {
+      "current_user user bearer": "401 Unauthorized"
+    },
+    {
+      "current_user user both": "401 Unauthorized"
+    },
+    {
+      "current_user device header": "401 Unauthorized"
+    },
+    {
+      "current_user device q-token": "401 Unauthorized"
+    },
+    {
+      "current_user device q-auth_token": "401 Unauthorized"
+    },
+    {
+      "current_user device bearer": "401 Unauthorized"
+    },
+    {
+      "current_user device both": "401 Unauthorized"
     },
     {
       "check /users/current_user": {
