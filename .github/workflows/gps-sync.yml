@@ -1,0 +1,24 @@
+name: GPS sync (dry run)
+# Looks at GPS Police with the GPS_TOKEN secret and saves a summary (no keys) to gps/last-run.json.
+on:
+  workflow_dispatch:
+  push:
+    paths: ['gps/run-now.txt']
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '20' }
+      - name: Look at GPS Police
+        env:
+          GPS_TOKEN: ${{ secrets.GPS_TOKEN }}
+          MODE: dry
+        run: node gps/gps-sync.mjs
+      - name: Save the summary
+        run: |
+          git config user.name "gps-sync"; git config user.email "gps-sync@users.noreply.github.com"
+          git add gps/last-run.json && git commit -m "GPS dry run summary" && git push || echo "nothing to save"
