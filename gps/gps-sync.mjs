@@ -7,7 +7,7 @@ import fs from 'node:fs';
 const BASE = 'https://locate.gpspolice.com/api/v1.3';
 const APP_KEY = process.env.GPS_TOKEN || '';            // the Application Key: sent as the "device token" when signing in
 const EMAIL = process.env.GPS_EMAIL || '', PASS = process.env.GPS_PASSWORD || '';   // a GPS Police user just for this job
-let TOKEN = '', SETCOOKIE = '', DEVTOK = '';                                            // the session token sign-in gives back (X-Auth-Token)
+let TOKEN = '', SETCOOKIE = '', DEVTOK = '', AUTHHOW = 'header';                                            // the session token sign-in gives back (X-Auth-Token)
 const MODE = (process.env.MODE || 'dry').toLowerCase();
 const out = { at: new Date().toISOString(), mode: MODE, ok: false, steps: [] };
 const note = (s, x) => { out.steps.push(x === undefined ? s : { [s]: x }); console.log(s, x === undefined ? '' : JSON.stringify(x).slice(0, 400)); };
@@ -43,9 +43,14 @@ async function signIn() {
   note('session token found', !!TOKEN);
   if (b && b.user) note('user status / role', { status: b.user.status && b.user.status.name, role: b.user.frontend_role && b.user.frontend_role.name, token_len: (b.user.token || '').length });
   // Which token does GPS Police want in X-Auth-Token? Try each on current_user and keep the one that works.
-  for (const [lab, tok] of [['user token', TOKEN], ['device token', DEVTOK]]) {
-    const r2 = await fetch(BASE + '/users/current_user', { headers: { 'X-Auth-Token': tok, Accept: 'application/json', 'Locate-Accept-Language': 'en' } });
-    note('current_user with ' + lab, r2.status); if (r2.status === 200) { TOKEN = tok; break; }
+  const tries = [];
+  for (const [lab, tok] of [['user', TOKEN], ['device', DEVTOK]]) for (const how of ['header', 'q-token', 'q-auth_token', 'bearer', 'both']) tries.push([lab, tok, how]);
+  for (const [lab, tok, how] of tries) {
+    const u = new URL(BASE + '/users/current_user'); const h = { Accept: 'application/json', 'Locate-Accept-Language': 'en' };
+    if (how === 'header') h['X-Auth-Token'] = tok; if (how === 'q-token') u.searchParams.set('token', tok); if (how === 'q-auth_token') u.searchParams.set('auth_token', tok);
+    if (how === 'bearer') h.Authorization = 'Bearer ' + tok; if (how === 'both') { h['X-Auth-Token'] = TOKEN; h['X-Device-Token'] = DEVTOK; }
+    const r2 = await fetch(u, { headers: h }); let m = ''; try { const jb = await r2.json(); m = jb.error || jb.message || (jb.user ? 'user ok' : ''); } catch (e) {}
+    note(`current_user ${lab} ${how}`, `${r2.status} ${m}`); if (r2.status === 200) { note('WORKS', `${lab} ${how}`); AUTHHOW = how; TOKEN = tok; break; }
   }
   for (const path of ['/users/current_user', '/equipment/simplified_list', '/accounts']) { const t = await api(path); note('check ' + path, { status: t.status, msg: t.body && (t.body.error || t.body.message), shape: t.status === 200 ? shape(t.body) : undefined }); }
   return !!TOKEN;
