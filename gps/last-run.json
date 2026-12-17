@@ -1,5 +1,5 @@
 {
-  "at": "2026-12-17T03:07:03.919Z",
+  "at": "2026-12-17T03:08:49.772Z",
   "mode": "dry",
   "ok": false,
   "steps": [
@@ -91,6 +91,31 @@
     },
     {
       "session token found": true
+    },
+    {
+      "user status / role": {
+        "status": "Active",
+        "role": "Standard User w/Video access",
+        "token_len": 20
+      }
+    },
+    {
+      "check /users/current_user": {
+        "status": 401,
+        "msg": "Unauthorized"
+      }
+    },
+    {
+      "check /equipment/simplified_list": {
+        "status": 401,
+        "msg": "Unauthorized"
+      }
+    },
+    {
+      "check /accounts": {
+        "status": 400,
+        "msg": "token is missing"
+      }
     },
     {
       "equipment status": 401
