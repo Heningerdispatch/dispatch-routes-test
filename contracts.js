@@ -532,9 +532,19 @@ function editOneOff(o, want) {
   // Client → their sites (+ add new) → job code.
   const clSel = $('#ooCl'), sSel = $('#ooS'), jIn = $('#ooJ'), msg = $('#ooJMsg');
   const curClient = () => clSel.value === NEW ? $('#ooClN').value.trim() : clSel.value;
-  const fillSites = keep => { const cl = curClient(), L = cl ? clientSites(cl) : [];
+  // The client's sites: sites they own (also a close name: "Avenue" finds "Avenue Living"), and sites on their contracts.
+  // Then every other site on a route, then the rest of the Address Book, so there's always something to pick.
+  const near = (a, b) => { a = lc(a).replace(/[^a-z0-9 ]/g, '').trim(); b = lc(b).replace(/[^a-z0-9 ]/g, '').trim(); return !!a && !!b && (a === b || a.startsWith(b + ' ') || b.startsWith(a + ' ')); };
+  const sitesFor = cl => { if (!cl) return { mine: [], route: [], rest: [] };
+    const cids = new Set(C.list.filter(c => near(c.customer, cl)).flatMap(c => c.siteIds || []));
+    const mine = sites.filter(st => near(st.owner, cl) || cids.has(st.id));
+    const onR = new Set(((CX.routes && CX.routes()) || []).flatMap(r => (r.stops || []).map(x => x.siteId)));
+    const route = sites.filter(st => !mine.includes(st) && onR.has(st.id)), rest = sites.filter(st => !mine.includes(st) && !onR.has(st.id));
+    return { mine, route, rest }; };
+  const fillSites = keep => { const cl = curClient(), G = sitesFor(cl), L = G.mine;
     const pick = keep != null ? keep : (s0 ? s0.id : (o.name || o.addr) && !s0 && !isNew ? NEW : '');
-    sSel.innerHTML = `<option value="">${cl ? (L.length ? 'Pick the site…' : 'No sites for this client yet') : 'Pick the client first'}</option>${L.map(st => `<option value="${esc(st.id)}" ${st.id === pick ? 'selected' : ''}>${esc(st.name)}${siteAddr(st) ? ' · ' + esc(siteAddr(st)) : ''}${st.jobCode ? ' · ' + esc(st.jobCode) : ''}</option>`).join('')}${s0 && !L.some(st => st.id === s0.id) ? `<option value="${esc(s0.id)}" ${pick === s0.id ? 'selected' : ''}>${esc(s0.name)} · ${esc(s0.jobCode || '')}</option>` : ''}<option value="${NEW}" ${pick === NEW ? 'selected' : ''}>＋ Add a new site / address…</option>`;
+    const opt = st => `<option value="${esc(st.id)}" ${st.id === pick ? 'selected' : ''}>${esc(st.name)}${siteAddr(st) ? ' · ' + esc(siteAddr(st)) : ''}${st.jobCode ? ' · ' + esc(st.jobCode) : ''}${G.mine.includes(st) || !st.owner ? '' : ' (' + esc(st.owner) + ')'}</option>`;
+    sSel.innerHTML = `<option value="">${cl ? (L.length ? 'Pick the site…' : 'Pick the site (none listed under this client yet)…') : 'Pick the client first'}</option>${L.length ? `<optgroup label="${esc(cl)}’s sites">${L.map(opt).join('')}</optgroup>` : ''}${G.route.length ? `<optgroup label="Other sites on routes">${G.route.map(opt).join('')}</optgroup>` : ''}${G.rest.length ? `<optgroup label="Rest of the Address Book">${G.rest.map(opt).join('')}</optgroup>` : ''}${s0 && !sites.some(st => st.id === s0.id) ? `<option value="${esc(s0.id)}" ${pick === s0.id ? 'selected' : ''}>${esc(s0.name)} · ${esc(s0.jobCode || '')}</option>` : ''}<option value="${NEW}" ${pick === NEW ? 'selected' : ''}>＋ Add a new site / address…</option>`;
     sSel.disabled = !cl; onSite(); };
   let moved = false;   // an imported job named with its work ("Wajax power sanding and winter…"): linking a site moves that old name into the Description, once
   const onSite = () => { const v = sSel.value, st = CX.sites()[v];
