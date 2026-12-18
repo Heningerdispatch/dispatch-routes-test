@@ -489,7 +489,7 @@ function editOneOff(o, want) {
   const po0 = client0 && CI.poNeed(client0);   // the customer wants a PO # on every invoice (set on their Customers page)
   const d = CX.dialog(isNew ? 'New job' : 'Job', `${po0 ? `<div class="banner warn small" style="margin-bottom:8px">🧾 <b>${esc(client0)} needs a PO # on every invoice.</b>${po0.note ? ' ' + esc(po0.note) : ''}</div>` : ''}<label class="f">Client</label><select id="ooCl"><option value="">Pick the client…</option>${clientNames().map(n => `<option ${lc(n) === lc(client0) ? 'selected' : ''}>${esc(n)}</option>`).join('')}${client0 && !clientNames().some(n => lc(n) === lc(client0)) ? `<option selected>${esc(client0)}</option>` : ''}<option value="${NEW}">＋ Add a new client…</option></select>
     <input id="ooClN" placeholder="New client name (e.g. Advent)" style="margin-top:6px" hidden>
-    <label class="f">Property / site</label><select id="ooS"></select>
+    <label class="f">Property / site</label><input id="ooSF" type="search" placeholder="🔍 Find any site in the Address Book (name, address or job code)" autocomplete="off"><div id="ooSFR" style="display:grid;gap:4px;margin:4px 0"></div><select id="ooS"></select>
     <div id="ooNewBox" style="border-left:3px solid var(--accent);padding-left:10px;margin-top:6px" hidden><div class="small muted">A new site goes into the Address Book with its own job code.</div>
       <label class="f">Site name<input id="ooN" value="${esc(o.name)}" placeholder="e.g. 39 Technology Way SE"></label>
       <label class="f">Address<input id="ooA" value="${esc(o.addr || '')}" placeholder="e.g. 27 Durum Dr, Wheatland County"></label></div>
@@ -536,9 +536,12 @@ function editOneOff(o, want) {
     const pick = keep != null ? keep : (s0 ? s0.id : (o.name || o.addr) && !s0 && !isNew ? NEW : '');
     sSel.innerHTML = `<option value="">${cl ? (L.length ? 'Pick the site…' : 'No sites for this client yet') : 'Pick the client first'}</option>${L.map(st => `<option value="${esc(st.id)}" ${st.id === pick ? 'selected' : ''}>${esc(st.name)}${siteAddr(st) ? ' · ' + esc(siteAddr(st)) : ''}${st.jobCode ? ' · ' + esc(st.jobCode) : ''}</option>`).join('')}${s0 && !L.some(st => st.id === s0.id) ? `<option value="${esc(s0.id)}" ${pick === s0.id ? 'selected' : ''}>${esc(s0.name)} · ${esc(s0.jobCode || '')}</option>` : ''}<option value="${NEW}" ${pick === NEW ? 'selected' : ''}>＋ Add a new site / address…</option>`;
     sSel.disabled = !cl; onSite(); };
+  let moved = false;   // an imported job named with its work ("Wajax power sanding and winter…"): linking a site moves that old name into the Description, once
   const onSite = () => { const v = sSel.value, st = CX.sites()[v];
     $("#ooNewBox").hidden = v !== NEW;
-    if (st) { $('#ooPicked').innerHTML = `📍 ${esc(siteAddr(st) || 'No address on this site yet')}`; if (!jIn.dataset.typed) jIn.value = st.jobCode || ''; }
+    if (st) { const dd = $('#ooD'), old = String(o.name || '').trim();
+      if (!moved && !o.siteId && old && lc(old) !== lc(st.name) && !lc(dd.value).includes(lc(old))) { dd.value = old + (dd.value.trim() ? '\n' + dd.value : ''); moved = true; }
+      $('#ooPicked').innerHTML = `📍 ${esc(siteAddr(st) || 'No address on this site yet')}${moved ? `<div class="small" style="color:#1e7b45">The old name “${esc(old)}” is now in the Description below. Change it there if you like.</div>` : ''}`; if (!jIn.dataset.typed) jIn.value = st.jobCode || ''; }
     else { $('#ooPicked').innerHTML = ''; if (v === NEW && !jIn.dataset.typed && curClient() && (!jIn.value || codeSite(jIn.value))) jIn.value = nextJobCode(curClient()); }
     codeMsg(); };
   const codeMsg = () => { const c = jIn.value.trim().toUpperCase(), hit = c && codeSite(c), v = sSel.value;
@@ -548,6 +551,15 @@ function editOneOff(o, want) {
   clSel.onchange = () => { $('#ooClN').hidden = clSel.value !== NEW; jIn.dataset.typed = ''; fillSites(''); };
   $('#ooClN').oninput = () => { if (sSel.value === NEW && !jIn.dataset.typed) jIn.value = nextJobCode(curClient()); fillSites(sSel.value || NEW); };
   sSel.onchange = onSite; jIn.oninput = () => { jIn.dataset.typed = '1'; codeMsg(); };
+  // 🔍 Find any site: picks the site and its owner as the client (the client list only shows that client's sites).
+  const sf = $('#ooSF'), sfr = $('#ooSFR');
+  sf.oninput = () => { const w = lc(sf.value).split(/\s+/).filter(Boolean); if (!w.length) { sfr.innerHTML = ''; return; }
+    const hits = sites.filter(st => w.every(t => lc([st.name, st.owner, siteAddr(st), st.jobCode].join(' ')).includes(t))).slice(0, 8);
+    sfr.innerHTML = hits.map(st => `<button type="button" class="btn sm" data-sfp="${esc(st.id)}" style="text-align:left;justify-content:flex-start"><b>${esc(st.name)}</b>&nbsp;<span class="small muted">${esc([st.owner, siteAddr(st), st.jobCode].filter(Boolean).join(' · '))}</span></button>`).join('') || '<div class="small muted">No site matches. Pick the client below and “+ New site” to add one.</div>';
+    $$('[data-sfp]', sfr).forEach(b => b.onclick = () => { const st = CX.sites()[b.dataset.sfp]; if (!st) return; const ow = String(st.owner || '').trim();
+      if (ow) { let opt = [...clSel.options].find(x => lc(x.value) === lc(ow)); if (!opt) { opt = new Option(ow, ow); clSel.insertBefore(opt, clSel.options[1] || null); } clSel.value = opt.value; $('#ooClN').hidden = true; }
+      jIn.dataset.typed = ''; fillSites(st.id); if (sSel.value !== st.id) { sSel.insertAdjacentHTML('beforeend', `<option value="${esc(st.id)}">${esc(st.name)}</option>`); sSel.value = st.id; sSel.disabled = false; onSite(); }
+      sf.value = ''; sfr.innerHTML = ''; }); };
   fillSites(null);
   // Invoiced jobs are locked (Jody can still change them). A fix after invoicing goes through “Needs a correction”.
   if (!isNew && o.bill && !jody()) {
