@@ -24,7 +24,7 @@ const E = { list: [], cfg: null, sel: null, f: 'open', q: '' };
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const dLong = k => k ? new Date(k + 'T12:00').toLocaleDateString('en-CA', { month: 'short', day: 'numeric', year: 'numeric' }) : '';
 const money = n => (n < 0 ? '-$' : '$') + Math.abs(Math.round((n || 0) * 100) / 100).toLocaleString('en-CA', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const num = (n, d = 2) => (Math.round((+n || 0) * 10 ** d) / 10 ** d).toLocaleString('en-CA');
+const num = (n, d = 2) => (Math.round((+n || 0) * 10 ** d) / 10 ** d).toLocaleString('en-CA', { maximumFractionDigits: d });
 const nid = () => Math.random().toString(36).slice(2, 9);
 const r2 = n => Math.round(n * 100) / 100;
 
@@ -270,7 +270,7 @@ function addTake(est, t) { const tk = { id: nid(), ...t, val: Math.round(t.val *
 function itemForm(est, S, it) {
   const c = ratesOf(est), isNew = !it; it = it ? JSON.parse(JSON.stringify(it)) : { id: nid(), desc: '', unit: 'each', qty: 1, lab: [], eq: [], mat: [], sub: 0, crew: '', crewH: 0, wt: '' };
   const row = (kind, x, i) => { const list = kind === 'lab' ? c.labour : kind === 'eq' ? c.equip : c.mats, key = kind === 'mat' ? 'q' : 'h';
-    return `<div class="row" style="gap:6px;margin:3px 0"><select data-cr="${kind}|${i}" style="flex:1">${list.map(o => `<option value="${o.id}" ${o.id === x.r ? 'selected' : ''}>${esc(o.name)}${kind === 'mat' ? ` (${esc(o.unit)})` : ''}</option>`).join('')}</select><input type="number" step="any" data-cq="${kind}|${i}" value="${esc(x[key])}" style="width:90px" aria-label="${kind === 'mat' ? 'Quantity' : 'Hours'} per unit"><span class="small muted">${kind === 'mat' ? 'per unit' : 'h per unit'}</span><button class="link small" type="button" data-cx="${kind}|${i}">✕</button></div>`; };
+    return `<div class="row" style="gap:6px;margin:3px 0"><select data-cr="${kind}|${i}" style="flex:1">${list.map(o => `<option value="${o.id}" ${o.id === x.r ? 'selected' : ''}>${esc(o.name)}${kind === 'mat' ? ` (${esc(o.unit)})` : ''}</option>`).join('')}</select><input type="number" step="any" data-cq="${kind}|${i}" value="${esc(x[key])}" style="width:90px" aria-label="${kind === 'mat' ? 'Quantity' : 'Hours'} per unit"><span class="small muted">${kind === 'mat' ? 'per unit' : 'h per unit'}</span>${kind === 'mat' ? '' : `<span class="small muted">or</span><input type="number" step="any" data-cph="${kind}|${i}" value="${+x.h > 0 ? Math.round(1 / x.h * 10) / 10 : ''}" style="width:80px" aria-label="Units an hour"><span class="small muted">per hour</span>`}<button class="link small" type="button" data-cx="${kind}|${i}">✕</button></div>`; };
   const body = () => `<label class="f" for="ifD">Description (shows on the quote)</label><input id="ifD" value="${esc(it.desc)}">
     <div class="two"><div><label class="f" for="ifU">Unit</label><select id="ifU">${UNITS.map(u => `<option ${it.unit === u ? 'selected' : ''}>${u}</option>`).join('')}</select></div><div><label class="f" for="ifW">Work type (markup)</label><select id="ifW"><option value="">Same as the section (${esc(S.wt)})</option>${WORK.map(w => `<option ${it.wt === w ? 'selected' : ''}>${esc(w)}</option>`).join('')}</select></div></div>
     <h4 style="margin:10px 0 2px">Labour</h4>${it.lab.map((x, i) => row('lab', x, i)).join('')}<button class="link small" type="button" data-ca="lab">+ labour</button>
@@ -282,6 +282,9 @@ function itemForm(est, S, it) {
   const read = () => { it.desc = $('#ifD').value.trim(); it.unit = $('#ifU').value; it.wt = $('#ifW').value; it.crew = $('#ifCr').value; it.crewH = +$('#ifCh').value || 0; it.sub = +$('#ifS').value || 0;
     $$('[data-cr]').forEach(s => { const [k, i] = s.dataset.cr.split('|'); it[k][+i].r = s.value; }); $$('[data-cq]').forEach(s => { const [k, i] = s.dataset.cq.split('|'); it[k][+i][k === 'mat' ? 'q' : 'h'] = +s.value || 0; }); };
   const wire = d => {
+    // "120 per hour" ⇄ 0.0083 h per unit: type whichever is easier, the other follows
+    $$('[data-cph]').forEach(i => i.oninput = () => { const v = +i.value, h = $(`[data-cq="${i.dataset.cph}"]`); if (h && v > 0) h.value = Math.round(1 / v * 10000) / 10000; });
+    $$('[data-cq]').forEach(i => { if (i.dataset.cq.startsWith('mat')) return; i.addEventListener('input', () => { const p = $(`[data-cph="${i.dataset.cq}"]`), v = +i.value; if (p) p.value = v > 0 ? Math.round(1 / v * 10) / 10 : ''; }); });
     $$('[data-ca]').forEach(b => b.onclick = () => { read(); const k = b.dataset.ca, list = k === 'lab' ? c.labour : k === 'eq' ? c.equip : c.mats; it[k].push({ r: list[0].id, [k === 'mat' ? 'q' : 'h']: 0 }); $('#dlgB').innerHTML = body(); wire(d); });
     $$('[data-cx]').forEach(b => b.onclick = () => { read(); const [k, i] = b.dataset.cx.split('|'); it[k].splice(+i, 1); $('#dlgB').innerHTML = body(); wire(d); });
   };
@@ -315,7 +318,14 @@ function mathView(est, sid, iid) {
   const S = est.sections.find(x => x.id === sid), it = S && S.items.find(x => x.id === iid); if (!it) return;
   const c = ratesOf(est), lk = locked(est), q = +it.qty || 0, tk = it.take && (est.takeoffs || []).find(t => t.id === it.take), k = itemCost(it, c);
   const wt = it.wt || S.wt, T = estTotals(est), row = T.secs.find(x => x.s.id === sid).items.find(x => x.it.id === iid);
-  const pace = h => (+h > 0 && 1 / +h >= 1) ? ` <span class="small muted">(1 ÷ ${num(h, 3)} = about ${num(1 / +h, 1 / +h >= 10 ? 0 : 1)} ${esc(it.unit)} an hour)</span>` : '';
+  // Where an hours number comes from: the assembly it was added from (a starting sample until someone changes it), or changed on this line.
+  const asm = it.asm && cfg().asm.find(a => a.id === it.asm), samp = it.asm && (DEF.asm || []).find(a => a.id === it.asm);
+  const srcOf = (kind, x) => { if (!asm) return ''; const ah = ((asm[kind] || []).find(y => y.r === x.r) || {}).h, sh = samp && ((samp[kind] || []).find(y => y.r === x.r) || {}).h;
+    if (ah == null) return `<br><span class="small muted">added on this line</span>`;
+    if (Math.abs(+ah - +x.h) > 1e-9) return `<br><span class="small muted">changed on this line (the assembly <i>${esc(asm.name)}</i> says ${num(ah, 4)})</span>`;
+    return `<br><span class="small muted">from the assembly <i>${esc(asm.name)}</i>${sh != null && Math.abs(+sh - +ah) < 1e-9 ? ' · <b style="color:#9a6700">sample number, not yet checked</b>' : ''}</span>`; };
+  const spd = (kind, idx, h) => lk ? `${num(h, +h < 0.01 ? 4 : 3)} h` : `<button type="button" class="link" data-ms="${kind}|${idx}" style="padding:0;font-weight:700">${num(h, +h < 0.01 ? 4 : 3)} h</button>`;
+  const pace = h => (+h > 0 && 1 / +h >= 1) ? ` <span class="small muted">(1 ÷ ${num(h, +h < 0.01 ? 4 : 3)} = about ${num(1 / +h, 1 / +h >= 10 ? 0 : 1)} ${esc(it.unit)} an hour)</span>` : '';
   const n = (v, d = 2) => num(v, d), m = money, step = (txt, res, cls = '') => `<tr class="${cls}"><td>${txt}</td><td class="n">${res}</td></tr>`;
   const rl = (kind, id, txt, own) => lk ? `<b>${txt}</b>` : `<button type="button" class="link" data-mr="${kind}|${esc(id)}" style="padding:0;font-weight:700">${txt}</button>${own ? ' <span class="tag amber" style="font-size:10px">this estimate</span>' : ''}`;
   const src = tk ? `${{ map: '🛰 traced on the map', pdf: '📐 measured on the plans', typed: '⌨️ typed in' }[tk.src] || 'takeoff'}: <b>${esc(tk.name)}</b>` : 'typed on the line';
@@ -326,9 +336,9 @@ function mathView(est, sid, iid) {
       ${+it.cost ? step(`Our cost: ${n(q)} × ${m(+it.cost)}`, m(k.total)) + step(`Margin: (${m(row.price)} − ${m(k.total)}) ÷ ${m(row.price)}`, `${row.price ? Math.round((row.price - k.total) / row.price * 1000) / 10 : 0}%`) : step('No cost typed, so no margin is worked out', '')}</tbody></table>`;
   } else {
     const lines = [];
-    (it.lab || []).forEach(x => { const r = R(c, 'labour', x.r) || {}; lines.push({ grp: 'Labour', txt: `${esc(r.name || x.r)}: ${n(x.h, 3)} h per ${esc(it.unit)}${pace(x.h)} × ${rl('labour', x.r, m(r.rate || 0) + '/h', ovrOf(est, 'labour', x.r))}`, why: `${n(x.h, 3)} × ${m(r.rate || 0)}`, per: (+x.h || 0) * (r.rate || 0), hrs: `${n(x.h, 3)} × ${n(q)} = ${n(q * (+x.h || 0), 1)} h` }); });
+    (it.lab || []).forEach((x, xi) => { const r = R(c, 'labour', x.r) || {}; lines.push({ grp: 'Labour', txt: `${esc(r.name || x.r)}: ${spd('lab', xi, x.h)} per ${esc(it.unit)}${pace(x.h)} × ${rl('labour', x.r, m(r.rate || 0) + '/h', ovrOf(est, 'labour', x.r))}${srcOf('lab', x)}`, why: `${n(x.h, +x.h < 0.01 ? 4 : 3)} × ${m(r.rate || 0)}`, per: (+x.h || 0) * (r.rate || 0), hrs: `${n(x.h, +x.h < 0.01 ? 4 : 3)} × ${n(q)} = ${n(q * (+x.h || 0), 1)} h` }); });
     if (it.crew) { const cr = R(c, 'crews', it.crew) || {}; lines.push({ grp: 'Labour', txt: `${esc(cr.name || 'Crew')}: ${n(it.crewH, 3)} h per ${esc(it.unit)} × ${m(crewRate(c, cr))}/h (crew rate = ${(cr.labour || []).map(x => `${x.n} × ${esc((R(c, 'labour', x.r) || {}).name || x.r)}`).concat((cr.equip || []).map(id => esc((R(c, 'equip', id) || {}).name || id))).join(' + ')})`, per: crewRate(c, cr) * (+it.crewH || 0), hrs: '' }); }
-    (it.eq || []).forEach(x => { const r = R(c, 'equip', x.r) || {}; lines.push({ grp: 'Equipment', txt: `${esc(r.name || x.r)}: ${n(x.h, 3)} h per ${esc(it.unit)}${pace(x.h)} × ${rl('equip', x.r, m(r.rate || 0) + '/h', ovrOf(est, 'equip', x.r))}`, why: `${n(x.h, 3)} × ${m(r.rate || 0)}`, per: (+x.h || 0) * (r.rate || 0), hrs: `${n(x.h, 3)} × ${n(q)} = ${n(q * (+x.h || 0), 1)} h` }); });
+    (it.eq || []).forEach((x, xi) => { const r = R(c, 'equip', x.r) || {}; lines.push({ grp: 'Equipment', txt: `${esc(r.name || x.r)}: ${spd('eq', xi, x.h)} per ${esc(it.unit)}${pace(x.h)} × ${rl('equip', x.r, m(r.rate || 0) + '/h', ovrOf(est, 'equip', x.r))}${srcOf('eq', x)}`, why: `${n(x.h, +x.h < 0.01 ? 4 : 3)} × ${m(r.rate || 0)}`, per: (+x.h || 0) * (r.rate || 0), hrs: `${n(x.h, +x.h < 0.01 ? 4 : 3)} × ${n(q)} = ${n(q * (+x.h || 0), 1)} h` }); });
     (it.mat || []).forEach(x => { const r = R(c, 'mats', x.r) || {}, w = +r.waste || 0; lines.push({ grp: 'Materials', txt: `${esc(r.name || x.r)}: ${n(x.q, 3)} ${esc(r.unit || '')} per ${esc(it.unit)}${w ? ` + ${rl('mats', x.r, w + '% waste', ovrOf(est, 'mats', x.r))}` : ''} × ${rl('mats', x.r, m(r.cost || 0) + '/' + esc(r.unit || ''), ovrOf(est, 'mats', x.r))}`, why: `${n(x.q, 3)}${w ? ` × ${n(1 + w / 100, 2)}` : ''} × ${m(r.cost || 0)}`, per: (+x.q || 0) * (r.cost || 0) * (1 + w / 100), hrs: `${n(x.q, 3)}${w ? ` × ${n(1 + w / 100, 2)}` : ''} × ${n(q)} = ${n(q * (+x.q || 0) * (1 + w / 100), 2)} ${esc(r.unit || '')} to order` }); });
     if (+it.sub) lines.push({ grp: 'Sub-contract', txt: `Sub-contract / other: ${m(+it.sub)} per ${esc(it.unit)}`, per: +it.sub, hrs: '' });
     const perU = lines.reduce((a, x) => a + x.per, 0), mk = (c.mk[wt] ?? 25);
@@ -343,6 +353,20 @@ function mathView(est, sid, iid) {
   html += `<p class="small muted" style="margin:10px 0 0">Then every line is added up${+est.cont ? `, plus ${est.cont}% contingency` : ''}, for the estimate’s price before GST (${money(T.price)}), and 5% GST goes on top.${lk ? '' : ' Hours per unit are changed with ⚙️ on the line; rates and markups live in Estimates → ⚙️ Rates.'}</p>`;
   const d = X.dialog(`🧮 ${it.desc || 'Line'}`, html, [{ label: '🖨 Print', run: () => { const w = docWin('Math'); if (w) { w.document.write(`<!doctype html><title>${esc(it.desc)}</title><style>body{font:12px Arial;margin:24px}table{width:100%;border-collapse:collapse;margin-bottom:6px}td{border-bottom:1px solid #ddd;padding:4px}td.n{text-align:right;white-space:nowrap}tr.tot td{border-top:1.5px solid #333;font-weight:700}button{all:unset;font-weight:700}.tag{display:none}</style><h2>${esc(est.no)} · ${esc(it.desc)}</h2>${html}`); w.document.close(); setTimeout(() => w.print(), 300); } } }, { label: 'Close' }]);
   $$('[data-mr]', d.el || document).forEach(b => b.onclick = () => { const [kind, id] = b.dataset.mr.split('|'); rateEdit(est, kind, id, () => mathView(est, sid, iid)); });
+  $$('[data-ms]', d.el || document).forEach(b => b.onclick = () => { const [kind, xi] = b.dataset.ms.split('|'); speedEdit(est, S, it, kind, +xi, asm, () => mathView(est, sid, iid)); });
+}
+// How fast: "how many m² an hour" (the app works out hours per unit = 1 ÷ that). For this line, or this line and the assembly (every new estimate).
+function speedEdit(est, S, it, kind, xi, asm, back) {
+  const c = ratesOf(est), x = it[kind][xi], who = (R(c, kind === 'lab' ? 'labour' : 'equip', x.r) || {}).name || x.r, cur = +x.h > 0 ? Math.round(1 / x.h * 10) / 10 : '';
+  X.dialog(`How fast: ${who}`, `<p class="small muted" style="margin-top:0">${esc(it.desc)}</p><label class="f" for="spV">How many ${esc(it.unit)} an hour?</label><input id="spV" type="number" step="any" value="${esc(cur)}">
+    <p class="small" id="spT"></p><p class="small muted">Tip: from a real job, area ÷ hours it took. 300 m² in 2.5 hours = 120 m² an hour.</p>
+    <label style="display:flex;gap:8px;align-items:center;margin:6px 0"><input type="radio" name="spS" value="line" checked style="width:auto;margin:0"> Just this line</label>
+    ${asm ? `<label style="display:flex;gap:8px;align-items:center;margin:6px 0"><input type="radio" name="spS" value="asm" style="width:auto;margin:0"> This line and the assembly <i>${esc(asm.name)}</i> (every new estimate)</label>` : ''}`,
+    [{ label: 'Cancel', run: dd => { dd.close(); back(); } }, { label: 'Save', cls: 'primary', run: async dd => { const v = +$('#spV').value; if (!(v > 0)) return toast('Type how many an hour', 'bad');
+      const h = Math.round(1 / v * 100000) / 100000; it[kind][xi] = { ...x, h }; saveEst(est, { log: [...(est.log || []), { at: Date.now(), by: X.me(), t: `${who} on “${it.desc}”: ${v} ${it.unit} an hour` }] }, true);
+      if (asm && (document.querySelector('input[name="spS"]:checked') || {}).value === 'asm') { await saveCfg({ asm: cfg().asm.map(a => a.id === asm.id ? { ...a, [kind]: (a[kind] || []).map(y => y.r === x.r ? { ...y, h } : y) } : a) }); toast('Saved on this line and in the assembly'); } else toast('Saved on this line');
+      dd.close(); X.draw(); back(); } }]);
+  const t = () => { const v = +$('#spV').value; $('#spT').textContent = v > 0 ? `= 1 ÷ ${v} = ${num(1 / v, 4)} h per ${it.unit}` : ''; }; $('#spV').oninput = t; t();
 }
 // Change one rate from the math view: just this estimate, or the rate sheet (every new estimate).
 function rateEdit(est, kind, id, back) {
