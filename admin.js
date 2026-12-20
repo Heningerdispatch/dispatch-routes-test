@@ -2934,7 +2934,7 @@ function rpFilters() {
       <select id="rpSite" style="margin-top:6px"><option value="">All sites</option>${opts.map(s => `<option value="${esc(s.id)}" ${RP.siteId === s.id ? 'selected' : ''}>${esc(s.name)}${s.owner ? ' · ' + esc(s.owner) : ''}</option>`).join('')}</select>${range}`;
   }
   if (t === 'day') return rangeOf('dFrom', 'dTo') + '<p class="small muted" style="margin:4px 0 0">For one day, pick the same date in both (or tap Today / Yesterday).</p>';
-  if (t === 'flha') return rangeOf('dFrom', 'dTo') + `<div class="row" style="margin-top:6px"><label class="grow">Crew member<select id="rpPerson"><option value="">Everyone</option>${S.people.slice().sort((a, b) => a.name.localeCompare(b.name)).map(x => `<option value="${esc(x.id)}" ${RP.person === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>
+  if (t === 'flha') return `<p class="small" style="margin:0 0 4px"><b>Pick the dates</b> (or tap Today, Last 7 days, This month…), then Run report.</p>` + rangeOf('dFrom', 'dTo') + `<div class="row" style="margin-top:6px"><label class="grow">Crew member<select id="rpPerson"><option value="">Everyone</option>${S.people.slice().sort((a, b) => a.name.localeCompare(b.name)).map(x => `<option value="${esc(x.id)}" ${RP.person === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>
     <label style="display:flex;gap:6px;align-items:center;padding-top:18px"><input type="checkbox" id="rpMiss" ${RP.missOnly ? 'checked' : ''} style="width:auto"> Only visits missing an FLHA</label></div>`;
   if (t === 'summary') {
     const clients = [...new Set(Object.values(S.sites).map(s => s.billTo || s.owner).filter(Boolean))].sort();
@@ -3005,13 +3005,15 @@ function rpCSV(o) {
 }
 async function rpRun() {
   RP.busy = true; $('#rbody').innerHTML = '<p class="muted">Loading…</p>';
+  if (['flha', 'tickets', 'photos'].includes(RP.type)) lsSet('dr-rp-rg-' + RP.type, { f: RP.dFrom, t: RP.dTo });
   try { RP.out = await RUN[RP.type](); if (RP.out && !RP.out.visits && !RP.out.sheets) RP.out.visits = (RP.out.rows || []).map(r => r.v).filter(v => v && v.status === 'done'); } catch (e) { RP.out = null; toast(errText(e), 'bad'); }
   RP.busy = false; if (S.tab === 'reports' || S.tab.startsWith('rep:')) drawNow();
 }
 function reports(p, grp) {
   const rtypes = grp ? () => rtypesAll().filter(r => inRpGrp(r, grp)) : rtypesAll;
   if (!rtypes().some(x => x[0] === RP.type)) { RP.type = (rtypes()[0] || ['event'])[0]; RP.out = null; }
-  if (['flha', 'tickets', 'photos'].includes(RP.type) && !RP.wk && RP.dFrom === RP.dTo && RP.dTo === dateVal(d0())) { RP.wk = true; RP.dFrom = dateVal(new Date(d0().getTime() - 6 * 864e5)); }
+  // FLHAs, field tickets and photos open on the dates last used for them (you pick the range; it's kept on this computer).
+  if (['flha', 'tickets', 'photos'].includes(RP.type) && RP.rgFor !== RP.type) { RP.rgFor = RP.type; const g = lsGet('dr-rp-rg-' + RP.type, null); if (g && g.f && g.t) { RP.dFrom = g.f; RP.dTo = g.t; } }
   if (S.repEventId) { RP.type = 'event'; RP.eventId = S.repEventId; RP.routeId = ''; S.repEventId = null; RP.out = null; setTimeout(rpRun, 0); }
   const meta = rtypes().find(x => x[0] === RP.type) || RTYPES[0];
   const RP_ORDER = ['Dispatch & Field Tickets', 'Time Clock', 'Sales & Invoicing', 'Purchasing', 'Fleet & Shop', 'Safety', 'Admin'];
