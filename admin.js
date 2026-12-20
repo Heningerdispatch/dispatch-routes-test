@@ -168,7 +168,7 @@ function start() {
   initJobHist({ backend, sub: u => S.unsubs.push(u), sites: () => S.sites || {}, isOwner: () => isOwner(meP()) || groupId(meP()) === 'safety', dialog, draw: () => draw(), tab: () => S.tab, me: () => S.me, pname });
   S.unsubs.push(startMsgs({ backend, app: 'office', me: () => S.me, people: () => S.people, pname, gcfg: () => S.gcfg, redraw: () => { if (S.tab === 'msgs' || S.tab === 'my' || String(S.tab).startsWith('time')) draw(); } }));
   S.unsubs.push(startInv({ backend, app: 'office', me: () => S.me, pname, canDelete: () => true, owner: () => isOwner(meP()), redraw: () => { if (S.tab === 'inv' || S.tab === 'wo') draw(); } }));
-  S.unsubs.push(startWO({ backend, app: 'office', me: () => S.me, people: () => S.people, pname, draw, changed: draw, openAsset, go: t => { S.tab = t; lsSet('dr-admin-tab', t); drawNowForce(); } }));
+  S.unsubs.push(startWO({ backend, app: 'office', me: () => S.me, people: () => S.people, pname, draw, changed: draw, openAsset, go: t => { if (t.includes('#')) { RP.type = t.split('#')[1]; lsSet('dr-rp-type', RP.type); RP.out = null; t = t.split('#')[0]; } S.tab = t; lsSet('dr-admin-tab', t); drawNowForce(); } }));
   openPendingScan(s => { if (s.u) { const a = assetList().find(x => (x.unit || '').toLowerCase() === String(s.u).toLowerCase()); if (!a) return false; openAsset(a.id); return true; } return s.inv ? openBin(s.inv) : true; });   // a QR label scanned with a phone camera
   S.unsubs.push(startTickets({ backend, me: () => S.me, people: () => S.people, pname, sites: () => S.sites || {} }));
   S.timeUsers = () => timeUsersList();
