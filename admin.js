@@ -39,7 +39,7 @@ import { initWeather, wxTab } from './weather.js';
 import { initJobHist, jobHistTab } from './jobhist.js';
 import { startPO, poTab, poBadge, poBackMine, poCanBooks, allPOs, PO_ST, poDash, poReportTab } from './purchasing.js';
 import { startAssets, assetsTab, assetList, assetLabel, alertsOf, CATS, openAsset, printAssetCards, printAssetNotes } from './assets.js';
-import { inspTab, woToClose } from './workorders.js';
+import { inspTab, woToClose, printInspList, inspNoOf, inspItems } from './workorders.js';
 import { preTab, woBlockHTML, woSheetHTML, preSheetHTML, fleetDash, fleetNews } from './workorders.js';
 import { startInv, invTab, openBin } from './inventory.js';
 import { takeScanParams, openPendingScan } from './labels.js';
@@ -2332,6 +2332,7 @@ const RTYPES = [
   ['fleet', 'Fleet status', 'Every unit now: status, hours or km, last pre-use, open work orders, next service and registration, grouped by category.', 'Fleet & Shop'],
   ['maint', 'Maintenance cost', 'Per unit over a date range: work orders, mechanic hours, parts spend (POs linked to the unit) and fuel, with category totals.', 'Fleet & Shop'],
   ['wolog', 'Work orders', 'Every work order opened in a date range: unit, problem, where it came from, status, days to finish, tech hours, parts and mechanic.', 'Fleet & Shop'],
+  ['minsp', 'Maintenance inspections', 'Every maintenance inspection over a date range (all units or one category or unit): what needed work, the work order it became, and who did it. Print them with the logo, with their work orders if you want.', 'Fleet & Shop'],
   ['preuse', 'Pre-use inspections', 'Pre-use inspections by unit or by person, or every inspection that found a defect.', 'Fleet & Shop'],
   ['fuel', 'Fuel', 'Fuel by unit: fills, litres, km driven and L/100 km.', 'Fleet & Shop'],
   ['po', 'Purchasing', 'Spend by vendor, category, unit, person, job or month, or the full PO list, with what’s waiting for approval or QuickBooks.', 'Purchasing'],
@@ -2658,6 +2659,19 @@ async function rpWolog() {
     notes: [`${wos.length} opened · ${closed.length} with work recorded · average ${n1(avg)} days from opened to done · ${wos.filter(w => !w.work && !['closed', 'cancelled'].includes(w.status)).length} still open`, Object.entries(bySrc).map(([k, v]) => `${k}: ${v}`).join(' · ')],
     cols: ['WO #', 'Opened', 'Unit', 'Category', 'Problem / work', 'From', 'Status', 'Done', 'Days', 'Tech hrs', 'Parts', 'Mechanic'], rows, bars: bars('Work orders by where they came from', Object.entries(bySrc), x => String(x)) };
 }
+async function rpMinsp() {
+  const A = aById(), L = (await backend.list('minsp', [['at', '>=', dayMs(RP.from)], ['at', '<', nextDay(RP.to)]])).filter(x => (!RP.cat || (A[x.assetId] || {}).cat === RP.cat) && (!RP.au || x.assetId === RP.au)).sort((a, b) => a.at - b.at);
+  const wos = allWOs(), bad = x => inspItems(x).filter(i => i.v === 'A' || i.v === 'B');
+  RP.inspList = L; RP.inspWos = wos;
+  const rows = L.map(x => { const b = bad(x), w = x.woId && wos.find(y => y.id === x.woId);
+    return { bad: b.some(i => i.v === 'A') && !w, c: [{ t: inspNoOf(x), b: true }, day(x.at), { t: x.unit, b: true }, A[x.assetId] ? assetLabel(A[x.assetId]) : '', nm(x.by), x.status === 'done' ? 'Finished' : 'Not finished',
+      b.length ? { t: `${b.filter(i => i.v === 'A').length} A · ${b.filter(i => i.v === 'B').length} B`, b: b.some(i => i.v === 'A') } : 'All OK', b.map(i => i.t).slice(0, 6).join(', ') + (b.length > 6 ? '…' : ''), x.woNo ? `${x.woNo}${w ? ' · ' + ({ new: 'New', progress: 'In progress', parts: 'Waiting for parts', done: 'Done', closed: 'Closed', cancelled: 'Cancelled' }[w.status] || w.status) : ''}` : (b.length ? 'No work order yet' : '')] }; });
+  const nb = L.filter(x => bad(x).length).length;
+  return { title: `Maintenance inspections · ${rangeTxt()}`, file: `Maintenance inspections ${RP.from} to ${RP.to}`,
+    notes: [`${L.length} inspection${L.length === 1 ? "" : "s"} · ${new Set(L.map(x => x.unit)).size} unit${new Set(L.map(x => x.unit)).size === 1 ? "" : "s"} · ${nb} needed work · ${L.filter(x => bad(x).length && !x.woId).length} with no work order yet`],
+    cols: ['Inspection #', 'Date', 'Unit', 'Asset', 'Inspected by', 'Status', 'Needs work', 'Items', 'Work order'], rows,
+    extra: L.length ? `<p class="noprint" style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;align-items:center"><button class="btn primary" id="miPrint" type="button">🖨 Print ${L.length === 1 ? 'the inspection' : 'all ' + L.length + ' inspections'}</button><label class="chk" style="margin:0"><input type="checkbox" id="miWo" style="width:auto" ${RP.miWo ? 'checked' : ''}> with their work orders</label></p>` : '' };
+}
 async function rpPreuse() {
   const A = aById(), pre = (await backend.list('preuse', [['day', '>=', RP.from], ['day', '<=', RP.to]])).sort((a, b) => a.at - b.at);
   const bad = p => p.status !== 'Operational' || (p.fails && p.fails.length) || (p.defects && p.defects.trim());
@@ -2901,7 +2915,7 @@ async function rpAcards() {
     cols: ['Unit', 'Category', 'Year / make / model', 'Serial / VIN', 'Plate', 'Status'], rows: L.map(a => ({ c: [{ t: a.unit, b: true }, a.cat || '', assetLabel(a), a.vin || '', a.plate || '', a.status || ''] })) };
 }
 const RUN = { acards: rpAcards, summary: rpSummary, tickets: rpTickets, photos: rpPhotos, event: rpEvent, site: rpSite, day: rpDay, billing: rpBilling, hours: rpHours, problems: rpProblems, calls: rpCalls, timing: rpTiming, flha: rpFlha,
-  fleet: rpFleet, maint: rpMaint, wolog: rpWolog, preuse: rpPreuse, fuel: rpFuel, po: rpPO, safety: rpSafety, shifts: rpShifts };
+  minsp: rpMinsp, fleet: rpFleet, maint: rpMaint, wolog: rpWolog, preuse: rpPreuse, fuel: rpFuel, po: rpPO, safety: rpSafety, shifts: rpShifts };
 
 function rpFilters() {
   // From / To with quick picks. Pick the same date in both for one day.
@@ -2946,6 +2960,8 @@ function rpFilters() {
   const catSel = `<label class="grow">Category<select id="rpCat"><option value="">All categories</option>${CATS.map(c => `<option ${RP.cat === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></label>`;
   if (t === 'fleet') return `<div class="row">${catSel}<label style="display:flex;gap:6px;align-items:center;padding-top:18px"><input type="checkbox" id="rpFlag" ${RP.flagOnly ? 'checked' : ''} style="width:auto"> Only units needing attention</label></div>`;
   if (t === 'maint') return range + `<div class="row" style="margin-top:6px">${catSel}</div>`;
+  if (t === 'minsp') { const us = assetList().filter(a => a.unit && (!RP.cat || a.cat === RP.cat)).sort((a, b) => String(a.unit).localeCompare(String(b.unit), undefined, { numeric: true }));
+    return range + `<div class="row" style="margin-top:6px">${catSel}<label class="grow">Unit<select id="rpMiu"><option value="">All units</option>${us.map(a => `<option value="${esc(a.id)}" ${RP.au === a.id ? 'selected' : ''}>${esc(a.unit)} · ${esc(assetLabel(a))}</option>`).join('')}</select></label></div>`; }
   if (t === 'acards') { const us = assetList().filter(a => a.unit && (!RP.cat || a.cat === RP.cat)).sort((a, b) => String(a.unit).localeCompare(String(b.unit), undefined, { numeric: true }));
     return `<div class="row">${catSel}<label class="grow">Unit<select id="rpAu"><option value="">All units${RP.cat ? ' in ' + esc(RP.cat) : ''}</option>${us.map(a => `<option value="${esc(a.id)}" ${RP.au === a.id ? 'selected' : ''}>${esc(a.unit)} · ${esc(assetLabel(a))}</option>`).join('')}</select></label></div>
       <label class="chk"><input type="checkbox" id="rpAh" ${RP.ah ? 'checked' : ''} style="width:auto"> Include full history (work orders, pre-use inspections, fuel, purchase orders, changes)</label>
@@ -2968,6 +2984,17 @@ function rpOutHTML(o) {
     ${o.cols === VCOLS && o.rows.length ? `<div class="rpview noprint"><button type="button" data-rpview="cards" aria-pressed="${cards}">▦ Cards</button><button type="button" data-rpview="table" aria-pressed="${!cards}">☰ Full table</button></div>` : ''}
     ${cards ? visitCardsHTML(o.rows) : o.cols.length ? `<div class="tscroll" style="margin-top:8px"><table class="t"><thead><tr>${o.cols.map(c => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>
     ${o.rows.map(r => `<tr style="${r.bad ? 'background:var(--warn-bg)' : ''}${r.sub ? 'background:color-mix(in srgb, var(--line) 45%, transparent)' : ''}">${r.c.map(x => `<td>${cellHTML(x)}</td>`).join('')}</tr>`).join('') || `<tr><td colspan="${o.cols.length}" class="muted">Nothing found for these filters.</td></tr>`}</tbody></table></div>` : ''}${o.extra || ''}`;
+}
+// Any report's table printed the company way: logo header, title, notes, then the table (landscape when it's wide). Link and button columns are left off.
+function rpPrintPro(o) {
+  if (!o || !o.cols.length) return window.print();
+  const skip = o.cols.map(c => /^(print|open)$/i.test(String(c).trim())), co = S.company || {};
+  const txt = x => x == null ? '' : typeof x === 'object' ? (x.b ? `<b>${esc(x.t ?? '')}</b>` : esc(x.t ?? '')) : esc(String(x));
+  const mx = o.bars && o.bars.items.length ? Math.max(...o.bars.items.map(x => x[1])) : 0;
+  const bars = mx ? `<h2>${esc(o.bars.title)}</h2><table><tbody>${o.bars.items.slice(0, 20).map(([l, v]) => `<tr><td style="width:30%">${esc(l)}</td><td><div style="height:9px;background:#2f6b3a;border-radius:2px;width:${Math.max(2, v / mx * 100)}%"></div></td><td class="n" style="width:12%">${esc(o.bars.fmt(v))}</td></tr>`).join('')}</tbody></table>` : '';
+  const sub = (o.notes || []).filter(Boolean).map(esc).join('<br>');
+  const table = `<table><thead><tr>${o.cols.map((c, i) => skip[i] ? '' : `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${o.rows.map(r => `<tr style="${r.bad ? 'background:#fdf1f0' : r.sub ? 'background:#eef3ef;font-weight:700' : ''}">${r.c.map((x, i) => skip[i] ? '' : `<td>${txt(x)}</td>`).join('')}</tr>`).join('') || `<tr><td colspan="${o.cols.length}">Nothing found for these filters.</td></tr>`}</tbody></table>`;
+  pkPrint(o.title, `<section class="pg">${pkHeader(o.title, sub, co)}${bars}${table}<p class="foot">Printed ${esc(day(Date.now()))} ${esc(t12(Date.now()))} by ${esc(nm(S.me))}</p></section>`, { landscape: o.cols.filter((c, i) => !skip[i]).length > 6 });
 }
 function rpCSV(o) {
   const q = x => { const v = x == null ? '' : typeof x === 'object' ? (x.csv ?? x.t) : x; return `"${String(v).replace(/"/g, '""')}"`; };
@@ -3002,7 +3029,7 @@ function reports(p, grp) {
   $('#rpGo').onclick = rpRun;
   if ($('#rcsv')) $('#rcsv').onclick = () => rpCSV(RP.out);
   $$('[data-rpview]', p).forEach(b => b.onclick = () => { lsSet('rp-view', b.dataset.rpview); drawNowForce(); });
-  if ($('#rprint')) $('#rprint').onclick = () => RP.type === 'summary' && RP.out && RP.sumData ? summaryPrint(RP.out) : RP.type === 'acards' && $('#acPrint') ? $('#acPrint').click() : window.print();
+  if ($('#rprint')) $('#rprint').onclick = () => RP.type === 'summary' && RP.out && RP.sumData ? summaryPrint(RP.out) : RP.type === 'acards' && $('#acPrint') ? $('#acPrint').click() : rpPrintPro(RP.out);
   if ($('#rtk')) $('#rtk').onclick = () => printChooser(RP.out.visits, RP.out.flhaPrint ? RP.out.title : 'Field tickets · ' + RP.out.title, RP.out.flhaPrint ? 'flha' : null);
   if ($('#rts')) $('#rts').onclick = () => openTimesheets(RP.out);
   $$('[data-soloflha]', p).forEach(b => b.onclick = () => printSoloFlha((S.soloFlha || {})[b.dataset.soloflha]));
@@ -3019,6 +3046,9 @@ function reports(p, grp) {
   if ($('#acPrint')) $('#acPrint').onclick = async () => { const b = $('#acPrint'), L = RP.acList || []; b.disabled = true; b.textContent = 'Getting it ready…'; try { await printAssetCards(L, !!(RP.ah || RP.pkg || RP.pre), !!RP.ad, !!RP.pkg, +RP.pre || 0); } catch (e) { toast(errText(e), 'bad'); } b.disabled = false; b.textContent = `🖨 Print ${L.length === 1 ? 'asset card' : L.length + ' asset cards'}`; };
   if ($('#acNotes')) $('#acNotes').onclick = () => printAssetNotes(RP.acList || [], RP.cat || ''); if ($('#rpGc')) $('#rpGc').onchange = e => { RP.gclient = e.target.checked; }; if ($('#rpSq2')) $('#rpSq2').oninput = e => { RP.sq = e.target.value; };
   if ($('#smPrint')) $('#smPrint').onclick = () => summaryPrint(RP.out);
+  if ($('#rpMiu')) $('#rpMiu').onchange = e => { RP.au = e.target.value; };
+  if ($('#miWo')) $('#miWo').onchange = e => { RP.miWo = e.target.checked; };
+  if ($('#miPrint')) $('#miPrint').onclick = () => printInspList(RP.inspList || [], !!RP.miWo, RP.inspWos || []);
   on('rpCat', 'cat'); on('rpWst', 'wst'); on('rpWsrc', 'wsrc'); on('rpPg', 'pgroup'); on('rpPog', 'pogroup');
   if ($('#rpFlag')) $('#rpFlag').onchange = e => { RP.flagOnly = e.target.checked; };
   $$('[data-rk]', p).forEach(el => el.addEventListener('change', () => { RP[el.dataset.rk] = el.value; }));
