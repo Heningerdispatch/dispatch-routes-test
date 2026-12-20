@@ -63,7 +63,7 @@ import { GROUPS, GROUP_FLAGS, groupsCfg, groupId, groupOf, limitTxt, MODULES, is
 import { startTickets, canEditTickets, editTicket, meltBags, addMissedVisit } from './ticketedit.js';
 
 const app = $('#app');
-const S = { user: null, ident: null, me: null, events: [], viewEventId: null, repEventId: null, routes: [], sites: {}, people: [], visitsBy: {}, crewsBy: {}, calls: [], monthVis: [], shift: {}, watchers: {}, tab: lsGet('dr-admin-tab', 'dash'), unsubs: [] };
+const S = { user: null, ident: null, me: null, events: [], viewEventId: null, repEventId: null, routes: [], sites: {}, people: [], visitsBy: {}, crewsBy: {}, calls: [], monthVis: [], shift: {}, watchers: {}, tab: (t => t.startsWith('rep:') && RP_OLD[t.slice(4)] ? 'rep:' + RP_OLD[t.slice(4)] : t)(lsGet('dr-admin-tab', 'dash')), unsubs: [] };
 const OPEN_FLAG_MS = 3 * 3600e3, SHORT_MS = 5 * 60e3, FAR_M = 400;
 
 function clear() { S.unsubs.forEach(u => { try { u(); } catch (e) {} }); S.unsubs = []; Object.values(S.watchers).forEach(u => { try { u(); } catch (e) {} }); S.watchers = {}; S.visitsBy = {}; }
@@ -273,11 +273,14 @@ function wireRouteTimes(root) { $$('[data-rcall-all]', root).forEach(b => b.oncl
 /* ---------- Shell ---------- */
 // Which module each tab and report group belongs to. Modules not turned on for staff yet show only for the Owner (see groups.js).
 const TAB_MOD = { daily: 'dispatch', gift: 'dispatch', proj: 'dispatch', wx: 'dispatch', jhist: 'sforms', addrs: 'addresses', dash: 'dispatch', events: 'dispatch', routes: 'dispatch', sites: 'dispatch', reports: 'reports', emprep: 'admin', people: 'admin', data: 'admin', sdocs: 'sforms', sctl: 'sforms', jhsc: 'sforms', sforms: 'sforms', sdash: 'sforms', scor: 'sforms', saudit: 'sforms', simp: 'sforms', speople: 'sforms', contracts: 'contracts', po: 'po', podash: 'po', poacct: 'po', pocode: 'po', pobills: 'po', porep: 'po', inv: 'po', assets: 'assets', fdash: 'assets', wo: 'assets', minsp: 'assets', pre: 'assets', flha: 'dispatch', time: 'time' };
-const RP_MOD = { 'Fleet & shop': 'assets', Purchasing: 'po', Time: 'time', Safety: 'sforms' };
-// Reports that also show under another module's Reports tab (Safety gets field tickets and FLHAs without the Reports module).
-const RP_ALSO = { event: ['Safety'], site: ['Safety'], day: ['Safety'], flha: ['Safety'] };
-const inRpGrp = (r, g) => (r[3] || 'Snow & sites') === g || (RP_ALSO[r[0]] || []).includes(g);
-// Which module a tab belongs to: a module's own Reports tab goes with that module (Snow & sites reports with Dispatch).
+// Report groups are named after the sidebar modules, so a report is in the same place in the Reports Centre and in its module's Reports tab.
+const RP_MOD = { 'Fleet & Shop': 'assets', Purchasing: 'po', 'Time Clock': 'time', Safety: 'sforms' };
+const RP_OLD = { 'Snow & sites': 'Dispatch & Field Tickets', Time: 'Time Clock', 'Fleet & shop': 'Fleet & Shop' };   // tab names saved before the rename
+// Reports that also show under another module's Reports tab (not repeated in the Reports Centre): Safety gets field tickets, Dispatch keeps FLHAs.
+const RP_ALSO = { event: ['Safety'], site: ['Safety'], day: ['Safety'], flha: ['Dispatch & Field Tickets'] };
+const rpGrp = r => r[3] || 'Dispatch & Field Tickets';
+const inRpGrp = (r, g) => rpGrp(r) === g || (RP_ALSO[r[0]] || []).includes(g);
+// Which module a tab belongs to: a module's own Reports tab goes with that module (Dispatch & Field Tickets reports with Dispatch).
 const tabMod = t => t.startsWith('rep:') ? (RP_MOD[t.slice(4)] || 'dispatch') : TAB_MOD[baseTab(t)];
 const meP = () => S.people.find(p => p.id === S.me);
 const realOk = mod => !mod || canUse(S.gmeta, S.gcfg || groupsCfg(null), meP(), mod, true);
@@ -294,17 +297,19 @@ const tabList = () => TABS.filter(([k]) => modOk(TAB_MOD[k]));
 // 'time:<view>' is a Time clock page; 'rep:<group>' is the Reports page showing just that group's reports.
 const NAV = [
   { k: 'my', icon: '🏠', label: 'My day', tabs: [['my', 'My day'], ['cal', 'Calendar'], ['msgs', 'Messages']] },
-  { k: 'snow', icon: '🗺️', label: 'Dispatch & Jobs', get tabs() { return [['dash', 'Live dashboard'], ['events', 'Dispatch'], ['routes', 'Routes'], ['sites', 'Addresses'], ['daily', '🗓️ Daily tasks'], ['wx', 'Weather history'], ['rep:Snow & sites', 'Reports'], ...(Date.now() < GIFT_END && !giftArchived() ? [['gift', '🎁 Gift run']] : [])]; } },
-  { k: 'time', icon: '⏱️', label: 'Time Clock', mod: 'time', tabs: [...TIME_VIEWS.filter(([v]) => v !== 'settings').map(([v, l]) => [v === 'dash' ? 'time' : 'time:' + v, l]), ['rep:Time', 'Reports'], ['time:settings', 'Settings']] },
+  { k: 'snow', icon: '🗺️', label: 'Dispatch & Jobs', get tabs() { return [['dash', 'Live dashboard'], ['events', 'Dispatch'], ['routes', 'Routes'], ['sites', 'Addresses'], ['daily', '🗓️ Daily tasks'], ['wx', 'Weather history'], ['rep:Dispatch & Field Tickets', 'Reports'], ...(Date.now() < GIFT_END && !giftArchived() ? [['gift', '🎁 Gift run']] : [])]; } },
+  { k: 'time', icon: '⏱️', label: 'Time Clock', mod: 'time', tabs: [...TIME_VIEWS.filter(([v]) => v !== 'settings').map(([v, l]) => [v === 'dash' ? 'time' : 'time:' + v, l]), ['rep:Time Clock', 'Reports'], ['time:settings', 'Settings']] },
   { k: 'contracts', icon: '💲', label: 'Sales & Invoicing', mod: 'contracts', tabs: [['contracts', 'Contracts & billing']] },
   { k: 'proj', icon: '🏗️', label: 'Project Management', tabs: [['proj', 'Projects']] },
-  { k: 'po', icon: '🧾', label: 'Purchasing', mod: 'po', tabs: [['podash', 'Dashboard'], ['po', 'Purchase orders'], ['pocode', 'Coding review'], ['poacct', 'Credit cards'], ['pobills', 'Bills'], ['inv', 'Inventory'], ['porep', 'Reports']] },
-  { k: 'fleet', icon: '🔧', label: 'Fleet & Shop', mod: 'assets', tabs: [['fdash', 'Dashboard'], ['assets', 'Assets'], ['minsp', 'Maintenance inspections'], ['wo', 'Work orders'], ['pre', 'Pre-use inspections'], ['rep:Fleet & shop', 'Reports']] },
+  { k: 'po', icon: '🧾', label: 'Purchasing', mod: 'po', tabs: [['podash', 'Dashboard'], ['po', 'Purchase orders'], ['pocode', 'Coding review'], ['poacct', 'Credit cards'], ['pobills', 'Bills'], ['inv', 'Inventory'], ['rep:Purchasing', 'Reports']] },
+  { k: 'fleet', icon: '🔧', label: 'Fleet & Shop', mod: 'assets', tabs: [['fdash', 'Dashboard'], ['assets', 'Assets'], ['minsp', 'Maintenance inspections'], ['wo', 'Work orders'], ['pre', 'Pre-use inspections'], ['rep:Fleet & Shop', 'Reports']] },
   { k: 'safety', icon: '🦺', label: 'Safety', tabs: [['sdash', 'Dashboard'], ['sforms', 'Safety forms'], ['sdocs', 'Documents'], ['sctl', 'Document control'], ['jhsc', 'H&S committee'], ['scor', 'COR stats'], ['jhist', 'LMN job history'], ['saudit', 'COR audit'], ['simp', 'Action plan'], ['speople', 'Employee profiles'], ['rep:Safety', 'Reports'], ['flha', 'FLHA lists']] },
   { k: 'addr', icon: '📍', label: 'Address Book', tabs: [['addrs', 'Address Book']] },
   { k: 'reports', icon: '📈', label: 'Reports Centre', get tabs() { return [['reports', 'Reports Centre'], ['emprep', 'Employee list'], ...(giftArchived() ? [['gift', `🎁 Gift run ${giftYear()} (archived)`]] : [])]; } },
   { k: 'admin', icon: '⚙️', label: 'Admin', tabs: [['people', 'Employees & access'], ['data', 'Import & backup']] },
 ];
+// Pages opened from a Reports tab that have no tab of their own: they show under that Reports tab.
+const TAB_UNDER = { porep: 'rep:Purchasing' };
 const baseTab = t => t.startsWith('time') ? 'time' : t.startsWith('rep:') ? 'reports' : t;
 // Credit cards tab: only the Owner, CFO and Office Manager groups (and owners), whatever else a group can do.
 const cardsOk = () => { const p = meP(); return !!p && (isOwner(p) || ['owner', 'cfo', 'office'].includes(groupOf(S.gcfg || groupsCfg(null), p).id)); };
@@ -314,7 +319,7 @@ const projOk = () => { const p = meP(); return !!p && (isOwner(p) || PROJ_PEOPLE
 const navMods = () => NAV.filter(m => modOk(m.mod) && (m.k !== 'proj' || projOk())).map(m => ({ ...m, tabs: m.tabs.filter(([t]) => (t !== 'poacct' || cardsOk()) && (t !== 'flha' || !modOk('sforms')) && modOk(tabMod(t)) && (!t.startsWith('rep:') || rtypesAll().some(r => inRpGrp(r, t.slice(4))))) })).filter(m => m.tabs.length);
 const modOfTab = t => navMods().find(m => m.tabs.some(([k]) => k === t)) || navMods()[0];
 const badge = k => k === 'events' && OO_TO_DISPATCH && modOk('contracts') && oneOffsToSetUp().length ? ` <span class="tag amber" title="Approved jobs to set up">${oneOffsToSetUp().length}</span>` : k === 'msgs' && msgNewReplies() ? ` <span class="tag red" title="New replies">${msgNewReplies()} new</span>` : k === 'my' && newTaskCount() + newNoticeCount() ? ` <span class="tag red" title="New tasks and notices">${newTaskCount() + newNoticeCount()} new</span>` : (k === 'pocode' || k === 'pobills') && poCanBooks() && acctCounts()[k.slice(2)] ? ` <span class="tag amber">${acctCounts()[k.slice(2)]}</span>` : k === 'fdash' && fleetNews() ? ` <span class="tag green" title="${fleetNews()} back in service in the last 2 days">${fleetNews()}</span>` : k === 'sdash' && safetyAlerts() ? ` <span class="tag red">${safetyAlerts()}</span>` : k === 'sforms' && safetyOpenCount() ? ` <span class="tag amber">${safetyOpenCount()}</span>` : k === 'po' && poBadge() ? ` <span class="tag amber">${poBadge()}</span>` : k === 'wo' && allWOs().filter(w => w.status === 'new').length ? ` <span class="tag amber">${allWOs().filter(w => w.status === 'new').length}</span>` : '';
-const rtypes = () => RTYPES.filter(r => modOk(RP_MOD[r[3]]));
+const rtypes = () => RTYPES.filter(r => modOk(RP_MOD[rpGrp(r)]) || (RP_ALSO[r[0]] || []).some(g => modOk(RP_MOD[g])));
 const rtypesAll = rtypes;
 const TABS = [['dash', 'Live dashboard'], ['events', 'Dispatch'], ['sites', 'Addresses'], ['reports', 'Reports Centre'], ['contracts', 'Contracts'], ['po', 'Purchasing'], ['assets', 'Assets'], ['wo', 'Work orders'], ['routes', 'Routes'], ['time', 'Time'], ['people', 'People & PINs'], ['flha', 'Safety'], ['data', 'Import & backup']];
 let drawQueued = false;
@@ -371,8 +376,8 @@ function drawNow() {
   { const ae0 = document.activeElement; if (ae0 && /INPUT|SELECT|TEXTAREA/.test(ae0.tagName) && !/^(checkbox|radio|button|submit)$/.test(ae0.type || '') && app.contains(ae0) && S.tab !== 'dash') return; } // don't wipe a form being typed in (a ticked box doesn't count)
   const y = window.scrollY, ae = document.activeElement, keepId = ae && ae.id && app.contains(ae) ? ae.id : null, caret = keepId && ae.selectionStart != null ? ae.selectionStart : null;
   if (!modOk(tabMod(S.tab))) S.tab = 'my';
-  const mods = navMods(); if (!mods.some(m => m.tabs.some(([k]) => k === S.tab))) S.tab = 'my';
-  const mod = modOfTab(S.tab); setPv(isPreview(S.gmeta, meP()));
+  const mods = navMods(); if (!mods.some(m => m.tabs.some(([k]) => k === (TAB_UNDER[S.tab] || S.tab)))) S.tab = 'my';
+  const mod = modOfTab(TAB_UNDER[S.tab] || S.tab); setPv(isPreview(S.gmeta, meP()));
   // On a phone: big module buttons like the crew app, then ‹ Home inside a module. Any jump to another tab (a link, My day) leaves the home screen.
   const phone = isPhone(); if (S.ohome && S.tab !== S.ohomeTab) S.ohome = false;
   if (phone && S.ohome) return drawOfficeHome(mods, y);
@@ -2318,17 +2323,17 @@ const RTYPES = [
   ['hours', 'Crew hours', 'Shifts by person (everyone or one person) over a date or range: sign-on, first and last site, time on site, totals. To check against time cards.'],
   ['problems', 'Problems', 'Complaints and customer call-backs, missed sites, still-open visits, under 5 min, no GPS, finished far from site, edited times.'],
   ['timing', 'Route timing', 'Planned hours against actual for each route in each event, to rebalance routes.'],
-  ['flha', 'FLHAs', 'Every completed site visit over a date range with its hazard assessment: tasks, hazards and controls, who signed, and any visit missing one. Print the FLHAs from here.'],
+  ['flha', 'FLHAs', 'Every completed site visit over a date range with its hazard assessment: tasks, hazards and controls, who signed, and any visit missing one. Print the FLHAs from here.', 'Safety'],
   ['summary', 'Dispatch summary', 'Every site visited over a date range (a month, say): each visit by date with its services, crew and ice melt, then a count for the site. Filter by client and route type, sort, then print with the logo.'],
   ['tickets', 'Field tickets by person', 'Every completed site visit for one person (or everyone) over a date range, optionally at one site. Open or print the field tickets from here.'],
   ['photos', 'Site photos', 'See site photos without printing a field ticket. Search by date, site and person, tap a photo to see it full size, or print them with the logo.'],
-  ['shifts', 'Shifts & sites', 'Each person’s clock-in to clock-out, with the field tickets they were on inside that shift: time on site vs travel and other, and any tickets outside a clocked shift.', 'Time'],
-  ['acards', 'Asset cards', 'One page per unit, with its photo and details: pick a category or one unit, and add its full history or insurance and registration if you want. Also the asset list with notes.', 'Fleet & shop'],
-  ['fleet', 'Fleet status', 'Every unit now: status, hours or km, last pre-use, open work orders, next service and registration, grouped by category.', 'Fleet & shop'],
-  ['maint', 'Maintenance cost', 'Per unit over a date range: work orders, mechanic hours, parts spend (POs linked to the unit) and fuel, with category totals.', 'Fleet & shop'],
-  ['wolog', 'Work orders', 'Every work order opened in a date range: unit, problem, where it came from, status, days to finish, tech hours, parts and mechanic.', 'Fleet & shop'],
-  ['preuse', 'Pre-use inspections', 'Pre-use inspections by unit or by person, or every inspection that found a defect.', 'Fleet & shop'],
-  ['fuel', 'Fuel', 'Fuel by unit: fills, litres, km driven and L/100 km.', 'Fleet & shop'],
+  ['shifts', 'Shifts & sites', 'Each person’s clock-in to clock-out, with the field tickets they were on inside that shift: time on site vs travel and other, and any tickets outside a clocked shift.', 'Time Clock'],
+  ['acards', 'Asset cards', 'One page per unit, with its photo and details: pick a category or one unit, and add its full history or insurance and registration if you want. Also the asset list with notes.', 'Fleet & Shop'],
+  ['fleet', 'Fleet status', 'Every unit now: status, hours or km, last pre-use, open work orders, next service and registration, grouped by category.', 'Fleet & Shop'],
+  ['maint', 'Maintenance cost', 'Per unit over a date range: work orders, mechanic hours, parts spend (POs linked to the unit) and fuel, with category totals.', 'Fleet & Shop'],
+  ['wolog', 'Work orders', 'Every work order opened in a date range: unit, problem, where it came from, status, days to finish, tech hours, parts and mechanic.', 'Fleet & Shop'],
+  ['preuse', 'Pre-use inspections', 'Pre-use inspections by unit or by person, or every inspection that found a defect.', 'Fleet & Shop'],
+  ['fuel', 'Fuel', 'Fuel by unit: fills, litres, km driven and L/100 km.', 'Fleet & Shop'],
   ['po', 'Purchasing', 'Spend by vendor, category, unit, person, job or month, or the full PO list, with what’s waiting for approval or QuickBooks.', 'Purchasing'],
   ['safety', 'Safety by person', 'Per person: site visits and how many had an FLHA, Nektar FLHAs, pre-use inspections, toolbox meetings and daily logs.', 'Safety']];
 const d0 = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; };
@@ -2980,14 +2985,18 @@ function reports(p, grp) {
   if (!rtypes().some(x => x[0] === RP.type)) { RP.type = (rtypes()[0] || ['event'])[0]; RP.out = null; }
   if (S.repEventId) { RP.type = 'event'; RP.eventId = S.repEventId; RP.routeId = ''; S.repEventId = null; RP.out = null; setTimeout(rpRun, 0); }
   const meta = rtypes().find(x => x[0] === RP.type) || RTYPES[0];
-  const rgOf = x => grp || x[3] || 'Snow & sites', groups = [...new Set(rtypes().map(rgOf))];
-  p.innerHTML = `<div class="card noprint">${groups.map(g => `<div class="rpgroup"><span class="small muted">${esc(g)}</span><div class="row" style="gap:6px">${rtypes().filter(x => rgOf(x) === g).map(([k, l]) => `<button class="btn sm ${RP.type === k ? 'primary' : ''}" type="button" data-rpt="${k}">${l}</button>`).join('')}</div></div>`).join('')}
+  const RP_ORDER = ['Dispatch & Field Tickets', 'Time Clock', 'Sales & Invoicing', 'Purchasing', 'Fleet & Shop', 'Safety', 'Admin'];
+  // Report pages that live inside a module: listed in the Reports Centre under that module and on the module's own Reports tab.
+  const links = g => ({ 'Dispatch & Field Tickets': giftArchived() ? [['gift', `🎁 Gift run ${giftYear()} (archived)`]] : [], 'Time Clock': modOk('time') ? [['time:checks', 'Clock-in checks']] : [], Purchasing: modOk('po') ? [['porep', 'PO print-out by vendor, job or unit']] : [], Admin: modOk('admin') ? [['emprep', 'Employee list']] : [] }[g] || []);
+  const rgOf = x => grp || rpGrp(x), groups = [...new Set([...rtypes().map(rgOf), ...(grp ? [grp] : RP_ORDER.filter(g => links(g).length))])].sort((a, b) => RP_ORDER.indexOf(a) - RP_ORDER.indexOf(b));
+  p.innerHTML = `<div class="card noprint">${groups.map(g => `<div class="rpgroup"><span class="small muted">${esc(g)}</span><div class="row" style="gap:6px">${rtypes().filter(x => rgOf(x) === g).map(([k, l]) => `<button class="btn sm ${RP.type === k ? 'primary' : ''}" type="button" data-rpt="${k}">${l}</button>`).join('')}${links(g).map(([t, l]) => `<button class="btn sm" type="button" data-rpgo="${esc(t)}" title="Opens in its own page">${esc(l)} ↗</button>`).join('')}</div></div>`).join('')}
       <p class="small muted" style="margin:8px 0">${esc(meta[2])}</p>${rpFilters()}
       <p class="row" style="margin-top:10px"><button class="btn go" id="rpGo" type="button">Run report</button>${RP.out && RP.out.cols.length ? '<button class="btn" id="rcsv" type="button">Save for Excel (.csv)</button><button class="btn" id="rprint" type="button">Print</button>' : ''}${RP.out && RP.out.visits && RP.out.visits.length ? `<button class="btn" id="rtk" type="button">🧾 ${RP.out.flhaPrint ? 'Print FLHAs' : 'Field tickets / FLHAs'} (${RP.out.visits.length})</button>` : ''}${RP.out && RP.out.sheets && RP.out.sheets.length ? `<button class="btn" id="rts" type="button">🕒 Timesheets (${RP.out.sheets.length})</button>` : ''}</p></div>
     <div id="rbody">${RP.busy ? '<p class="muted">Loading…</p>' : rpOutHTML(RP.out)}</div>
-    ${!grp || grp === 'Safety' || grp === 'Snow & sites' ? `<div class="card noprint"><h3 style="margin-top:0">📚 Nektar records</h3><p class="small muted" style="margin-top:0">Records brought over from Nektar. Search by date, site or person, then print one or all.</p>
+    ${!grp || grp === 'Safety' || grp === 'Dispatch & Field Tickets' ? `<div class="card noprint"><h3 style="margin-top:0">📚 Nektar records</h3><p class="small muted" style="margin-top:0">Records brought over from Nektar. Search by date, site or person, then print one or all.</p>
       <div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn" type="button" data-nkr="daily">🧾 Daily logs (print as field tickets)</button><button class="btn" type="button" data-nkr="flha">FLHAs</button><button class="btn" type="button" data-nkr="toolbox">Toolbox meetings</button></div></div>` : ''}`;
   $$('[data-nkr]', p).forEach(b => b.onclick = () => nektarBrowse(b.dataset.nkr).catch(e => toast(errText(e), 'bad')));
+  $$('[data-rpgo]', p).forEach(b => b.onclick = () => { S.tab = b.dataset.rpgo; lsSet('dr-admin-tab', S.tab); tabHome(baseTab(S.tab)); window.scrollTo(0, 0); drawNowForce(); });
   const set = (k, v, rerun) => { RP[k] = v; if (rerun) { RP.out = null; drawNowForce(); } };
   $$('[data-rpt]', p).forEach(b => b.onclick = () => { RP.type = b.dataset.rpt; lsSet('dr-rp-type', RP.type); RP.out = null; drawNow(); });
   $('#rpGo').onclick = rpRun;
