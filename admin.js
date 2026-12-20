@@ -39,7 +39,7 @@ import { initWeather, wxTab } from './weather.js';
 import { initJobHist, jobHistTab } from './jobhist.js';
 import { startPO, poTab, poBadge, poBackMine, poCanBooks, allPOs, PO_ST, poDash, poReportTab } from './purchasing.js';
 import { startAssets, assetsTab, assetList, assetLabel, alertsOf, CATS, openAsset, printAssetCards, printAssetNotes } from './assets.js';
-import { inspTab, woToClose, printInspList, inspNoOf, inspItems } from './workorders.js';
+import { inspTab, woToClose, printInspList, inspNoOf, inspItems, viewInsp, printInsp, printInspection, inspLoaded } from './workorders.js';
 import { preTab, woBlockHTML, woSheetHTML, preSheetHTML, fleetDash, fleetNews } from './workorders.js';
 import { startInv, invTab, openBin } from './inventory.js';
 import { takeScanParams, openPendingScan } from './labels.js';
@@ -174,14 +174,17 @@ function start() {
   S.timeUsers = () => timeUsersList();
   initTime({ backend, unsubs: S.unsubs, editPerson: x => personForm(x), owner: () => /^jody\b/i.test(((meP() || {}).name || '').trim()),   // erase tool: Jody only
     sites: () => S.sites || {}, me: () => S.me, people: () => S.people, pname, dialog, draw, tab: () => S.tab, company: () => S.company || {} });
-  const sctx = { backend, unsubs: S.unsubs, people: () => S.people, me: () => S.me, sites: () => S.sites || {}, routes: () => (S.routes || []).filter(r => !r.archived), units: () => assetList().map(a => ({ unit: a.unit, label: assetLabel(a) })),
+  const sctx = { pname, backend, unsubs: S.unsubs, people: () => S.people, me: () => S.me, sites: () => S.sites || {}, routes: () => (S.routes || []).filter(r => !r.archived), units: () => assetList().map(a => ({ unit: a.unit, label: assetLabel(a) })),
     dialog, draw, tab: () => S.tab, company: () => S.company || {}, owner: () => /^jody\b/i.test(((meP() || {}).name || '').trim()),
     flhaEditor: el => flhaTab(el), nektarBrowse: k => nektarBrowse(k).catch(e => toast(errText(e), 'bad')),   // FLHA lists, shown inside Safety forms
     go: t => { S.tab = t; lsSet('dr-admin-tab', t); drawNowForce(); },
     corData: async (from, to) => { const L = await loadVisits(dayMs(from), nextDay(to)), nl = await backend.list('nlog', [['day', '>=', from], ['day', '<=', to]]), pre = await backend.list('preuse', [['day', '>=', from], ['day', '<=', to]]), pun = await backend.list('punches', [['inMs', '>=', dayMs(from)], ['inMs', '<', nextDay(to)]]).catch(() => []), mi = await backend.list('minsp', [['at', '>=', dayMs(from)], ['at', '<', nextDay(to)]]).catch(() => []);
       const solo = await backend.list('flhas', [['at', '>=', dayMs(from)], ['at', '<', nextDay(to)]]).catch(() => []);
-      return { solo: solo.map(x => ({ k: ymdOf(x.at) })), visits: L.inRange.filter(v => v.status === 'done').map(v => ({ k: ymdOf(v.startMs), flha: flhaOk(v.flha) })), nlog: nl.map(x => ({ k: x.day, kind: x.kind })), preuse: pre.map(x => { const w = x.woId && allWOs().find(y => y.id === x.woId); return { k: x.day, def: (x.fails || []).length > 0, fixed: !!(w && ['done', 'closed'].includes(w.status)) }; }), punch: pun.filter(x => x.outMs && x.outMs > x.inMs).map(x => ({ k: ymdOf(x.inMs), pid: x.personId, h: Math.min(24, (x.outMs - x.inMs) / 36e5) })),
-        minsp: mi.filter(x => x.status === 'done').map(x => { const w = x.woId && allWOs().find(y => y.id === x.woId); return { k: ymdOf(x.at), bad: inspItems(x).some(i => i.v === 'A' || i.v === 'B'), wo: !!x.woId, fixed: !!(w && ['done', 'closed'].includes(w.status)) }; }) }; } };
+      const vs = L.inRange.filter(v => v.status === 'done'), crewOf = x => (x.crew || [x.startBy || x.by]).filter(Boolean).map(pname).join(', ');
+      // open: how COR stats opens a record when its row is tapped in a number's list
+      return { open: { visit: id => openTickets(vs.filter(v => v.id === id), 'Field ticket'), solo: id => printSoloFlha(solo.find(x => x.id === id)), preuse: id => { const r = pre.find(x => x.id === id); if (r) printInspection(r); }, minsp: id => { const r = mi.find(x => x.id === id); if (!r) return; if (inspLoaded(id)) viewInsp(id); else printInsp(r); } },
+        solo: solo.map(x => ({ id: x.id, k: ymdOf(x.at), t: x.where || '', who: crewOf(x) })), visits: vs.map(v => ({ id: v.id, k: ymdOf(v.startMs), flha: flhaOk(v.flha), t: (S.sites[v.siteId] || {}).name || 'Site visit', who: crewOf(v) })), nlog: nl.map(x => ({ k: x.day, kind: x.kind, t: x.site || x.job || '', who: x.by || '' })), preuse: pre.map(x => { const w = x.woId && allWOs().find(y => y.id === x.woId); return { id: x.id, k: x.day, t: (x.unit || '') + ((x.fails || []).length ? ' · ' + x.fails.length + ' defect' + (x.fails.length === 1 ? '' : 's') : ''), who: pname(x.by), def: (x.fails || []).length > 0, fixed: !!(w && ['done', 'closed'].includes(w.status)) }; }), punch: pun.filter(x => x.outMs && x.outMs > x.inMs).map(x => ({ k: ymdOf(x.inMs), pid: x.personId, h: Math.min(24, (x.outMs - x.inMs) / 36e5) })),
+        minsp: mi.filter(x => x.status === 'done').map(x => { const w = x.woId && allWOs().find(y => y.id === x.woId); return { id: x.id, t: (x.unit || '') + (x.woNo ? ' → ' + x.woNo : ''), who: pname(x.by), k: ymdOf(x.at), bad: inspItems(x).some(i => i.v === 'A' || i.v === 'B'), wo: !!x.woId, fixed: !!(w && ['done', 'closed'].includes(w.status)) }; }) }; } };
   sctx.fleetStats = async (from, to) => { const lo = dayMs(from), hi = nextDay(to), act = assetList().filter(a => a.active !== false && a.status !== 'Sold / retired'), ws = allWOs();
     const fin = ws.filter(w => w.work && w.work.at >= lo && w.work.at < hi);
     return { assets: act.length, withSvc: act.filter(a => a.svcNext || a.svcNextHrs || a.svcNextKm).length, done: fin.length, sched: fin.filter(w => w.kind === 'scheduled').length, open: ws.filter(w => !['done', 'closed', 'cancelled'].includes(w.status)).length }; };

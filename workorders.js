@@ -1423,3 +1423,4 @@ export function printInspList(list, withWO, wos = []) {
     return `<section class="pg page">${inspSheetHTML(x)}</section>${w ? `<section class="pg page">${woSheetHTML(w)}</section>` : ''}`; }).join(''));
 }
 export { inspNoOf, inspItems };
+export const inspLoaded = id => W.insp.some(x => x.id === id);
