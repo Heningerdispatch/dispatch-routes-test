@@ -107,9 +107,11 @@ function resub() {
   const key = canShop() || canCheck() ? 'all' : 'mine'; if (key === subKey) return; subKey = key; sub.forEach(u => u()); sub = [];
   const be = CX.backend, after = () => { CX.changed && CX.changed(); const ae = document.activeElement; if (W.view && $('#woDlg') && $('#woDlg').open && !(ae && /INPUT|TEXTAREA|SELECT/.test(ae.tagName) && $('#woDlg').contains(ae))) W.view(); };
   if (key === 'all') sub.push(be.watchList('wos', [['at', '>=', Date.now() - 400 * DAY]], ws => { W.wos = ws.sort(woSort); after(); }, () => {}));
-  else { const got = { a: [], b: [] }, mix = () => { const m = new Map(); [...got.a, ...got.b].forEach(w => m.set(w.id, w)); W.wos = [...m.values()].sort(woSort); after(); };
+  else { const got = { a: [], b: [], c: [] }, mix = () => { const m = new Map(); [...got.c, ...got.a, ...got.b].forEach(w => m.set(w.id, w)); W.wos = [...m.values()].sort(woSort); after(); };
     sub.push(be.watchList('wos', [['by', '==', me()]], ws => { got.a = ws; mix(); }, () => {}));
-    sub.push(be.watchList('wos', [['crewIds', 'array-contains', me()]], ws => { got.b = ws; mix(); }, () => {})); }
+    sub.push(be.watchList('wos', [['crewIds', 'array-contains', me()]], ws => { got.b = ws; mix(); }, () => {}));
+    // New field repairs (a crew waiting with a down unit): every office login sees the red alert on My day, so load them for everyone.
+    if (CX.app === 'office') sub.push(be.watchList('wos', [['src', '==', 'report'], ['status', '==', 'new']], ws => { got.c = ws.filter(w => w.where === 'field'); mix(); }, () => {})); }
   if (CX.app === 'crew' && canShop()) sub.push(startInv({ ...CX, redraw: after }));
   if (canShop() || canCheck()) sub.push(be.watchList('minsp', [['at', '>=', Date.now() - 800 * DAY]], l => { W.insp = l; after(); }, () => {}));
   sub.push(be.watchList('wotime', key === 'all' ? [['startMs', '>=', Date.now() - 400 * DAY]] : [['pid', '==', me()]], ts => { W.times = ts; after(); try { window.dispatchEvent(new Event('hlwotime')); } catch (e) {} }, () => {}));
@@ -1381,11 +1383,14 @@ const rrNew = () => (W.wos || []).filter(w => w.src === 'report' && w.status ===
 const rrAge = ms => { const m = Math.round((Date.now() - ms) / 6e4); return m < 60 ? m + ' min ago' : m < 1440 ? Math.round(m / 60) + ' h ago' : Math.round(m / 1440) + ' d ago'; };
 const rrRow = (w, myDay) => { const a = assetById(w.assetId);
   return `<div class="rrrow"><div class="rrtx"><b>${esc(w.no)}</b> · Unit <b>${esc(w.unit || '')}</b>${a ? ` <span class="muted">${esc(assetLabel(a))}</span>` : ''} ${w.where === 'field' ? '<span class="tag red" style="margin:0">🚧 Field repair</span>' : '<span class="tag amber" style="margin:0">🏭 Shop repair</span>'}${w.astat ? ` <span class="small muted">· ${esc(w.astat)}</span>` : ''}
-    <div class="small">${esc((w.desc || w.title || '').split('\n')[0].slice(0, 140))}</div><div class="small muted">from ${esc(pn(w.by))} · ${esc(rrAge(w.at))}${w.nPhotos ? ` · 📷 ${w.nPhotos}` : ''}${w.where === 'field' && w.loc ? ` · <a href="${esc(mapUrl(w.loc))}" target="_blank" rel="noopener">map ↗</a>` : ''}</div></div>
+    <div class="small">${esc((w.desc || w.title || '').split('\n')[0].slice(0, 140))}</div>${myDay ? rrSeen(w) : ''}<div class="small muted">from ${esc(pn(w.by))} · ${esc(rrAge(w.at))}${w.nPhotos ? ` · 📷 ${w.nPhotos}` : ''}${w.where === 'field' && w.loc ? ` · <a href="${esc(mapUrl(w.loc))}" target="_blank" rel="noopener">map ↗</a>` : ''}</div></div>
     <span class="row" style="gap:4px;flex-wrap:wrap">${w.where === 'field' ? (w.loc ? `<a class="btn sm" href="${esc(mapUrl(w.loc))}" target="_blank" rel="noopener" style="background:#b91c1c;color:#fff;border-color:#b91c1c">📍 Pin</a>` : '<span class="btn sm" style="opacity:.6;cursor:default" title="The crew hasn’t sent a location yet">📍 No pin yet</span>') : ''}<button class="btn sm" type="button" data-rrp="${w.id}">🖨 Report</button><button class="btn sm primary" type="button" data-rro="${w.id}">Open ›</button>${myDay ? `<button class="btn sm" type="button" data-rrk="${w.id}">Got it</button>` : ''}</span></div>`; };
 // Field repairs (fix it where it is: a crew waiting with a down unit) are an urgent alert at the top of My day, between Notices and
 // the forecast; shop repairs stay in the alerts under the tiles.
-const rrMine = () => rrNew().filter(w => !(w.seenBy || {})[me()] && (canShop() || (w.notify || []).includes(me())));
+// Field repairs: everyone in the office until they tap Got it. Shop repairs: shop people and anyone it was sent to.
+const rrMine = () => rrNew().filter(w => !(w.seenBy || {})[me()] && (w.where === 'field' || canShop() || (w.notify || []).includes(me())));
+const rrSeen = w => { const s = Object.entries(w.seenBy || {}).filter(([id]) => id !== me()).sort((a, b) => a[1] - b[1]);
+  return w.where === 'field' ? `<div class="small" style="margin-top:2px">${s.length ? '✓ Got it: ' + s.map(([id, t]) => esc(pn(id)) + ' ' + esc(t12(t))).join(', ') : '<b style="color:#b91c1c">Nobody has tapped Got it yet</b>'}</div>` : ''; };
 export function rrUrgentHTML() {
   const L = rrMine().filter(w => w.where === 'field');
   if (!L.length) return '';
