@@ -357,7 +357,9 @@ export function evStops(ev, r, sites) {
   const list = ((r && r.stops) || []).map(st => ({ ...st }));
   const have = new Set(list.map(x => x.siteId));
   for (const a of m.add || []) {
-    if (have.has(a.siteId)) continue; have.add(a.siteId);
+    // Already on the route (but held back by the priority pass, say): adding it tonight still sends it out, at the spot picked.
+    if (have.has(a.siteId)) { const j = list.findIndex(x => x.siteId === a.siteId); if (j >= 0 && !list[j].added) { const [st] = list.splice(j, 1); const i = a.pos == null ? list.length : Math.max(0, Math.min(list.length, a.pos)); list.splice(i, 0, { ...st, ...a, added: true }); } continue; }
+    have.add(a.siteId);
     const i = a.pos == null ? list.length : Math.max(0, Math.min(list.length, a.pos));
     list.splice(i, 0, { ...a, added: true });
   }
