@@ -267,7 +267,7 @@ const rrPeople = () => { const list = W.gmeta && Array.isArray(W.gmeta.rrWho) ? 
 export const mapUrl = l => l ? `https://www.google.com/maps/search/?api=1&query=${l.lat},${l.lon}` : '';
 export function reportForm(unit) {
   let last = []; try { last = JSON.parse(localStorage.getItem(RR_WHO) || '[]'); } catch (e) {}
-  const ppl = rrPeople(); let loc = null, locBusy = false, madeWo = null;   // Send again after an error reuses the work order already opened
+  const ppl = rrPeople(); let loc = null, locBusy = false, madeWo = null, busy = false;   // Send again after an error reuses the work order already opened; busy = a second tap while sending does nothing
   dlg('Repair request', `<label class="f">Which unit?</label>${unitPick('rpU', unit)}
     <label class="f">Where will it be fixed?</label>
     <div class="seg2" id="rpW"><button type="button" data-rw="field" aria-pressed="false">🚧 Field repair<br><span class="small">fix it where it is, now</span></button><button type="button" data-rw="shop" aria-pressed="false">🏭 Shop repair<br><span class="small">bring it in to the shop</span></button></div>
@@ -277,14 +277,52 @@ export function reportForm(unit) {
     <label class="f">Photos (up to 3)</label><input id="rpP" type="file" accept="image/*" capture="environment" multiple>
     <label class="f">Let them know</label><div class="row" style="gap:4px 14px;flex-wrap:wrap">${ppl.map(p => `<label class="chk"><input type="checkbox" data-rn="${p.id}" ${last.includes(p.id) ? 'checked' : ''}> ${esc(p.name.split(' ')[0])} <span class="small muted">${esc(p.position || groupOf(W.gcfg, p).name)}</span></label>`).join('') || '<span class="small muted">Nobody to pick</span>'}</div>`,
     [{ label: 'Cancel', run: () => equipBack() }, { label: 'Send request', cls: 'primary', run: async () => {
+      if (busy) return;
       const a = assetByUnit($('#rpU').value), desc = $('#rpD').value.trim(), st = $('#rpS').value, where = ($('#rpW [aria-pressed="true"]') || {}).dataset?.rw;
       if (!a) return toast('Pick the unit', 'bad'); if (!where) return toast('Pick Field repair or Shop repair', 'bad'); if (!desc) return toast('Say what’s wrong', 'bad');
       if (where === 'field' && !loc && locBusy) return toast('Still finding your location: one moment', 'bad');
       if (where === 'field' && !loc) { box.hidden = false; box.innerHTML = '📍 Finding where you are…'; locBusy = true; loc = await getGeo(); locBusy = false; showLoc();
         if (!loc) return toast('A field repair needs your location. Turn on location for the app, then tap Send again.', 'bad'); }
-      const notify = $$('[data-rn]').filter(c => c.checked).map(c => c.dataset.rn);
+      const notify = $$('[data-rn]').filter(c => c.checked).map(c => c.dataset.rn), pIn = $('#rpP'), btn = $$('#woDlg .df .btn.primary')[0];
+      const setBusy = on => { busy = on; if (btn && btn.isConnected) { btn.disabled = on; btn.textContent = on ? 'Sending…' : 'Send request'; } };
+      setBusy(true);
+      // Already sent? An open repair request for this unit from the last 3 days (anyone's): ask before making a second one.
+      if (!madeWo) {
+        let dups = [];
+        try { dups = await CX.backend.list('wos', [['assetId', '==', a.id]]); } catch (e) { dups = W.wos.filter(w => w.assetId === a.id); }
+        dups = dups.filter(w => w.src === 'report' && isOpen(w) && w.status !== 'done' && (w.at || 0) > Date.now() - 3 * DAY).sort((x, y) => (y.at || 0) - (x.at || 0));
+        if (dups.length) { setBusy(false); return askDup(dups[0], { a, desc, st, where, notify, pIn }); }
+      }
+      return send({ a, desc, st, where, notify, pIn });
+    } }]);
+  async function addTo(w, v) {
+    const cur = (await CX.backend.get('wos/' + w.id).catch(() => null)) || w, now = Date.now();
+    try {
+      const photos = v.pIn && v.pIn.files.length ? await photosFrom(v.pIn, v.a.unit, 3) : [];
+      const ch = { log: [...(cur.log || []), { by: me(), at: now, what: 'Added to the repair request: ' + v.desc + (photos.length ? ` (${photos.length} photo${photos.length > 1 ? 's' : ''})` : '') }] };
+      if (photos.length) ch.photos = [...(cur.photos || []), ...photos];
+      if (v.where === 'field' && loc && !cur.loc) { ch.loc = loc; ch.locAt = now; }
+      const nf = v.notify.filter(id => !(cur.notify || []).includes(id)); if (nf.length) ch.notify = [...(cur.notify || []), ...nf];
+      await CX.backend.update('wos/' + w.id, ch);
+      dlg(`Added to ${w.no}`, `<p>✓ Your note${photos.length ? ' and photos are' : ' is'} on <b>${esc(w.no)}</b> now. Nothing new was sent, so the shop won’t get it twice.</p>`, [{ label: 'Done', run: () => equipBack() }]);
+    } catch (e) { toast(errText(e), 'bad'); }
+  }
+  function askDup(w, v) {
+    const mine = w.by === me(), seen = Object.keys(w.seenBy || {}).map(pn).join(', ');
+    dlg('Already sent', `<div class="banner warn"><b>${mine ? 'You already sent' : esc(pn(w.by)) + ' already sent'} a repair request for unit ${esc(w.unit)}.</b></div>
+      <p><b>${esc(w.no)}</b> · ${w.where === 'field' ? '🚧 Field repair' : w.where === 'shop' ? '🏭 Shop repair' : 'Repair'} · sent ${esc(day(w.at))} ${esc(t12(w.at))}<br>“${esc(w.desc || w.title || '')}”</p>
+      <p class="small">Status: <b>${esc((WO_ST[w.status] || [w.status])[0] || w.status)}</b>${seen ? ` · seen by ${esc(seen)}` : ' · not seen yet'}${(w.notify || []).length ? ` · sent to ${esc(w.notify.map(pn).join(', '))}` : ''}</p>
+      <p>It’s already in the shop’s work orders. <b>Is this the same problem?</b></p>
+      <div style="display:grid;gap:8px"><button type="button" class="btn full" id="rdSame">Same problem: don’t send it again</button>
+      <button type="button" class="btn primary full" id="rdAdd">Same problem: add my note${v.pIn && v.pIn.files.length ? ' and photos' : ''} to ${esc(w.no)}</button>
+      <button type="button" class="btn full" id="rdNew">Different problem: send a new request</button></div>`, []);
+    $('#rdSame').onclick = () => { equipBack(); toast(`OK: nothing new sent. ${w.no} is already with the shop.`); };
+    $('#rdAdd').onclick = e => { e.target.disabled = true; e.target.textContent = 'Adding…'; addTo(w, v); };
+    $('#rdNew').onclick = e => { e.target.disabled = true; e.target.textContent = 'Sending…'; busy = true; send(v); };
+  }
+  async function send({ a, desc, st, where, notify, pIn }) {
       try {
-        const photos = $('#rpP').files.length ? await photosFrom($('#rpP'), a.unit, 3) : [];
+        const photos = pIn && pIn.files.length ? await photosFrom(pIn, a.unit, 3) : [];
         const wo = madeWo || (madeWo = await createWO({ assetId: a.id, unit: a.unit, kind: 'repair', src: 'report', where, ...(where === 'field' && loc ? { loc } : {}), notify, pri: where === 'field' || st === 'Non Operational' ? 'urgent' : 'normal',
           title: `${where === 'field' ? 'Field repair' : 'Shop repair'}: ${desc.split('\n')[0].slice(0, 70)}`, desc, astat: st, photos }));
         // (opening the work order already took the unit out of service)   // crew can’t change a unit’s status; the shop does it from the work order
@@ -297,8 +335,8 @@ export function reportForm(unit) {
           ${tagNote(wo.no, a.unit)}${to.some(p => !p.phone) ? `<p class="small muted">No phone number on file for ${esc(to.filter(p => !p.phone).map(p => p.name.split(' ')[0]).join(', '))}.</p>` : ''}<a class="btn primary full" href="${esc(href)}" id="rpTxt">📱 Text them</a>`,
           [{ label: 'Done', run: () => equipBack() }, ...(where === 'field' ? [{ label: '📍 Send my location again', run: () => sendPin(wo) }] : [])]);
         $('#rpTxt').addEventListener('click', () => setTimeout(() => equipBack(), 800));
-      } catch (e) { toast(errText(e), 'bad'); }
-    } }]);
+      } catch (e) { toast(errText(e), 'bad'); busy = false; const b = $$('#woDlg .df .btn.primary')[0]; if (b) { b.disabled = false; b.textContent = 'Send again'; } }
+  }
   wirePick('rpU'); wireUnit('rpU');
   const box = $('#rpLoc');
   $$('[data-rw]').forEach(b => b.onclick = async () => { $$('[data-rw]').forEach(x => x.setAttribute('aria-pressed', x === b)); const field = b.dataset.rw === 'field'; box.hidden = !field;
