@@ -645,7 +645,7 @@ function dash(p) {
   const long = Object.entries(S.shift).map(([id, t]) => [id, Date.now() - t]).filter(([, ms]) => ms > SHIFT_WARN).sort((a, b) => b[1] - a[1]);
   p.innerHTML = (view ? '' : giftDashHTML() + dailyDashHTML()) + (view ? `<p class="noprint"><button class="link" id="backLive" type="button">← Back to the running snow events</button></p>` : '') +
     (long.length && !view ? `<div class="banner warn" style="margin-bottom:10px">⚠ Long shifts: ${long.map(([id, ms]) => `<b>${esc(pname(id))}</b> ${dur(ms)}`).join(' · ')} <span class="small">(${dur(SHIFT_WARN)}+ since their last 6-hour break)</span></div>` : '') +
-    `<div class="card noprint dashfind" style="padding:10px 12px"><div class="row" style="gap:8px;align-items:center"><input id="dashFind" style="flex:1" type="search" placeholder="🔍 Find a site: name, client or address" value="${esc(dashFind)}" autocomplete="off">${view ? '' : '<button class="btn" type="button" id="whereAll">👥 Where’s everyone</button>'}</div><div id="dashHits">${dashHits(list)}</div></div>` + (view ? '' : callsCard) + list.map(ev => {
+    `<div class="card noprint dashfind" style="padding:10px 12px"><div class="row" style="gap:8px;align-items:center"><input id="dashFind" style="flex:1" type="search" placeholder="🔍 Find a site: name, client or address" value="${esc(dashFind)}" autocomplete="off">${view ? '' : '<button class="btn" type="button" id="whereAll">👥 Where’s everyone</button><button class="btn" type="button" id="traceOne">👤 Trace a person</button>'}</div><div id="dashHits">${dashHits(list)}</div></div>` + (view ? '' : callsCard) + list.map(ev => {
     const rs = evRoutes(ev), vis = visitsOf(ev.id), live = ev.active === true, allNote = (ev.notes || {})['*'];
     const tot = rs.reduce((a, r) => { const st = routeStats(r, vis, ev); a.d += st.done.length; a.t += st.stops.length; a.o += st.open ? 1 : 0; return a; }, { d: 0, t: 0, o: 0 });
     return `<section style="margin-bottom:22px"><div class="row" style="justify-content:space-between;margin:6px 0"><div><h2 style="margin:0">${esc(ev.name || 'Snow event')}${reasonTag(ev)}</h2>${ev.reasonNote ? `<div class="small"><b>Customer said:</b> ${esc(ev.reasonNote)}</div>` : ''}
@@ -660,6 +660,7 @@ function dash(p) {
   }).join('');
   const bl = $('#backLive'); if (bl) bl.onclick = () => { S.viewEventId = null; drawNow(); };
   const wa = $('#whereAll'); if (wa) wa.onclick = () => whereEveryone();
+  const tr1 = $('#traceOne'); if (tr1) tr1.onclick = () => personTrail();
   const wire = () => {
     $$('[data-rd]', p).forEach(b => b.onclick = () => routeDetail(b.dataset.rd, b.dataset.ev));
     $$('[data-hcall]', p).forEach(b => b.onclick = () => callForm(b.dataset.hcall));
@@ -1024,6 +1025,48 @@ function manualTicket(pre = {}) {
 /* Details & fixes: every stop tonight, with visit fixes, skip / move / client calls, notes and the machine log. */
 let weQ = '';
 // 👥 Where's everyone: every running route at a glance (same view the crews have), live while it's open.
+// Trace a person: everywhere their phone said they were when they tapped something (clock in/out, start and finish each site,
+// each clock-in attempt), in order, on a map and as a list. The app doesn't follow phones in between taps.
+let ptWho = '', ptDay = 0;
+async function personTrail(pid) {
+  if (pid) ptWho = pid;
+  const people = (S.people || []).filter(x => x.active !== false).sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+  const d = dialog('👤 Trace a person', `<div class="row" style="gap:8px;flex-wrap:wrap;align-items:end"><div style="flex:1 1 220px"><label class="f" for="ptWho" style="margin-top:0">Who</label><select id="ptWho"><option value="">Pick a person…</option>${people.map(x => `<option value="${esc(x.id)}" ${x.id === ptWho ? 'selected' : ''}>${esc(x.name || x.id)}</option>`).join('')}</select></div>
+    <div><label class="f" for="ptDay" style="margin-top:0">When</label><select id="ptDay"><option value="0" ${ptDay === 0 ? 'selected' : ''}>Last 18 hours</option><option value="1" ${ptDay === 1 ? 'selected' : ''}>Yesterday</option><option value="2" ${ptDay === 2 ? 'selected' : ''}>2 days ago</option></select></div></div>
+    <p class="small muted" style="margin:6px 0 0">Shows where their phone was each time they tapped something in the app: clocking in and out, starting and finishing each site. It doesn’t follow them between taps.</p>
+    <div id="ptMap" style="height:340px;border-radius:10px;margin-top:10px;background:#e9edf1;display:none"></div><div id="ptBody" style="margin-top:10px"></div>`, [{ label: 'Close' }]); d.classList.add('wide');
+  const paint = async () => {
+    const body = d.querySelector('#ptBody'), mapEl = d.querySelector('#ptMap'); if (!ptWho) { body.innerHTML = '<p class="muted">Pick a person.</p>'; mapEl.style.display = 'none'; return; }
+    body.innerHTML = '<p class="muted">Loading…</p>';
+    const now = Date.now(), dd = new Date(); dd.setHours(0, 0, 0, 0);
+    const from = ptDay === 0 ? now - 18 * 3600e3 : dd.getTime() - ptDay * 86400e3, to = ptDay === 0 ? now : from + 86400e3;
+    let ps = [], vs = [], ts = [];
+    try { [ps, vs, ts] = await Promise.all([backend.list('punches', [['personId', '==', ptWho]]), backend.list('visits', [['crew', 'array-contains', ptWho]]), backend.list('clocktries', [['personId', '==', ptWho]]).catch(() => [])]); }
+    catch (e) { body.innerHTML = `<p class="muted">Couldn’t load: ${esc(errText(e))}</p>`; return; }
+    const ev = [], add = (at, what, g, place, kind) => { if (at && at >= from && at <= to) ev.push({ at, what, g: g && g.lat != null ? g : null, place, kind }); };
+    ps.filter(x => x.status !== 'deleted').forEach(x => { add(x.inMs, 'Clocked in', x.inGeo, x.inAt || '', 'clock'); if (x.outMs) add(x.outMs, 'Clocked out', x.outGeo, x.outAt || '', 'clock'); });
+    vs.filter(v => v.status !== 'cancelled').forEach(v => { const sn = (S.sites[v.siteId] || {}).name || v.siteId, rt = (S.routes.find(r => r.id === v.routeId) || {}).label || '';
+      add(v.startMs, 'Started ' + sn, v.startGeo, rt, 'start'); if (v.endMs && v.status === 'done') add(v.endMs, 'Finished ' + sn, v.endGeo, rt, 'end'); });
+    ts.filter(x => /cancel|nogps|savefail|forgot/.test(x.step)).forEach(x => add(x.at, x.step === 'forgot' ? 'Told the app they forgot to clock out' : x.step === 'cancel' ? (x.kind === 'in' ? 'Tried to clock in, cancelled' : 'Tried to clock out, cancelled') : x.step === 'nogps' ? 'Phone gave no location' : 'Clock save failed', x.geo, x.near || '', 'try'));
+    ev.sort((a, b) => a.at - b.at);
+    const open = vs.find(v => v.status === 'open'), lastG = [...ev].reverse().find(e => e.g);
+    const sum = open ? `<div class="banner ok"><b>On site now:</b> ${esc((S.sites[open.siteId] || {}).name || '')} since ${esc(t12(open.startMs))} (${esc(dur(now - open.startMs))})</div>` : lastG ? `<div class="banner info"><b>Last seen:</b> ${esc(lastG.what)} at ${esc(t12(lastG.at))} (${esc(dur(now - lastG.at))} ago) · <a href="${esc(mapLink(lastG.g))}" target="_blank" rel="noopener">map</a></div>` : '';
+    const col = { clock: '#1d5fa8', start: '#1e7b45', end: '#6b7a86', try: '#b8323a' };
+    body.innerHTML = sum + (ev.length ? `<table class="t"><thead><tr><th>#</th><th>Time</th><th>What</th><th>Where</th></tr></thead><tbody>${ev.map((e, i) => `<tr><td><b style="color:${col[e.kind]}">${e.g ? i + 1 : '–'}</b></td><td style="white-space:nowrap">${esc(ptDay ? t12(e.at) : dayTime(e.at))}</td><td>${esc(e.what)}${e.place ? ` <span class="small muted">· ${esc(e.place)}</span>` : ''}</td><td class="small">${e.g ? `<a href="${esc(mapLink(e.g))}" target="_blank" rel="noopener">±${Math.round(e.g.acc || 0)} m</a>${(e.g.acc || 0) > 500 ? ' <span class="flag amber">rough</span>' : ''}` : '<span class="muted">no location</span>'}</td></tr>`).join('')}</tbody></table>` : '<p class="muted">Nothing recorded for this time.</p>');
+    const pts = ev.map((e, i) => ({ ...e, n: i + 1 })).filter(e => e.g && (e.g.acc || 0) <= 500);
+    if (!pts.length) { mapEl.style.display = 'none'; return; }
+    mapEl.style.display = ''; let L; try { L = await loadLeafletOnce(); } catch (e) { mapEl.innerHTML = '<p class="small muted" style="padding:12px">The map needs an internet connection to load.</p>'; return; }
+    if (mapEl._map) { mapEl._map.remove(); mapEl._map = null; } mapEl.innerHTML = '';
+    const map = L.map(mapEl, { scrollWheelZoom: false }); mapEl._map = map;
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap' }).addTo(map);
+    L.polyline(pts.map(e => [e.g.lat, e.g.lon]), { color: '#1d5fa8', weight: 3, opacity: .6, dashArray: '6 6' }).addTo(map);
+    pts.forEach((e, k) => L.circleMarker([e.g.lat, e.g.lon], { radius: k === pts.length - 1 ? 11 : 8, color: '#fff', weight: 2, fillColor: col[e.kind], fillOpacity: 1 }).bindTooltip(`${e.n}. ${e.what} · ${t12(e.at)}`).addTo(map));
+    map.fitBounds(L.latLngBounds(pts.map(e => [e.g.lat, e.g.lon])).pad(0.2), { maxZoom: 16 });
+  };
+  d.querySelector('#ptWho').onchange = e => { ptWho = e.target.value; paint(); };
+  d.querySelector('#ptDay').onchange = e => { ptDay = +e.target.value; paint(); };
+  paint();
+}
 function whereEveryone() {
   const body = () => { const evs = running(); if (!evs.length) return '<p class="muted">No snow event running.</p>';
     const first = id => pname(id).split(' ')[0], sname = id => (S.sites[id] || {}).name || 'a site';
