@@ -503,6 +503,21 @@ const MCSS = `body{font:11.5px/1.45 system-ui,Segoe UI,Arial;margin:0;color:#142
   .foot{margin-top:10px;font-size:9.5px;color:#6b7a87;display:flex;justify-content:space-between;border-top:1px solid #dde3e8;padding-top:6px}
   .pgw{width:100%;border-collapse:collapse;margin:0}.pgw>thead>tr>td,.pgw>tfoot>tr>td,.pgw>tbody>tr>td{padding:0;border:0}.pgw>tbody>tr{break-inside:auto}.pgw .sp{height:0}
   @page{margin:0}@media print{.pg{padding:0 14mm}.pgw .sp{height:12mm}}`;
+// Reports: the meetings in a date range (with each person's phone signatures loaded), and printing one or several as minutes.
+export async function meetingsIn(fromYmd, toYmd) {
+  const rs = (await X.backend.list('sforms')).filter(r => r.type === 'meeting' && recDate(r) >= fromYmd && recDate(r) <= toYmd).sort((a, b) => recDate(a).localeCompare(recDate(b)));
+  const sg = await X.backend.list('sfsigs').catch(() => []); for (const g of sg) SF.sigs[g.formId + '_' + g.pid] = g;
+  return rs.map(r => { const att = (r.data || {}).att || [], d = r.data || {};
+    return { r, date: recDate(r), loc: d.loc || '', fac: d.fac ? (pnm(d.fac) || d.fac) : '', att: att.length, signed: att.filter(a => attSigned(r.id, a)).length, topics: (d.agenda || []).map(x => x === 'Other' ? (d.agendaOther || 'Other') : x), acts: (d.actions || []).filter(a => a.item).length }; });
+}
+export function printMeetings(recs) {
+  const w = docWin(); if (!w) return toast('Allow pop-ups for this page to print', 'bad');
+  if (recs.length === 1) { w.document.write(meetingDoc(recs[0])); w.document.close(); return; }
+  // Several: one document, each meeting starting on a new page.
+  const docs = recs.map(r => meetingDoc(r)), body = d => d.slice(d.indexOf('<section class="pg">'), d.indexOf('</section>') + 10);
+  const head = docs[0].slice(0, docs[0].indexOf('<body>') + 6), tail = docs[0].slice(docs[0].indexOf('</section>') + 10);
+  w.document.write(head + docs.map(body).join('<div style="break-after:page"></div>') + tail); w.document.close();
+}
 function meetingDoc(r) {
   const d = r.data || {}, co = X.company() || {}, att = d.att || [];
   const topics = (d.agenda || []).map(x => x === 'Other' ? (d.agendaOther || 'Other') : x);
