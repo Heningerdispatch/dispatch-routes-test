@@ -29,6 +29,8 @@ export function parseInvoice(text) {
   for (const [i, l] of rows.entries()) {
     if (!invNo) { const m = l.match(/\binvoice\b\s*(?:#|no\.?|number)?\s*:?\s*([A-Z]{0,3}-?\d{4,}[A-Z0-9-]*)/i) || (/^invoice\b/i.test(l) ? (rows[i + 1] || '').match(/^\s*([A-Z]{0,3}-?\d{4,})\b/) : null); if (m) invNo = m[1]; }
     const ms = l.match(MONEY) || [];
+    // Freight / shipping / fees at the bottom: a cost line of its own (not stock), not a total.
+    if (/\b(freight|shipping|delivery|courier|environmental|eco ?fee|handling|surcharge|core charge)\b/i.test(l) && !/sub\s*-?\s*total|grand|invoice\s+total|amount\s+due|balance/i.test(l) && ms.length) { const v = money(ms[ms.length - 1]); if (v > 0) { const nm = (l.slice(0, l.search(/\$?\s?(?:\d{1,3}(?:,\d{3})+|\d+)\.\d{2}(?!\d)/)).replace(/[:\s\d]+$/, '').trim()) || 'Freight'; lines.push({ part: '', desc: nm, qty: 1, ship: 1, each: v, amount: v, fee: true }); } continue; }
     if (TOTALS.test(l)) { const v = ms.length ? money(ms[ms.length - 1]) : null; if (v != null) { if (/sub|invoice\s+total/i.test(l) && subtotal == null) subtotal = v; else if (/grand|amount due|balance|^total/i.test(l)) total = v; } continue; }
     if (ms.length < 2) continue;
     const amount = money(ms[ms.length - 1]), each = money(ms[ms.length - 2]); if (!(amount > 0)) continue;
