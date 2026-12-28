@@ -300,7 +300,9 @@ export function poToStock(po, back) {
   const d = dlg(`📦 Receive into stock · ${po.no}`, `${done.length ? `<div class="banner warn small">Already received into stock: ${done.map(t => `${num(t.qty)} ${esc(uomShort(t.uom ? t : I.items.find(y => y.id === t.itemId) || {}))} ${esc(t.item)}`).join(', ')}</div>` : ''}
     <p class="small muted" style="margin-top:0">For each line: scan or pick the stock item (or make a new one), then how many came and how much each holds. Leave a line on <b>Used now</b> if it didn’t go on the shelf.${recvPre != null ? ` Costs use the receipt: ${money(recvPre)} before GST.` : ''}</p>
     <details id="rcInvBox" class="card" style="padding:10px 12px;margin:8px 0"><summary><b>🧾 Type in the invoice lines</b> <span class="small muted">so the PO matches the vendor’s invoice (part #, what, qty, price each)</span></summary>
-      <div class="two" style="margin-top:8px"><div><label class="f" style="margin-top:0">Invoice #</label><input id="rcInvNo" value="${esc((po.recv && po.recv.invNo) || po.invNo || '')}" placeholder="e.g. 530465" autocomplete="off"></div><div></div></div>
+      <div class="two" style="margin-top:8px"><div><label class="f" style="margin-top:0">Invoice #</label><input id="rcInvNo" value="${esc((po.recv && (po.recv.invNo || po.recv.inv)) || po.invNo || '')}" placeholder="e.g. 530465" autocomplete="off"></div><div></div></div>
+      <div class="row" style="gap:6px;flex-wrap:wrap;margin-top:8px">${po.photo || po.nPh ? '<button class="btn sm primary" type="button" id="rcOcrPo">📷 Fill in from the receipt photo on this PO</button>' : ''}<label class="btn sm">📷 Fill in from a photo of the invoice<input type="file" accept="image/*" capture="environment" id="rcOcrF" hidden></label></div>
+      <div class="small" id="rcOcrS" style="margin-top:4px"></div>
       <div class="small muted" style="margin-top:6px"><b>Shipped</b> is what actually came in. A back-ordered line: billed 1, shipped 0. It stays on the PO and doesn’t go on the shelf yet.</div>
       <div id="rcInvL"></div><button class="btn sm" type="button" id="rcInvAdd">+ Add line</button>
       <div class="small" id="rcInvT" style="margin:6px 0"></div><button class="btn primary sm" type="button" id="rcInvUse">Use these lines</button></details>
@@ -359,6 +361,16 @@ export function poToStock(po, back) {
     lines.forEach((l, i) => { wire(i); const it = l.partNo && findByCode(l.partNo); if (l.partNo) codes[i] = l.partNo; $(`[data-pl="${i}"]`, d).value = !(l.qty > 0) ? '' : it ? it.id : '__new'; sel(i); });
     $('#rcInvBox', d).open = false; toast(`${lines.length} invoice line${lines.length === 1 ? '' : 's'}: pick or check each item below`); };
   irDraw();
+  // 📷 Read the invoice photo (on the phone itself) and fill the lines in; always checked by a person before it's used.
+  const ocrGo = async src => { const st = $('#rcOcrS', d); st.innerHTML = '⏳ Starting…';
+    try { const { readInvoice } = await import('./ocrinv.js'); const r = await readInvoice(src, m => { st.textContent = '⏳ ' + m; });
+      if (!r.lines.length) { st.innerHTML = '<span style="color:#b45309">Couldn’t find item lines in that picture. Try a straighter, closer photo in good light, or type them in.</span>'; return; }
+      ir = r.lines.map(x => ({ part: x.part, desc: x.desc, qty: x.qty, ship: x.ship, each: x.each })); if (r.invNo && !$('#rcInvNo', d).value.trim()) $('#rcInvNo', d).value = r.invNo; irDraw();
+      const sum = ir.reduce((a, x) => a + x.qty * x.each, 0), want = r.subtotal != null ? r.subtotal : recvPre;
+      st.innerHTML = `✓ Read <b>${ir.length} line${ir.length === 1 ? '' : 's'}</b>${want != null ? Math.abs(sum - want) < 0.01 ? ` · adds up to the invoice (${money(want)})` : ` · <span style="color:#b45309">adds up to ${money(sum)}, invoice says ${money(want)}: a line may be misread or missing</span>` : ''}. <b>Check each line against the invoice</b> (and the Shipped qty for back-orders), fix anything, then tap Use these lines.`;
+    } catch (e) { st.innerHTML = `<span style="color:#b42318">${esc(errText(e))}</span>`; } };
+  const ob = $('#rcOcrPo', d); if (ob) ob.onclick = async () => { const { poPhotos } = await import('./purchasing.js'); const ph = await poPhotos(po).catch(() => []); if (!ph.length) return toast('No photo on this PO yet', 'bad'); ocrGo(ph[ph.length - 1]); };
+  $('#rcOcrF', d).onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) ocrGo(f); };
   $('#rcAdd', d).onclick = () => { const i = lines.length; lines.push({ desc: '', qty: 1, price: 0, added: true }); $('#rcLines', d).insertAdjacentHTML('beforeend', rcCard(lines[i], i)); wire(i); pc(i); $(`[data-pd="${i}"]`, d).focus(); };
   lines.forEach((_, i) => wire(i));
 
