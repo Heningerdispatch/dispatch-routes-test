@@ -54,3 +54,28 @@ export async function readInvoice(src, onStep) {
   const c = await prep(src); const { data } = await w.recognize(c);
   return { ...parseInvoice(data.text), text: data.text };
 }
+
+// A long invoice or receipt taken in parts (top to bottom, with some overlap): read each part, join the text,
+// and drop the lines repeated where one part overlaps the next, so no item is counted twice.
+const norm = l => String(l).toLowerCase().replace(/[^a-z0-9]/g, '');
+export function joinParts(texts) {
+  let out = [];
+  for (const t of texts) {
+    const rows = String(t || '').split(/\r?\n/).filter(x => x.trim());
+    if (!out.length) { out = rows; continue; }
+    // Longest run at the start of this part that matches the end of what we have (up to 15 lines of overlap).
+    const tail = out.slice(-15).map(norm); let skip = 0;
+    for (let k = Math.min(15, rows.length); k > 0; k--) { const head = rows.slice(0, k).map(norm); const at = tail.length - k; if (at >= 0 && head.every((h, j) => h === tail[at + j] || (h.length > 6 && tail[at + j] && (h.includes(tail[at + j]) || tail[at + j].includes(h))))) { skip = k; break; } }
+    // Otherwise any single line that's already among the last lines (OCR'd the same way twice).
+    const recent = new Set(tail.filter(x => x.length > 6));
+    out = out.concat(rows.slice(skip).filter((r, j) => !(j < 6 && recent.has(norm(r)))));
+  }
+  return out.join('\n');
+}
+export async function readInvoiceParts(srcs, onStep) {
+  srcs = (srcs || []).filter(Boolean); if (srcs.length < 2) return readInvoice(srcs[0], onStep);
+  onStep && onStep('Getting the reader ready (first time can take a minute)…');
+  let part = 1; const w = await getWorker((s, p) => onStep && onStep(/recogn/i.test(s) ? `Reading part ${part} of ${srcs.length}… ${Math.round((p || 0) * 100)}%` : 'Getting the reader ready…'));
+  const texts = []; for (const s of srcs) { const c = await prep(s); const { data } = await w.recognize(c); texts.push(data.text); part++; }
+  const text = joinParts(texts); return { ...parseInvoice(text), text, parts: srcs.length };
+}
