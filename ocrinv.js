@@ -38,7 +38,7 @@ export function parseInvoice(text) {
     const ints = []; while (toks.length && /^\d{1,4}$/.test(toks[toks.length - 1])) ints.unshift(+toks.pop());
     let part = ''; if (toks.length > 1 && /\d/.test(toks[0]) && toks[0].length >= 4) part = toks.shift().toUpperCase();
     if (part && toks.length > 1 && /^[A-Z]{2,5}$/.test(toks[0])) toks.shift();   // a vendor line / class code like "GRAP"
-    const desc = toks.join(' ').replace(/^[-–:.,\s]+|[-–:.,\s]+$/g, '');
+    const desc = toks.join(' ').replace(/^[^A-Za-z0-9(]+|[-–:.,\s]+$/g, '');
     let qty = each > 0 ? Math.round(amount / each * 100) / 100 : (ints[0] || 1); if (Math.abs(qty - Math.round(qty)) < 0.02) qty = Math.round(qty);
     const ship = ints.length >= 2 && ints[ints.length - 1] <= qty ? ints[ints.length - 1] : qty;
     lines.push({ part, desc: desc || part, qty, ship, each: Math.round((each > 0 ? each : amount / (qty || 1)) * 10000) / 10000, amount });
