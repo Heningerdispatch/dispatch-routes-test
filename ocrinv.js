@@ -12,7 +12,8 @@ async function prep(src) {
   const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d'); g.drawImage(img, 0, 0, w, h);
   const d = g.getImageData(0, 0, w, h), p = d.data; let lo = 255, hi = 0; const gr = new Uint8Array(w * h);
   for (let i = 0, j = 0; i < p.length; i += 4, j++) { const v = (p[i] * 0.3 + p[i + 1] * 0.59 + p[i + 2] * 0.11) | 0; gr[j] = v; }
-  const hist = new Array(256).fill(0); gr.forEach(v => hist[v]++); let acc = 0; for (let v = 0; v < 256; v++) { acc += hist[v]; if (acc > gr.length * 0.02) { lo = v; break; } } acc = 0; for (let v = 255; v >= 0; v--) { acc += hist[v]; if (acc > gr.length * 0.02) { hi = v; break; } }
+  const hist = new Array(256).fill(0); gr.forEach(v => hist[v]++); let acc = 0; for (let v = 0; v < 256; v++) { acc += hist[v]; if (acc > gr.length * 0.005) { lo = v; break; } } acc = 0; for (let v = 255; v >= 0; v--) { acc += hist[v]; if (acc > gr.length * 0.005) { hi = v; break; } }
+  lo = Math.min(lo, 110); hi = Math.max(hi, 190);   // paper is mostly white: never stretch so far that the print disappears
   const k = 255 / Math.max(1, hi - lo); for (let i = 0, j = 0; i < p.length; i += 4, j++) { const v = Math.max(0, Math.min(255, (gr[j] - lo) * k)); p[i] = p[i + 1] = p[i + 2] = v; }
   g.putImageData(d, 0, 0); return c;
 }
