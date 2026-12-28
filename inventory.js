@@ -288,7 +288,7 @@ export function poToStock(po, back) {
   const lineTot = l => recvPre != null && sum0 ? lineTot0(l) * recvPre / sum0 : lineTot0(l);
   const codes = {};   // barcodes scanned for lines that become new items
   // Each card: the item (pick / new / used now), its cost before GST (editable, so one PO line can be split into several items), how many and how much each holds.
-  const rcCard = (l, i) => `<div class="card rcline" style="padding:12px;margin:8px 0" data-rc="${i}">${l.added ? `<label class="f" style="margin-top:0">What is it?</label><input data-pd="${i}" placeholder="e.g. operator switch" autocomplete="off">` : `<b>${esc(l.desc || 'Line ' + (i + 1))}</b>`}
+  const rcCard = (l, i) => `<div class="card rcline" style="padding:12px;margin:8px 0" data-rc="${i}"><label class="f" style="margin-top:0">${l.added ? 'What is it?' : 'Item name'} <span class="small muted">(change it to what it should be called in stock)</span></label><input data-pd="${i}" value="${esc(l.desc || '')}" placeholder="e.g. operator switch" autocomplete="off">
       <div class="row" style="gap:6px;align-items:center;margin-top:6px"><label class="small" style="margin:0">Cost before GST $</label><input data-pk="${i}" type="number" inputmode="decimal" min="0" step="0.01" value="${l.added ? '' : (Math.round(lineTot(l) * 100) / 100).toFixed(2)}" style="width:120px"></div>
       <div class="row" style="gap:6px;flex-wrap:nowrap;margin-top:8px"><select data-pl="${i}" style="flex:1"><option value="">Used now (not for stock)</option><option value="__new" ${l.added ? 'selected' : ''}>＋ New item${l.desc ? ': ' + esc(l.desc.slice(0, 40)) : ''}</option>${itemOpts('', false).replace('<option value="">Pick an item…</option>', '')}</select>
         <button class="btn" type="button" data-ps="${i}" aria-label="Scan the barcode">📷</button></div>
@@ -305,7 +305,7 @@ export function poToStock(po, back) {
     ${po.woId ? `<label class="chk" style="display:flex;gap:8px;margin-top:8px"><input type="checkbox" id="ptWo" checked style="width:auto"> <span>Take ${esc(po.no)} off ${esc(po.woNo || 'its work order')}: it’s going into stock, so the work order only gets what’s taken out for it (no double counting).</span></label>` : ''}`,
     [{ label: back ? 'Back' : 'Cancel', run: d => (d.close(), back && back()) }, { label: 'Receive into stock', cls: 'primary', run: async d => { let n = 0;
       try { for (let i = 0; i < lines.length; i++) { const v = $(`[data-pl="${i}"]`, d).value, sh = shelf(i); if (!v || !(sh > 0)) continue; const l = { ...lines[i], desc: nameOf(i) }, holds = +$(`[data-ph="${i}"]`, d).value || 1, ct = costOf(i);
-          if (lines[i].added && !l.desc) { toast('Name the item you added', 'bad'); return; }
+          if (!l.desc) { toast('Give each item a name', 'bad'); return; }
           let it = I.items.find(x => x.id === v);
           if (v === '__new') { const id = I.ctx.backend.newId(), nw = { name: l.desc || 'Item', partNo: '', cat: guessCat(l.desc), uom: ($('#pu' + i, d) || {}).value || 'each', loc: 'Shop', min: null, vendor: po.vendor || '', qty: 0, cost: ct / sh, pack: holds > 1 ? holds : null, codes: codes[i] ? [codes[i]] : [], active: true, by: me(), at: Date.now() };
             await I.ctx.backend.set('inv/' + id, nw); it = { id, ...nw }; I.items = [...I.items, it]; }
