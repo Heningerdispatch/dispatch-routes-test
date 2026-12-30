@@ -215,13 +215,15 @@ async function hourlyHTML(k) {
     const omH = {}; (om || []).forEach(x => { omH[x.h] = x; });
     const hr = h => `${h % 12 || 12} ${h < 12 ? 'AM' : 'PM'}`, dir = d => d == null ? '' : DIRS[Math.round(d / 22.5) % 16] + ' ';   // d is in degrees here (EC's tens of degrees are ×10 above)
     const snowTot = (om || []).reduce((a, x) => a + (x.sn || 0), 0), hasOM = om && om.length;
+    // Leave out columns the station doesn't report that day (automatic stations often have no weather description or visibility).
+    const ecR = ec ? ec.rows : [], hasDesc = ecR.some(r => r.WEATHER_ENG_DESC && !/^NA$/i.test(r.WEATHER_ENG_DESC)), hasChill = ecR.some(r => r.WINDCHILL != null), hasVis = ecR.some(r => r.VISIBILITY != null);
     const rows = Array.from({ length: 24 }, (_, h) => h).filter(h => byH[h] || omH[h]).map(h => { const r = byH[h] || {}, o = omH[h] || {}, desc = r.WEATHER_ENG_DESC && !/^NA$/i.test(r.WEATHER_ENG_DESC) ? r.WEATHER_ENG_DESC : '';
       const t = r.TEMP != null ? +r.TEMP : o.t, ws = r.WIND_SPEED != null ? +r.WIND_SPEED : o.ws, wd = r.WIND_SPEED != null ? (r.WIND_DIRECTION != null ? +r.WIND_DIRECTION * 10 : null) : o.wd;
-      return `<tr class="${(o.sn || 0) > 0 || /snow/i.test(desc) ? 'snowday' : ''}"><td>${hr(h)}</td><td class="n">${t == null ? '–' : fx(t) + '°'}</td><td>${esc(desc)}</td>
-        <td class="n">${ws == null ? '–' : `${ws ? dir(wd) : ''}${fx(ws, 0)} km/h`}</td><td class="n">${r.WINDCHILL == null ? '' : fx(+r.WINDCHILL, 0)}</td>
-        <td class="n">${o.sn == null ? '–' : (o.sn > 0 ? `<b>${fx(o.sn)} cm</b>` : '0')}</td><td class="n">${r.VISIBILITY == null ? '' : fx(+r.VISIBILITY) + ' km'}</td></tr>`; }).join('');
+      return `<tr class="${(o.sn || 0) > 0 || /snow/i.test(desc) ? 'snowday' : ''}"><td>${hr(h)}</td><td class="n">${t == null ? '–' : fx(t) + '°'}</td>${hasDesc ? `<td>${esc(desc)}</td>` : ''}
+        <td class="n">${ws == null ? '–' : `${ws ? dir(wd) : ''}${fx(ws, 0)} km/h`}</td>${hasChill ? `<td class="n">${r.WINDCHILL == null ? '' : fx(+r.WINDCHILL, 0)}</td>` : ''}
+        <td class="n">${o.sn == null ? '–' : (o.sn > 0 ? `<b>${fx(o.sn)} cm</b>` : '0')}</td>${hasVis ? `<td class="n">${r.VISIBILITY == null ? '' : fx(+r.VISIBILITY) + ' km'}</td>` : ''}</tr>`; }).join('');
     return `<div class="small muted" style="margin:2px 0 4px">Hour by hour · ${ec ? `temperature, weather, wind and visibility from ${esc(ec.s.name)} (${fx(ec.s.km, 0)} km away)` : 'Environment Canada has no hourly record near there for that day, so temperature and wind are Open-Meteo’s'}${hasOM ? ` · snow is Open-Meteo’s estimate for ${esc(pl.name)}${snowTot ? ` (<b>${fx(snowTot)} cm</b> that day)` : ''}` : ''}</div>
-      <div class="tscroll"><table class="t" style="font-size:.85rem"><thead><tr><th>Time</th><th class="n">Temp</th><th>Weather</th><th class="n">Wind</th><th class="n">Wind chill</th><th class="n">Snow</th><th class="n">Visibility</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+      <div class="tscroll"><table class="t" style="font-size:.85rem"><thead><tr><th>Time</th><th class="n">Temp</th>${hasDesc ? '<th>Weather</th>' : ''}<th class="n">Wind</th>${hasChill ? '<th class="n">Wind chill</th>' : ''}<th class="n">Snow</th>${hasVis ? '<th class="n">Visibility</th>' : ''}</tr></thead><tbody>${rows}</tbody></table></div>`;
   } catch (e) { return `<span class="small" style="color:var(--st-rd)">${esc(e.message)}</span>`; }
 }
 // Hour by hour, printed: one page per day (temperature, weather, wind, wind chill, snow, visibility), with the day's totals on top.
@@ -234,7 +236,7 @@ async function printHourly(keys) {
     for (let i = 0; i < keys.length; i += 4) out.push(...await Promise.all(keys.slice(i, i + 4).map(async k => [k, await hourlyHTML(k)])));
     const day = k => { const r = R.find(x => x.k === k) || {}, d = r[L[0]] || {}; return [['High', d.hi, '°C'], ['Low', d.lo, '°C'], ['New snow', d.snow, 'cm'], ['Rain', d.rain, 'mm'], ['Max gust', d.gust, 'km/h']].filter(x => x[1] != null).map(([l, v, u]) => `<div class="kpi"><b>${fx(v, u === 'km/h' ? 0 : 1)} ${u}</b><span>${l}</span></div>`).join(''); };
     printDocWin(w, `Weather by the hour · ${pl.name}`, out.map(([k, h]) => `<section class="pg page">${pkHeader('Weather by the hour', `${esc(pl.name)} · ${esc(dLong(k))}`)}
-      ${day(k) ? `<div class="kpis" style="grid-template-columns:repeat(5,1fr)">${day(k)}</div>` : ''}${h.replace(/class="tscroll"/g, '').replace(/<table class="t"[^>]*>/g, '<table>')}</section>`).join(''));
+      ${day(k) ? `<div class="kpis" style="grid-template-columns:repeat(5,1fr)">${day(k)}</div>` : ''}${h.replace(/class="tscroll"/g, '').replace(/<table class="t"[^>]*>/g, '<table>').replace('class="small muted" style="margin:2px 0 4px"', 'style="margin:6px 0;font-size:10px;color:#5b6a77"')}</section>`).join(''));
   } catch (e) { try { w.document.body.innerHTML = '<p style="font:14px system-ui;padding:20px">Couldn’t get the weather: ' + esc(e.message) + '</p>'; } catch (x) {} }
 }
 const printDocWin = (w, title, html) => pkPrint(title, html, { win: w });

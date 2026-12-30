@@ -2051,13 +2051,13 @@ async function printSiteMaps(id, which) {
     const dims = await Promise.all(maps.map(m => new Promise(res => { const im = new Image(); im.onload = () => res([im.naturalWidth, im.naturalHeight]); im.onerror = () => res([4, 3]); im.src = m.img; })));
     const addr = addrList(s.addresses).join(' · '), logo = new URL('logo.png', location.href).href;
     const page = (m, [iw, ih], i) => { const land = iw >= ih, W = land ? 279.4 : 215.9, H = land ? 215.9 : 279.4, M = 9, head = 22 + (m.note ? 9 : 0) + 7;
-      return `<section class="${land ? 'land' : 'port'}" style="width:${W - 2 * M}mm;height:${H - 2 * M}mm">
+      return `<section class="${land ? 'land' : 'port'}" style="width:min(${W - 2 * M}mm, 100%);height:min(${H - 2 * M}mm, 100vh)">
         <header><img src="${logo}" alt=""><div><h1>${esc(s.name || 'Site map')}${m.label ? ` <span>· ${esc(m.label)}</span>` : ''}</h1><div class="sub">${esc(addr)}</div></div><div class="co"><b>${esc(co.name || 'Heninger Landscaping')}</b>${esc(co.phone || '403-453-1466')}</div></header>
         ${m.note ? `<div class="note">📝 ${esc(m.note)}</div>` : ''}<div class="leg">${legendHTML()}${maps.length > 1 ? `<span class="pn">Map ${i + 1} of ${maps.length}</span>` : ''}</div>
-        <div class="img" style="height:${H - 2 * M - head}mm"><img src="${m.img}" alt=""></div></section>`; };
+        <div class="img" style="height:min(${H - 2 * M - head}mm, calc(100vh - ${head}mm))"><img src="${m.img}" alt=""></div></section>`; };
     w.document.open();
     w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${esc(s.name || 'Site map')}: site map</title><style>
-      @page land{size:letter landscape;margin:9mm}@page port{size:letter portrait;margin:9mm}@page{size:letter;margin:9mm}
+      @page land{size:letter landscape;margin:9mm}@page port{size:letter portrait;margin:9mm}@page{size:letter ${dims.every(([a, b]) => a >= b) ? 'landscape' : dims.every(([a, b]) => a < b) ? 'portrait' : ''};margin:9mm}
       *{box-sizing:border-box}body{margin:0;font:11px system-ui,Segoe UI,Arial;color:#14202b;-webkit-print-color-adjust:exact;print-color-adjust:exact}
       section{display:flex;flex-direction:column;overflow:hidden;break-after:page;page-break-after:always;margin:0 auto}section:last-child{break-after:auto;page-break-after:auto}
       section.land{page:land}section.port{page:port}
