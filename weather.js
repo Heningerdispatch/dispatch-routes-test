@@ -213,7 +213,7 @@ async function hourlyHTML(k) {
     if (!ec && !(om && om.length)) return '<span class="small muted">No hourly records near there for that day yet.</span>';
     const byH = {}; (ec ? ec.rows : []).forEach(r => { byH[+r.LOCAL_HOUR || 0] = r; });
     const omH = {}; (om || []).forEach(x => { omH[x.h] = x; });
-    const hr = h => `${h % 12 || 12} ${h < 12 ? 'AM' : 'PM'}`, dir = d => d == null ? '' : DIRS[Math.round(d * 10 / 22.5) % 16] + ' ';
+    const hr = h => `${h % 12 || 12} ${h < 12 ? 'AM' : 'PM'}`, dir = d => d == null ? '' : DIRS[Math.round(d / 22.5) % 16] + ' ';   // d is in degrees here (EC's tens of degrees are ×10 above)
     const snowTot = (om || []).reduce((a, x) => a + (x.sn || 0), 0), hasOM = om && om.length;
     const rows = Array.from({ length: 24 }, (_, h) => h).filter(h => byH[h] || omH[h]).map(h => { const r = byH[h] || {}, o = omH[h] || {}, desc = r.WEATHER_ENG_DESC && !/^NA$/i.test(r.WEATHER_ENG_DESC) ? r.WEATHER_ENG_DESC : '';
       const t = r.TEMP != null ? +r.TEMP : o.t, ws = r.WIND_SPEED != null ? +r.WIND_SPEED : o.ws, wd = r.WIND_SPEED != null ? (r.WIND_DIRECTION != null ? +r.WIND_DIRECTION * 10 : null) : o.wd;
