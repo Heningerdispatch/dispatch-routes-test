@@ -136,6 +136,7 @@ function start() {
   if (matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 820) S.unsubs.push(startLock({ personId: S.me, name: () => (meP() || {}).name || '', signOut: () => backend.signOut(), pinWord: 'password', app: 'office' }));
   const fail = e => toast(errText(e), 'bad');
   S.unsubs.push(startCrewSign({ backend, me: () => S.me, people: () => S.people || [] }));   // office people sign their own forms (orientation, safety meetings) here too, same as in the crew app
+  S.wlists = []; S.unsubs.push(backend.watchList('worklists', [], ls => { S.wlists = ls.sort((a, b) => (a.at || 0) - (b.at || 0)); if (S.tab === 'wlist') draw(); }, () => {}));
   S.unsubs.push(backend.watchList('events', [], es => {
     S.events = es.sort((a, b) => (b.startMs || 0) - (a.startMs || 0));
     running().forEach(e => ensureVisits(e.id)); if (S.viewEventId) ensureVisits(S.viewEventId);
@@ -292,7 +293,7 @@ function routeTimes(root, baseId) {
 function wireRouteTimes(root) { $$('[data-rcall-all]', root).forEach(b => b.onclick = () => { $$('select[data-rcall]', root).forEach(x => { x.value = ''; }); toast('Every route uses the main start time'); }); }
 /* ---------- Shell ---------- */
 // Which module each tab and report group belongs to. Modules not turned on for staff yet show only for the Owner (see groups.js).
-const TAB_MOD = { daily: 'dispatch', gift: 'dispatch', proj: 'dispatch', wx: 'dispatch', jhist: 'sforms', addrs: 'addresses', dash: 'dispatch', events: 'dispatch', routes: 'dispatch', sites: 'dispatch', reports: 'reports', emprep: 'admin', people: 'admin', data: 'admin', sdocs: 'sforms', sctl: 'sforms', jhsc: 'sforms', sforms: 'sforms', sdash: 'sforms', scor: 'sforms', saudit: 'sforms', simp: 'sforms', speople: 'sforms', contracts: 'contracts', po: 'po', podash: 'po', poacct: 'po', pocard: 'po', pocode: 'po', pobills: 'po', porep: 'po', inv: 'po', assets: 'assets', fdash: 'assets', wo: 'assets', minsp: 'assets', pre: 'assets', flha: 'dispatch', time: 'time' };
+const TAB_MOD = { daily: 'dispatch', gift: 'dispatch', proj: 'dispatch', wx: 'dispatch', jhist: 'sforms', addrs: 'addresses', wlist: 'addresses', dash: 'dispatch', events: 'dispatch', routes: 'dispatch', sites: 'dispatch', reports: 'reports', emprep: 'admin', people: 'admin', data: 'admin', sdocs: 'sforms', sctl: 'sforms', jhsc: 'sforms', sforms: 'sforms', sdash: 'sforms', scor: 'sforms', saudit: 'sforms', simp: 'sforms', speople: 'sforms', contracts: 'contracts', po: 'po', podash: 'po', poacct: 'po', pocard: 'po', pocode: 'po', pobills: 'po', porep: 'po', inv: 'po', assets: 'assets', fdash: 'assets', wo: 'assets', minsp: 'assets', pre: 'assets', flha: 'dispatch', time: 'time' };
 // Report groups are named after the sidebar modules, so a report is in the same place in the Reports Centre and in its module's Reports tab.
 const RP_MOD = { 'Fleet & Shop': 'assets', Purchasing: 'po', 'Time Clock': 'time', Safety: 'sforms' };
 const RP_OLD = { 'Snow & sites': 'Dispatch & Field Tickets', Time: 'Time Clock', 'Fleet & shop': 'Fleet & Shop' };   // tab names saved before the rename
@@ -324,7 +325,7 @@ const NAV = [
   { k: 'po', icon: '🧾', label: 'Purchasing', mod: 'po', tabs: [['podash', 'Dashboard'], ['po', 'Purchase orders'], ['pocard', 'Card receipts'], ['pocode', 'Coding review'], ['poacct', 'Credit cards'], ['pobills', 'Bills'], ['inv', 'Inventory'], ['rep:Purchasing', 'Reports']] },
   { k: 'fleet', icon: '🔧', label: 'Fleet & Shop', mod: 'assets', tabs: [['fdash', 'Dashboard'], ['assets', 'Assets'], ['minsp', 'Maintenance inspections'], ['wo', 'Work orders'], ['pre', 'Pre-use inspections'], ['rep:Fleet & Shop', 'Reports']] },
   { k: 'safety', icon: '🦺', label: 'Safety', tabs: [['sdash', 'Dashboard'], ['sforms', 'Safety forms'], ['sdocs', 'Documents'], ['sctl', 'Document control'], ['jhsc', 'H&S committee'], ['scor', 'COR stats'], ['jhist', 'LMN job history'], ['saudit', 'COR audit'], ['simp', 'Action plan'], ['speople', 'Employee profiles'], ['rep:Safety', 'Reports'], ['flha', 'FLHA lists']] },
-  { k: 'addr', icon: '📍', label: 'Address Book', tabs: [['addrs', 'Address Book']] },
+  { k: 'addr', icon: '📍', label: 'Address Book', tabs: [['addrs', 'Address Book'], ['wlist', 'Work lists']] },
   { k: 'reports', icon: '📈', label: 'Reports Centre', get tabs() { return [['reports', 'Reports Centre'], ['emprep', 'Employee list'], ...(giftArchived() ? [['gift', `🎁 Gift run ${giftYear()} (archived)`]] : [])]; } },
   { k: 'admin', icon: '⚙️', label: 'Admin', tabs: [['people', 'Employees & access'], ['data', 'Import & backup']] },
 ];
@@ -413,7 +414,7 @@ function drawNow() {
   const pane = $('#pane');
   if (S.tab.startsWith('time')) timeTab(pane, S.tab.split(':')[1] || 'dash');
   else if (S.tab.startsWith('rep:')) reports(pane, S.tab.slice(4));
-  else ({ dash, events, sites: sitesTab, addrs: addrBook, reports, routes: routesTab, people, po: poTab, podash: poDash, poacct: acctTab, pocard: crTab, pocode: codeTab, pobills: billsTab, porep: poReportTab, wx: wxTab, jhist: jobHistTab, inv: invTab, emprep: empListTab, my: myDayTab, cal: calTab, msgs: msgTab, assets: assetsTab, wo: woTab, minsp: inspTab, contracts: contractsTab, gift: giftTab, daily: dailyTab, proj: projectsTab, flha: flhaTab, sforms: safetyTab, sdocs: docsTab, sctl: ctlTab, jhsc: jhscTab, pre: preTab, fdash: fleetDash, sdash: safetyDash, scor: corTab, saudit: auditTab, simp: planTab, speople: profilesTab, data }[S.tab] || dash)(pane);
+  else ({ dash, events, sites: sitesTab, addrs: addrBook, wlist: wlTab, reports, routes: routesTab, people, po: poTab, podash: poDash, poacct: acctTab, pocard: crTab, pocode: codeTab, pobills: billsTab, porep: poReportTab, wx: wxTab, jhist: jobHistTab, inv: invTab, emprep: empListTab, my: myDayTab, cal: calTab, msgs: msgTab, assets: assetsTab, wo: woTab, minsp: inspTab, contracts: contractsTab, gift: giftTab, daily: dailyTab, proj: projectsTab, flha: flhaTab, sforms: safetyTab, sdocs: docsTab, sctl: ctlTab, jhsc: jhscTab, pre: preTab, fdash: fleetDash, sdash: safetyDash, scor: corTab, saudit: auditTab, simp: planTab, speople: profilesTab, data }[S.tab] || dash)(pane);
   window.scrollTo(0, y);
   if (keepId) { const el = document.getElementById(keepId); if (el) { el.focus({ preventScroll: true }); if (caret != null && el.setSelectionRange) el.setSelectionRange(caret, caret); } }
 }
@@ -1723,9 +1724,10 @@ function wireQuickJob(p) {
     if (!QJ.sites.length) { $('#qjErr').textContent = 'Add at least one site.'; return; }
     if (!QJ.svcs.length) { $('#qjErr').textContent = 'Pick at least one task.'; return; }
     if (!QJ.bill) { $('#qjErr').textContent = 'Pick how it’s billed.'; return; }
-    const nm = (!QJ.auto && QJ.name.trim()) || qjAuto(), args = [nm, QJ.sites.slice(), QJ.crew.slice(), readWhen('qjCall'), QJ.svcs.slice(), readReason('qjRs'), QJ.bill];
+    const nm = (!QJ.auto && QJ.name.trim()) || qjAuto(), args = [nm, QJ.sites.slice(), QJ.crew.slice(), readWhen('qjCall'), QJ.svcs.slice(), readReason('qjRs'), QJ.bill], wl = QJ.wl;
     const go = async off => { try {
-      await sendQuickJob(...args);
+      const eid = await sendQuickJob(...args); QJ.wl = null;
+      if (wl && eid) await wlMarkSent(wl.list, args[1].filter(id => wl.ids.includes(id)), eid, nm).catch(e => toast(errText(e), 'bad'));
       if (off) for (const [id, ds] of off) await offThere(id, ds, 'Moved to ' + nm);
       QJ.name = ''; QJ.auto = true; QJ.sites = []; QJ.crew = []; QJ.q = ''; QJ.call = null; QJ.svcs = []; QJ.bill = ''; QJ.reason = ''; QJ.note = '';
     } catch (e) { toast(errText(e), 'bad'); } };
@@ -1749,6 +1751,94 @@ async function sendQuickJob(name, siteIds, crew, callMs = null, svc = '', why = 
     { op: 'set', path: 'events/' + eid, data: { name, routes: [rid], startMs: Date.now(), startedBy: S.me, active: true, quick: true, callMs, reason: why.reason || '', reasonNote: why.reasonNote || '', ...extra } }]);
   ensureVisits(eid); S.viewEventId = null; S.dpick = null; S.tab = 'dash'; lsSet('dr-admin-tab', 'dash'); toast(callMs ? 'Quick job sent out · crew starts ' + whenTxt(callMs) : 'Quick job sent out'); drawNow();
   return eid;
+}
+
+/* ---------- Work lists (Address Book → Work lists): sites to get to between snow events, e.g. general cleanup ----------
+   worklists/{id} = { name, items: [{ siteId, note, st: 'todo' | 'sent' | 'done', ev, sentAt, sentAs, doneAt, doneBy, last }], every (weeks, 0 = once), at, by, archived }
+   To do sites are grouped by area of the city and put in driving order, so nearby sites go out together. Tick some, Send as quick job:
+   the Quick job card opens with them filled in; once it's sent they show Sent, and Done by themselves when the crew finishes that site.
+   Done sites drop off the list after 7 days (kept for history: "last done"). A repeating list puts them back to To do every N weeks. */
+const WL = { sel: lsGet('dr-wl-sel', ''), pick: new Set(), q: '', hist: false };
+const WL_KEEP = 7 * 864e5, CITY = { lat: 51.0447, lon: -114.0719 };
+const wlCur = () => (S.wlists || []).find(l => l.id === WL.sel && !l.archived) || (S.wlists || []).find(l => !l.archived) || null;
+const wlArea = s => s && s.lat != null && s.lon != null ? (s.lat >= CITY.lat ? 'N' : 'S') + (s.lon >= CITY.lon ? 'E' : 'W') : '?';
+const WL_AREAS = { NE: 'Northeast', NW: 'Northwest', SE: 'Southeast', SW: 'Southwest', '?': 'No map pin' };
+async function wlSave(l, items, more = {}) { await backend.update('worklists/' + l.id, { items, ...more }); }
+async function wlMarkSent(listId, ids, eid, nm) {
+  const l = (S.wlists || []).find(x => x.id === listId); if (!l) return;
+  const now = Date.now(), items = (l.items || []).map(it => ids.includes(it.siteId) && it.st !== 'done' ? { ...it, st: 'sent', ev: eid, sentAt: now, sentAs: nm } : it);
+  await wlSave(l, items); toast(`Marked ${ids.length} site${ids.length > 1 ? 's' : ''} Sent on ${l.name}`);
+}
+// Sent → Done when the crew finished that site on the quick job; repeating lists bring Done sites back after N weeks.
+function wlSync(l) {
+  let changed = false; const now = Date.now(), vis = [...(S.monthVis || []), ...S.events.flatMap(e => visitsOf(e.id))];
+  const items = (l.items || []).map(it => {
+    if (it.st === 'sent' && it.ev) { const v = vis.find(x => x.eventId === it.ev && x.siteId === it.siteId && x.status === 'done'); if (v) { changed = true; return { ...it, st: 'done', doneAt: v.endMs || now, doneBy: 'crew', last: v.endMs || now }; } }
+    if (it.st === 'done' && +l.every > 0 && it.doneAt && now - it.doneAt > l.every * 7 * 864e5) { changed = true; return { ...it, st: 'todo', ev: null, sentAt: null, sentAs: '', last: it.doneAt, doneAt: null }; }
+    return it; });
+  if (changed) wlSave(l, items).catch(() => {});
+  return items;
+}
+function wlHits(items) { return WL.q.trim() ? Object.values(S.sites).filter(s => !s.archived && !items.some(i => i.siteId === s.id) && WL.q.toLowerCase().split(/\s+/).filter(Boolean).every(w => [s.name, s.owner || '', ...addrList(s.addresses)].join(' ').toLowerCase().includes(w))).slice(0, 8) : []; }
+const wlHitsHTML = hits => hits.map(s => `<button type="button" class="uprow" data-wla="${esc(s.id)}"><b style="min-width:0">＋ ${esc(s.name)}</b><span class="small muted">${esc(addrList(s.addresses)[0] || '')}</span></button>`).join('') + (WL.q.trim() && !hits.length ? '<p class="small muted">No site matches (or it’s already on the list).</p>' : '');
+function wlTab(p) {
+  const lists = (S.wlists || []).filter(l => !l.archived), l = wlCur();
+  if (l) WL.sel = l.id;
+  const head = `<div class="card"><div class="row" style="justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><div><h2 style="margin:0">🧹 Work lists</h2><p class="small muted" style="margin:2px 0 0">Sites to get to between snow events. Nearby sites are grouped so a crew can do them together. Send a group as a quick job; it ticks itself off when the crew finishes.</p></div>
+    <button class="btn sm primary" type="button" id="wlNew">+ New list</button></div>
+    ${lists.length ? `<div class="row" style="gap:6px;flex-wrap:wrap;margin-top:8px">${lists.map(x => { const n = (x.items || []).filter(i => i.st !== 'done').length; return `<button type="button" class="btn sm ${l && x.id === l.id ? 'primary' : ''}" data-wls="${x.id}">${esc(x.name)} <span class="tag ${n ? 'amber' : 'green'}">${n}</span></button>`; }).join('')}</div>` : ''}</div>`;
+  if (!l) { p.innerHTML = head + '<div class="card"><p class="muted">No work lists yet. Tap <b>+ New list</b>, for example “General cleanup – January”.</p></div>'; return wlWire(p, null, []); }
+  const items = wlSync(l), now = Date.now(), site = id => S.sites[id] || { name: id };
+  const todo = items.filter(i => i.st === 'todo'), sent = items.filter(i => i.st === 'sent'), done = items.filter(i => i.st === 'done' && (WL.hist || now - (i.doneAt || 0) < WL_KEEP));
+  const groups = {}; todo.forEach(i => { const a = wlArea(site(i.siteId)); (groups[a] = groups[a] || []).push(i); });
+  const ordered = a => { const g = groups[a], pts = g.map(i => ({ id: i.siteId, lat: site(i.siteId).lat, lon: site(i.siteId).lon })); const ord = giftBestOrder(pts).map(x => x.id); return ord.map(id => g.find(i => i.siteId === id)).filter(Boolean); };
+  const row = (i, k) => { const s = site(i.siteId), a = addrList(s.addresses)[0] || '';
+    return `<div class="stoprow" style="grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:8px">${k === 'todo' ? `<input type="checkbox" data-wlp="${esc(i.siteId)}" ${WL.pick.has(i.siteId) ? 'checked' : ''} aria-label="Pick ${esc(s.name)}" style="width:22px;height:22px">` : `<span>${k === 'sent' ? '🚚' : '✅'}</span>`}
+      <div style="min-width:0"><b>${esc(s.name)}</b>${a ? ` <span class="small muted">· ${esc(a)}</span>` : ''}${i.note ? `<div class="small">${esc(i.note)}</div>` : ''}
+        <div class="small muted">${k === 'sent' ? `Sent ${esc(day(i.sentAt))}${i.sentAs ? ' on ' + esc(i.sentAs) : ''}` : k === 'done' ? `Done ${esc(day(i.doneAt))}${i.doneBy === 'crew' ? ' by the crew' : ''}` : i.last ? `Last done ${esc(day(i.last))}` : 'Not done yet'}</div></div>
+      <div class="row" style="gap:4px;flex-wrap:nowrap"><a class="btn sm" href="${esc(mapLink(s))}" target="_blank" rel="noopener" title="Map">📍</a>${k !== 'done' ? `<button class="btn sm" type="button" data-wld="${esc(i.siteId)}" title="Mark done">✓</button>` : `<button class="btn sm" type="button" data-wlu="${esc(i.siteId)}" title="Back to To do">↺</button>`}<button class="btn sm" type="button" data-wln="${esc(i.siteId)}" title="Note">✎</button><button class="btn sm" type="button" data-wlx="${esc(i.siteId)}" title="Take off this list">✕</button></div></div>`; };
+  const hits = wlHits(items);
+  const nPick = [...WL.pick].filter(id => todo.some(i => i.siteId === id)).length;
+  p.innerHTML = head + `<div class="card"><div class="row" style="justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><h3 style="margin:0">${esc(l.name)}</h3>
+      <div class="row" style="gap:6px;align-items:center;flex-wrap:wrap"><label class="small" for="wlEv" style="margin:0">Repeat</label><select id="wlEv" style="width:auto;padding:4px 8px">${[[0, 'Once'], [1, 'Every week'], [2, 'Every 2 weeks'], [4, 'Every 4 weeks']].map(([v, t]) => `<option value="${v}" ${+l.every === v ? 'selected' : ''}>${t}</option>`).join('')}</select>
+      <button class="btn sm" type="button" id="wlRn">✎ Rename</button><button class="btn sm" type="button" id="wlAr">Archive list</button></div></div>
+    <label class="f" for="wlFind">Add sites</label><input id="wlFind" type="search" placeholder="🔍 Site name, client or address" value="${esc(WL.q)}" autocomplete="off">
+    <div id="wlHits">${wlHitsHTML(hits)}</div></div>
+    <div class="card" style="position:sticky;top:0;z-index:5;${nPick ? '' : 'display:none'}"><div class="row" style="justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><b>${nPick} picked</b><div class="row" style="gap:6px"><button class="btn sm" type="button" id="wlDir">🗺 Directions</button><button class="btn sm" type="button" id="wlClr">Clear</button><button class="btn sm primary" type="button" id="wlSend">🚚 Send as quick job</button></div></div></div>
+    <div class="card"><h3 style="margin-top:0">To do (${todo.length})</h3>${todo.length ? Object.keys(WL_AREAS).filter(a => groups[a]).map(a => `<div style="margin:10px 0 4px" class="row"><b>${WL_AREAS[a]}</b> <span class="small muted">· ${groups[a].length} site${groups[a].length > 1 ? 's' : ''}, in driving order from the yard</span> <button class="link small" type="button" data-wlg="${a}">Pick this group</button></div>${ordered(a).map(i => row(i, 'todo')).join('')}`).join('') : '<p class="muted small">Nothing left to do on this list. 👍</p>'}</div>
+    ${sent.length ? `<div class="card"><h3 style="margin-top:0">Sent (${sent.length})</h3>${sent.map(i => row(i, 'sent')).join('')}</div>` : ''}
+    <div class="card"><div class="row" style="justify-content:space-between;align-items:center"><h3 style="margin:0">Done ${WL.hist ? '' : 'this week'} (${done.length})</h3><label class="small"><input type="checkbox" id="wlHist" ${WL.hist ? 'checked' : ''} style="width:auto"> Show older</label></div>${done.length ? done.sort((a, b) => b.doneAt - a.doneAt).map(i => row(i, 'done')).join('') : '<p class="muted small">Done sites show here for 7 days.</p>'}</div>`;
+  wlWire(p, l, items);
+}
+function wlWire(p, l, items) {
+  const set = async (fn, ok) => { try { await wlSave(l, items.map(fn)); if (ok) toast(ok); } catch (e) { toast(errText(e), 'bad'); } };
+  $('#wlNew', p).onclick = () => dialog('New work list', '<label class="f" for="wlNm">Name</label><input id="wlNm" placeholder="e.g. General cleanup – January">', [{ label: 'Cancel' }, { label: 'Create', cls: 'primary', run: async d => {
+    const name = $('#wlNm').value.trim(); if (!name) return toast('Give it a name', 'bad'); const id = backend.newId('worklists');
+    try { await backend.set('worklists/' + id, { name, items: [], every: 0, at: Date.now(), by: S.me, archived: false }); WL.sel = id; lsSet('dr-wl-sel', id); d.close(); toast('List made'); } catch (e) { toast(errText(e), 'bad'); } } }]);
+  $$('[data-wls]', p).forEach(b => b.onclick = () => { WL.sel = b.dataset.wls; lsSet('dr-wl-sel', WL.sel); WL.pick.clear(); drawNow(); });
+  if (!l) return;
+  const wireHits = () => $$('[data-wla]', p).forEach(b => b.onclick = () => { const f = $('#wlFind', p); WL.q = ''; if (f) { f.value = ''; f.blur(); } $('#wlHits', p).innerHTML = ''; wlSave(l, [...items, { siteId: b.dataset.wla, note: '', st: 'todo' }]).then(() => toast('Added: search for the next one')).catch(e => toast(errText(e), 'bad')); });
+  const f = $('#wlFind', p); f.oninput = () => { WL.q = f.value; $('#wlHits', p).innerHTML = wlHitsHTML(wlHits(items)); wireHits(); };
+  wireHits();
+  $$('[data-wlp]', p).forEach(c => c.onchange = () => { c.checked ? WL.pick.add(c.dataset.wlp) : WL.pick.delete(c.dataset.wlp); drawNow(); });
+  $$('[data-wlg]', p).forEach(b => b.onclick = () => { items.filter(i => i.st === 'todo' && wlArea(S.sites[i.siteId]) === b.dataset.wlg).forEach(i => WL.pick.add(i.siteId)); drawNow(); });
+  $$('[data-wld]', p).forEach(b => b.onclick = () => set(i => i.siteId === b.dataset.wld ? { ...i, st: 'done', doneAt: Date.now(), doneBy: S.me, last: Date.now() } : i, 'Marked done'));
+  $$('[data-wlu]', p).forEach(b => b.onclick = () => set(i => i.siteId === b.dataset.wlu ? { ...i, st: 'todo', ev: null, sentAt: null, sentAs: '', doneAt: null } : i, 'Back on To do'));
+  $$('[data-wlx]', p).forEach(b => twoTap(b, 'Tap again', () => { WL.pick.delete(b.dataset.wlx); wlSave(l, items.filter(i => i.siteId !== b.dataset.wlx)).then(() => toast('Taken off this list')).catch(e => toast(errText(e), 'bad')); }));
+  $$('[data-wln]', p).forEach(b => b.onclick = () => { const it = items.find(i => i.siteId === b.dataset.wln) || {};
+    dialog('Note for ' + ((S.sites[it.siteId] || {}).name || ''), `<textarea id="wlNt" rows="3" placeholder="What to do there">${esc(it.note || '')}</textarea>`, [{ label: 'Cancel' }, { label: 'Save', cls: 'primary', run: d => { const v = $('#wlNt').value.trim(); d.close(); set(i => i.siteId === it.siteId ? { ...i, note: v } : i, 'Saved'); } }]); });
+  $('#wlEv', p).onchange = e => wlSave(l, items, { every: +e.target.value }).catch(er => toast(errText(er), 'bad'));
+  $('#wlRn', p).onclick = () => dialog('Rename list', `<input id="wlNm" value="${esc(l.name)}">`, [{ label: 'Cancel' }, { label: 'Save', cls: 'primary', run: async d => { const v = $('#wlNm').value.trim(); if (!v) return; try { await backend.update('worklists/' + l.id, { name: v }); d.close(); } catch (e) { toast(errText(e), 'bad'); } } }]);
+  twoTap($('#wlAr', p), 'Tap again to archive', () => backend.update('worklists/' + l.id, { archived: true, archivedAt: Date.now(), archivedBy: S.me }).then(() => toast('List archived (kept for history)')).catch(e => toast(errText(e), 'bad')));
+  $('#wlHist', p).onchange = e => { WL.hist = e.target.checked; drawNow(); };
+  const picked = () => { const todoIds = items.filter(i => i.st === 'todo').map(i => i.siteId); const ids = [...WL.pick].filter(id => todoIds.includes(id));
+    return giftBestOrder(ids.map(id => ({ id, lat: (S.sites[id] || {}).lat, lon: (S.sites[id] || {}).lon }))).map(x => x.id); };
+  if ($('#wlClr', p)) $('#wlClr', p).onclick = () => { WL.pick.clear(); drawNow(); };
+  if ($('#wlDir', p)) $('#wlDir', p).onclick = () => { const ids = picked().slice(0, 9); window.open(`https://www.google.com/maps/dir/${YARD.q}/${ids.map(id => siteQ(S.sites[id])).join('/')}`, '_blank', 'noopener'); };
+  if ($('#wlSend', p)) $('#wlSend', p).onclick = () => { const ids = picked(); if (!ids.length) return;
+    Object.assign(QJ, { sites: ids, name: '', auto: true, svcs: QJ.svcs.length ? QJ.svcs : ['other'], wl: { list: l.id, ids } });
+    WL.pick.clear(); S.tab = 'events'; S.dpick = 'quick'; lsSet('dr-admin-tab', 'events'); drawNow(); window.scrollTo(0, 0);
+    toast(`${ids.length} site${ids.length > 1 ? 's' : ''} in the quick job, in driving order. Pick the crew and send it.`); };
 }
 
 /* ---------- Addresses: browse every site, whether or not it's on a route ---------- */
