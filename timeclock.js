@@ -6,11 +6,14 @@ import { askPerson, askThread, openMsg } from './messages.js';
 /* ---------- Settings and dates ---------- */
 export const TIME_DEFAULT = { radius: 250, early: 15, needStart: false, otRule: 'period88', warnHrs: 78, maxHrs: 88, dayWarn: 7, callNum: '403-453-1466', notice: 14, routeSites: false, qb: { reg: 'Hourly Rate', ot: 'Overtime Rate', stat: 'Stat Holiday Worked', statPay: 'Stat Holiday Pay', sick: 'Sick Hourly', vac: 'Vacation Hourly', bank: 'Banked Time Off', payout: 'Banked Time Paid Out' }, phoneLock: true, unlock: true, selfie: true, face: false, faceMax: 0.55, shareMin: 10, round: 15, users: [], yards: [], opsBy: [], finBy: [], anchor: '2026-12-02' };
 // Settings saved before the 8 a day / 88 a pay period rule kept the old 70 / 80 warnings: move those to 78 / 88.
-export const timeCfg = m => { const c = { ...TIME_DEFAULT, ...(m || {}) }; XTYPES = Array.isArray(c.leaveTypes) ? c.leaveTypes.filter(t => t && t.k && t.label) : []; if (m && !m.otRule && +m.warnHrs === 70 && +m.maxHrs === 80) { c.warnHrs = 78; c.maxHrs = 88; } OTR.rule = c.otRule; OTR.round = +c.round || 0; OTR.sickPaid = !!c.sickPaid; return c; };
+export const timeCfg = m => { const c = { ...TIME_DEFAULT, ...(m || {}) }; XTYPES = Array.isArray(c.leaveTypes) ? c.leaveTypes.filter(t => t && t.k && t.label) : []; if (m && !m.otRule && +m.warnHrs === 70 && +m.maxHrs === 80) { c.warnHrs = 78; c.maxHrs = 88; } OTR.rule = c.otRule; OTR.round = +c.round || 0; OTR.sickPaid = !!c.sickPaid; OTR.lunchAfter = c.lunchAfter == null ? 5 : +c.lunchAfter || 0; OTR.lunchMin = c.lunchMin == null ? 30 : +c.lunchMin || 0; return c; };
 // Overtime rule in use: 'period88' = over 8 a day or over 88 in the 2-week pay period (needs a written 2-week averaging arrangement);
 // 'week44' = Alberta's standard over 8 a day or over 44 a week. Whichever gives more overtime hours is paid.
 // sickPaid: sick hours are only recorded (not paid) unless Time clock → Settings says sick days are paid.
-const OTR = { rule: 'period88', round: 15, sickPaid: false };
+// lunchAfter/lunchMin: a shift longer than lunchAfter hours has lunchMin unpaid minutes taken off (0 = off), unless the office ticks
+// "No lunch taken" on that punch (p.noLunch). Work day: hours belong to the calendar day they were worked; a shift past midnight
+// is split at 12 AM (Alberta's default 24-hour period ending at midnight), so two shifts on one start day aren't lumped together.
+const OTR = { rule: 'period88', round: 15, sickPaid: false, lunchAfter: 5, lunchMin: 30 };
 const SICK_LBL = () => OTR.sickPaid ? 'Sick' : 'Sick (not paid)';
 export const otTxt = () => OTR.rule === 'week44' ? 'over 8 hrs a day or 44 a week' : 'over 8 hrs a day or 88 in the pay period';
 const HR = 3600e3, DAY = 864e5;
@@ -45,6 +48,37 @@ export function periodOf(ms, anchor = TIME_DEFAULT.anchor) {
   return { key: ymd(s), a: s.getTime(), b: e.getTime(), end: ymd(addDays(s, 13)), days: Array.from({ length: 14 }, (_, i) => ymd(addDays(s, i))) };
 }
 const periodTxt = P => `${longDate(P.a)} – ${longDate(P.b - DAY)}`;
+/* ---------- Pay calendar: every biweekly pay period whose payday falls in a year (26 most years, 27 in some) ----------
+   Cut-off = the period's last day. Payday = the cut-off + payLag days (Settings, 3 to start: Tue cut-off → Fri payday);
+   a payday on a weekend or Alberta stat holiday moves to the business day before. */
+export function payday(P, lag = 3) {
+  let d = addDays(atMid(P.end), lag); const hol = y => new Set(abHolidays(y).map(h => h.k));
+  while (d.getDay() === 0 || d.getDay() === 6 || hol(d.getFullYear()).has(ymd(d))) d = addDays(d, -1);
+  return d;
+}
+export function payCalendar(year, anchor = TIME_DEFAULT.anchor, lag = 3) {
+  const out = []; let P = periodOf(new Date(year - 1, 11, 1).getTime(), anchor);
+  for (let i = 0; i < 30; i++) { const pd = payday(P, lag); if (pd.getFullYear() === year) out.push({ P, pay: pd }); else if (pd.getFullYear() > year) break; P = periodOf(P.b + 12 * HR, anchor); }
+  return out.map((x, i) => ({ n: i + 1, start: x.P.days[0], cut: x.P.end, pay: ymd(x.pay), P: x.P }));
+}
+const payLagOf = c => Math.max(0, Math.min(14, c && c.payLag != null ? +c.payLag : 3));
+function payCalHTML(year, anchor, lag, opts = {}) {
+  const rows = payCalendar(year, anchor, lag), today = ymd(new Date()), cur = rows.find(r => r.start <= today && r.cut >= today), next = rows.find(r => r.pay >= today);
+  const f = k => atMid(k).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+  return `<table class="${opts.print ? '' : 't'}"><thead><tr><th>#</th><th>Pay period starts</th><th>Cut-off (last day)</th><th>Payday</th></tr></thead><tbody>${rows.map(r => { const now = cur && r.n === cur.n, nx = !now && next && r.n === next.n && !cur;
+    return `<tr${now ? ' style="background:#e8f5e9;font-weight:600"' : r.pay < today ? ' style="color:#8a96a3"' : ''}><td>${r.n}</td><td>${esc(f(r.start))}</td><td>${esc(f(r.cut))}</td><td>${esc(f(r.pay))}${now ? ' <span class="tag green">now</span>' : nx ? ' <span class="tag">next</span>' : ''}</td></tr>`; }).join('')}</tbody></table>
+    <p class="small muted" style="margin:6px 0 0">${rows.length} pay periods with a payday in ${year}. Biweekly, 14 days each. Payday is ${lag} day${lag === 1 ? '' : 's'} after the cut-off; when that lands on a weekend or stat holiday it’s the business day before.</p>`;
+}
+function payCalOpen(c, opts = {}) {
+  const lag = payLagOf(c), anchor = c.anchor || TIME_DEFAULT.anchor;
+  const P0 = periodOf(Date.now(), anchor), pd = payday(P0, lag); let y = pd.getFullYear(); const now = `Now: <b>${esc(periodTxt(P0))}</b> · cut-off <b>${esc(longDate(P0.b - DAY))}</b> · payday <b>${esc(longDate(pd.getTime()))}</b>`;
+  const dlg = opts.dialog, draw = el => { el.innerHTML = `<p class="small" style="margin-top:0">${now}</p><div class="row" style="gap:6px;align-items:center;margin-bottom:6px"><button class="btn sm" type="button" data-pcy="-1">‹ ${y - 1}</button><b>${y}</b><button class="btn sm" type="button" data-pcy="1">${y + 1} ›</button>${opts.print ? `<button class="btn sm" type="button" id="pcPrint" style="margin-left:auto">🖨 Print</button>` : ''}</div><div class="tscroll">${payCalHTML(y, anchor, lag)}</div>`;
+    el.querySelectorAll('[data-pcy]').forEach(b => b.onclick = () => { y += +b.dataset.pcy; draw(el); });
+    const pr = el.querySelector('#pcPrint'); if (pr) pr.onclick = () => { const w = docWin(); if (!w) return toast('Allow pop-ups for this page to print', 'bad');
+      w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Pay calendar ${y}</title><style>${PRINT_CSS}</style></head><body><section class="pg">${coHead('Pay calendar ' + y, 'Biweekly pay periods, cut-off and payday')}${payCalHTML(y, anchor, lag, { print: true })}</section><script>setTimeout(()=>print(),400)<\/script></body></html>`); w.document.close(); }; };
+  if (opts.el) return draw(opts.el);
+  const d = dlg('📅 Pay calendar', '<div id="pcBody"></div>', [{ label: 'Close' }]); draw((d && d.el ? d.el : document).querySelector('#pcBody') || document.getElementById('pcBody'));
+}
 
 // Alberta general holidays.
 function easter(y) { const a = y % 19, b = Math.floor(y / 100), c = y % 100, d = Math.floor(b / 4), e = b % 4, f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3), h = (19 * a + b - d - g + 15) % 30, i = Math.floor(c / 4), k = c % 4, l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451); return new Date(y, Math.floor((h + l - 7 * m + 114) / 31) - 1, ((h + l - 7 * m + 114) % 31) + 1); }
@@ -74,7 +108,16 @@ const counted = p => p.status === 'closed' && !(p.req && p.req.ok !== true) && !
 const payIn = p => p.payIn || p.inMs;
 // Each finished shift is rounded once to the nearest OTR.round minutes (15 = quarter hour; 0 = exact). Punch times stay exact.
 const roundH = h => OTR.round ? Math.round(h * 60 / OTR.round) * OTR.round / 60 : h;
-const hoursOf = p => Math.max(0, roundH((p.outMs - payIn(p)) / HR));
+const rawH = p => Math.max(0, (p.outMs - payIn(p)) / HR);
+const lunchOf = p => (OTR.lunchAfter && OTR.lunchMin && !p.noLunch && rawH(p) > OTR.lunchAfter ? OTR.lunchMin / 60 : 0);
+const hoursOf = p => Math.max(0, roundH(rawH(p) - lunchOf(p)));
+// A shift's paid hours by calendar day, split at midnight, in proportion to the time worked each side: [{ k, h }].
+function dayParts(p) {
+  const a = payIn(p), b = p.outMs, tot = b - a, H = hoursOf(p); if (!(tot > 0)) return [{ k: dayKey(a), h: H }];
+  const out = []; let t = a;
+  while (t < b) { const d = new Date(t), mid = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime(), e = Math.min(mid, b); out.push({ k: dayKey(t), h: H * (e - t) / tot }); t = e; }
+  return out;
+}
 const WHY = { nouv: 'didn’t confirm with Face ID / fingerprint', face: 'face didn’t match their reference', noface: 'no face found in the photo', phone: 'not their registered phone', shared: 'someone else clocked in on this phone just before', noselfie: 'no selfie', far: 'not at the shop or their start site', outfar: 'clocked out away from the shop or a job site', outnogps: 'clocked out with no GPS location', early: 'too early for their start time', nogps: 'no GPS location', nosched: 'no start time scheduled' };
 
 // One person's timesheet for one pay period: overtime is the greater of hours over 8 a day or over 88 in the pay period (or 44 a week; see OTR).
@@ -87,7 +130,7 @@ const WHY = { nouv: 'didn’t confirm with Face ID / fingerprint', face: 'face d
 function statFor(person, h, dayObj, H) {
   const pid = person.id, t = ptime(person), hd = atMid(h.k), hMs = hd.getTime();
   const byDay = {};
-  H.punches.filter(p => p.personId === pid && counted(p) && p.inMs < hMs && p.inMs >= hMs - 365 * DAY).forEach(p => { const k = dayKey(p.inMs); byDay[k] = (byDay[k] || 0) + hoursOf(p); });
+  H.punches.filter(p => p.personId === pid && counted(p) && p.inMs < hMs && p.inMs >= hMs - 365 * DAY).forEach(p => dayParts(p).forEach(x => { if (x.k < h.k) byDay[x.k] = (byDay[x.k] || 0) + x.h; }));
   const nDays = Object.keys(byDay).length, elig = !!t.statOk || nDays >= 30;
   let five = 0; for (let j = 1; j <= 9; j++) if (byDay[ymd(addDays(hd, -7 * j))]) five++;
   const sched = !!(t.sched && (t.sched.days || []).includes(hd.getDay())), regular = sched || five >= 5;
@@ -110,10 +153,12 @@ export function calcSheet(person, P, punches, leave, ts, H = null) {
   const t = ptime(person), pid = person.id;
   const days = Object.fromEntries(P.days.map(k => [k, { k, hrs: 0, list: [], leave: [] }]));
   const mine = punches.filter(p => p.personId === pid && p.inMs >= P.a && p.inMs < P.b && p.status !== 'deleted').sort((a, b) => a.inMs - b.inMs);
+  // a shift that started the night before the period and ran past midnight: its hours after 12 AM count in this period
+  punches.filter(p => p.personId === pid && p.inMs < P.a && p.inMs >= P.a - DAY && p.outMs > P.a && counted(p)).forEach(p => dayParts(p).forEach(x => { if (days[x.k]) { days[x.k].hrs += x.h; days[x.k].carry = (days[x.k].carry || 0) + x.h; } }));
   const flags = [];
   for (const p of mine) {
     const d = days[dayKey(p.inMs)]; if (!d) continue; d.list.push(p);
-    if (counted(p)) { const h = hoursOf(p); d.hrs += h; if (h > 12) flags.push(`${dLabel(d.k)}: ${h2(h)} hr shift (over 12)`); }
+    if (counted(p)) { const h = hoursOf(p); dayParts(p).forEach(x => { if (days[x.k]) { days[x.k].hrs += x.h; if (x.k !== d.k) days[x.k].carry = (days[x.k].carry || 0) + x.h; } }); if (h > 12) flags.push(`${dLabel(d.k)}: ${h2(h)} hr shift (over 12)`); }
     if (p.status === 'open' && Date.now() - p.inMs > 14 * HR) flags.push(`${dLabel(d.k)}: no clock-out`);
     if (pending(p)) flags.push(`${dLabel(d.k)}: ${outPending(p) ? 'clock-out' : 'clock-in'} waiting for an OK`);
     if (p.inPhoneOff || p.outPhoneOff) flags.push(`${dLabel(d.k)}: phone clock was off by ${Math.round(Math.abs(p.inPhoneOff || p.outPhoneOff) / 60e3)} min (server time used)`);
@@ -249,7 +294,8 @@ export function clockPanel() {
   const o = openPunch(), now = Date.now(), { okNow, later } = nextStart(now);
   const d = crewDlg('⏱ Time clock', o ? `<p style="font-size:1.1rem"><b>On the clock</b> since ${esc(t12(o.inMs))}${new Date(o.inMs).toDateString() !== new Date().toDateString() ? ' ' + esc(day(o.inMs)) : ''} · <b>${esc(hm(now - o.inMs))}</b></p>${pending(o) ? '<p class="small">Waiting for the office to OK your clock-in</p>' : ''}`
     : `<p style="font-size:1.1rem"><b>Not clocked in</b></p><p class="small muted">${esc(okNow ? (okNow.ms ? 'Start ' + t12(okNow.ms) + (okNow.label ? ' · ' + okNow.label : '') : okNow.label || '') : later ? 'Next start ' + t12(later.ms) : '')}</p>`,
-    [{ label: 'My hours', run: dd => { dd.close(); myHours(0); } }, { label: 'Time off', run: dd => { dd.close(); timeOff(); } }, { label: o ? 'Clock out' : '⏱ Clock in', cls: o ? 'danger' : 'primary', run: dd => { if (!o) { dd.close(); clockIn(); } } }]);
+    [{ label: 'My hours', run: dd => { dd.close(); myHours(0); } }, { label: 'Time off', run: dd => { dd.close(); timeOff(); } }, { label: '📅 Payday', run: dd => { dd.close(); payCalOpen(C.cfg, { dialog: crewDlg }); } }, { label: o ? 'Clock out' : '⏱ Clock in', cls: o ? 'danger' : 'primary', run: dd => { if (!o) { dd.close(); clockIn(); } } }]);
+  { const P0 = periodOf(now, C.cfg.anchor || TIME_DEFAULT.anchor); $('.db', d).insertAdjacentHTML('beforeend', `<p class="small" style="margin:6px 0 0">📅 This pay period ends <b>${esc(longDate(P0.b - DAY))}</b> · payday <b>${esc(longDate(payday(P0, payLagOf(C.cfg)).getTime()))}</b></p>`); }
   if (o) { const b = [...d.querySelectorAll('.df button')].pop(); twoTap(b, 'Tap again to clock out', () => { d.close(); clockOut(); }); }
 }
 // Still on the clock 14+ hours (forgot to clock out): ask before anything else. "Still working" snoozes it for 4 hours on this phone.
@@ -292,27 +338,28 @@ function drawClock() {
   const news = C.lreq.filter(r => r.status !== 'pending' && r.status !== 'cancelled' && !r.seen).length;
   const toBtn = `<button class="btn sm" type="button" id="tcOff">Time off${news ? ` <span class="tag ${C.lreq.some(r => r.status === 'denied' && !r.seen) ? 'red' : 'green'}">${news}</span>` : ''}</button>`;
   if (ptime(person).pay === 'salary' && !ptime(person).clock) {
-    el.innerHTML = `<div class="tc"><div class="tcl">🌴 <b>Time off</b><div class="small">Ask for vacation, a sick day or time off</div></div><div class="row">${toBtn}</div></div>`;
-    $('#tcOff').onclick = () => timeOff(); return;
+    el.innerHTML = `<div class="tc"><div class="tcl">🌴 <b>Time off</b><div class="small">Ask for vacation, a sick day or time off</div></div><div class="row">${toBtn}<button class="btn sm" type="button" id="tcPay">📅 Payday</button></div></div>`;
+    $('#tcOff').onclick = () => timeOff(); $('#tcPay').onclick = () => payCalOpen(C.cfg, { dialog: crewDlg }); return;
   }
   const o = openPunch(), now = Date.now();
   const phoneNote = wrongPhone() ? `<div class="banner warn small" style="margin:6px 0 0">📱 This isn’t the phone registered to you${C.dev && C.dev.label ? ` (${esc(C.dev.label)})` : ''}. Clock-ins here need the office’s OK.</div>` : '';
   if (o) {
     el.innerHTML = `<div class="tc on"><div class="tcl">⏱ <b>On the clock</b> since ${esc(t12(o.inMs))}${new Date(o.inMs).toDateString() !== new Date().toDateString() ? ' ' + esc(day(o.inMs)) : ''} · ${esc(hm(now - o.inMs))}
       ${pending(o) ? '<div class="small">Waiting for the office to OK your clock-in</div>' : ''}</div>
-      <div class="row"><button class="btn sm" type="button" id="tcMine">My hours</button>${toBtn}<button class="btn sm danger" type="button" id="tcOut">Clock out</button></div></div>`;
+      <div class="row"><button class="btn sm" type="button" id="tcMine">My hours</button>${toBtn}<button class="btn sm" type="button" id="tcPay" aria-label="Pay calendar">📅 Payday</button><button class="btn sm danger" type="button" id="tcOut">Clock out</button></div></div>`;
     twoTap($('#tcOut'), 'Tap again to clock out', clockOut);
   } else {
     const { okNow, later } = nextStart(now);
     const hint = okNow ? (okNow.ms ? `Start ${t12(okNow.ms)}${okNow.label ? ' · ' + okNow.label : ''}` : okNow.label || '') + ' · at ' + whereTxt(okNow)
       : later ? `Next start ${t12(later.ms)}${new Date(later.ms).toDateString() !== new Date().toDateString() ? ' ' + day(later.ms) : ''} at ${whereTxt(later)} · clock in from ${t12(later.ms - C.cfg.early * 60e3)}` : C.cfg.needStart ? 'No start time scheduled' : 'Clock in when you start work';
     el.innerHTML = `<div class="tc off"><div class="tcl">⏱ <b>Not clocked in</b><div class="small">${esc(hint)}</div></div>
-      <div class="row"><button class="btn sm" type="button" id="tcMine">My hours</button>${toBtn}<button class="btn sm primary" type="button" id="tcIn">Clock in</button></div></div>`;
+      <div class="row"><button class="btn sm" type="button" id="tcMine">My hours</button>${toBtn}<button class="btn sm" type="button" id="tcPay" aria-label="Pay calendar">📅 Payday</button><button class="btn sm primary" type="button" id="tcIn">Clock in</button></div></div>`;
     $('#tcIn').onclick = clockIn;
   }
   if (phoneNote) el.insertAdjacentHTML('beforeend', phoneNote);
   $('#tcMine').onclick = () => myHours(0);
   $('#tcOff').onclick = () => timeOff();
+  if ($('#tcPay')) $('#tcPay').onclick = () => payCalOpen(C.cfg, { dialog: crewDlg });
 }
 // Where someone can clock in: the shop (4605 1st Street SE) and any other yard, always. A job site only when today's start
 // puts them there: a scheduled shift that starts at a site, or (if turned on in settings) a dispatched route's sites.
@@ -775,7 +822,7 @@ function roomOf(x) {
   const all = T.punches.concat(T.open).filter((v, i, a) => a.findIndex(y => y.id === v.id) === i);
   const open = cur ? all.filter(o => o.personId === x.id && o.status === 'open' && !pending(o) && o.inMs >= T.P.a && o.inMs < T.P.b) : [];
   const onNow = open.length > 0, live = open.reduce((a, o) => a + Math.max(0, (Date.now() - payIn(o)) / HR), 0);
-  const dayH = k => (T.P.days.includes(k) ? all.filter(p => p.personId === x.id && p.status !== 'deleted' && dayKey(p.inMs) === k && counted(p)).reduce((a, p) => a + hoursOf(p), 0) : 0);
+  const dayH = k => (T.P.days.includes(k) ? all.filter(p => p.personId === x.id && p.status !== 'deleted' && counted(p) && p.inMs < atMid(k).getTime() + DAY && p.outMs > atMid(k).getTime() - DAY).reduce((a, p) => a + dayParts(p).filter(y => y.k === k).reduce((b, y) => b + y.h, 0), 0) : 0);
   const todayH = cur ? dayH(today) + live : 0;
   const hrsOn = k => k === today && cur ? todayH : dayH(k);
   const iT = T.P.days.indexOf(today), w = OTR.rule === 'week44' ? (iT >= 7 ? 1 : 0) : null;
@@ -825,7 +872,7 @@ function askAboutPunch(r) {
 const openQ = ts => { const n = (ts && ts.notes) || []; const last = n[n.length - 1]; return !!(last && last.to === 'ops'); };
 
 // Time clock pages (the office app shows these as tabs across the top). 'dash' is the default.
-export const TIME_VIEWS = [['dash', 'Dashboard'], ['sheets', 'Timesheets'], ['off', 'Time off'], ['sched', 'Schedules & people'], ['checks', 'Clock-in checks'], ['settings', 'Settings']];
+export const TIME_VIEWS = [['dash', 'Dashboard'], ['sheets', 'Timesheets'], ['off', 'Time off'], ['paycal', 'Pay calendar'], ['sched', 'Schedules & people'], ['checks', 'Clock-in checks'], ['settings', 'Settings']];
 // Today: each person's shifts over the last 24 hours as bars (snow shifts run overnight), now at the right edge.
 function todayCard() {
   const end = Date.now(), start = end - 24 * HR, all = T.punches.concat(T.open).filter((v, i, a) => a.findIndex(y => y.id === v.id) === i)
@@ -929,6 +976,7 @@ export function timeTab(p, view = 'dash') {
     sched: `<div class="row" style="gap:6px;margin:0 0 8px"><button class="btn sm primary" id="tShift" type="button">+ Schedule a shift</button></div>` + shiftsCard() + `<div class="card"><h3 style="margin-top:0">People: pay type, overtime, usual schedule</h3>${peopleTable(ppl)}</div>`,
     settings: `<div class="card"><h3 style="margin-top:0">Time clock settings</h3>${settingsHTML()}</div>`,
     checks: view === 'checks' ? ckView() : '',
+    paycal: '<div class="card"><h3 style="margin-top:0">📅 Pay calendar</h3><div id="pcView"></div></div>',
   };
   p.innerHTML = V[view] || V.dash;
   $$('[data-det]', p).forEach(d => d.addEventListener('toggle', () => { T.det[d.dataset.det] = d.open; }));
@@ -968,6 +1016,7 @@ export function timeTab(p, view = 'dash') {
   $$('[data-delshift]', p).forEach(b => twoTap(b, 'Tap again', () => OX.backend.del('shifts/' + b.dataset.delshift).catch(e => toast(errText(e), 'bad'))));
   if (view === 'settings') wireSettings();
   if (view === 'checks') ckWire(p);
+  if (view === 'paycal' && $('#pcView', p)) payCalOpen(T.cfg, { el: $('#pcView', p), print: true });
 }
 function shiftsCard() {
   const up = T.shifts.filter(s => s.startMs > Date.now() - DAY);
@@ -1011,7 +1060,10 @@ function settingsHTML() {
     <label class="chk"><input type="checkbox" id="tsFC" ${c.face ? 'checked' : ''}> Photo face check for phones without Face ID / fingerprint <span class="small muted">(with each person’s consent; flags a mismatch for you, never blocks)</span></label>
     <label class="chk"><input type="checkbox" id="tsSF" ${c.selfie ? 'checked' : ''}> Selfie for anyone whose phone can’t use Face ID / fingerprint (or who skips it)</label>
     <label class="f" for="tsSM">Flag a phone used to clock in two people within (minutes)</label><input id="tsSM" type="number" min="1" max="120" value="${c.shareMin}">
+    <div class="two"><div><label class="f" for="tsLA">Unpaid lunch on shifts longer than (hours, 0 = off)</label><input id="tsLA" type="number" min="0" max="12" step="0.5" value="${c.lunchAfter == null ? 5 : c.lunchAfter}"></div><div><label class="f" for="tsLM">Lunch taken off (minutes)</label><input id="tsLM" type="number" min="0" max="60" step="5" value="${c.lunchMin == null ? 30 : c.lunchMin}"></div></div>
+    <p class="small muted" style="margin:2px 0 6px">Shifts past midnight are split at 12 AM for daily overtime: each calendar day is its own work day.</p>
     <label class="chk" style="margin:8px 0"><input type="checkbox" id="tsSP" ${c.sickPaid ? 'checked' : ''}> Sick days are paid <span class="small muted">(off: sick hours are recorded on the timesheet and in the employee’s sick count, but not added to pay or the QuickBooks export)</span></label>
+    <label class="f" for="tsPD">Payday is this many days after the pay period’s cut-off <span class="small muted">(3: cut-off Tuesday, paid Friday)</span></label><input id="tsPD" type="number" min="0" max="14" step="1" value="${payLagOf(c)}" style="max-width:120px">
     <label class="f" for="tsC">Call-in number (crews call this when they’re sick or can’t make a shift)</label><input id="tsC" type="tel" value="${esc(c.callNum || '')}">
     <label class="f">Operations Manager approval (optional first step)</label><div>${box('ops', c.opsBy)}</div>
     <label class="f">Final approval (can approve without the Operations Manager)</label><div>${box('fin', c.finBy)}</div><p class="small muted">Nobody ticked for final = any office admin can approve.</p>
@@ -1045,7 +1097,7 @@ function wireSettings() {
       if (!name || !ll) return toast(`Can’t read “${line}”. Use: Name | 51.04, -114.01`, 'bad');
       yards.push({ name, lat: ll.lat, lon: ll.lon });
     }
-    const data = { radius: Math.max(50, +$('#tsR').value || 250), early: Math.max(0, +$('#tsE').value || 0), needStart: $('#tsNS').checked, sickPaid: $('#tsSP').checked, otRule: $('#tsOT').value, round: +$('#tsRD').value, dayWarn: +$('#tsDW').value || 7, warnHrs: +$('#tsW').value || 78, maxHrs: +$('#tsX').value || 88, callNum: $('#tsC').value.trim(), notice: Math.max(0, +$('#tsN').value || 0), routeSites: $('#tsRS').checked, phoneLock: $('#tsPL').checked, selfie: $('#tsSF').checked, face: $('#tsFC').checked, unlock: $('#tsUV').checked, users: $$('[data-tu]').filter(x => x.checked).map(x => x.value), ...(canReopen() ? { reopenBy: $$('[data-ro]').filter(x => x.checked).map(x => x.value) } : {}), qb: Object.fromEntries($$('[data-qb]').map(x => [x.dataset.qb, x.value.trim()])), shareMin: Math.max(1, +$('#tsSM').value || 10), yards,
+    const data = { radius: Math.max(50, +$('#tsR').value || 250), early: Math.max(0, +$('#tsE').value || 0), needStart: $('#tsNS').checked, payLag: Math.max(0, Math.min(14, +$('#tsPD').value || 0)), lunchAfter: Math.max(0, +$('#tsLA').value || 0), lunchMin: Math.max(0, Math.min(60, +$('#tsLM').value || 0)), sickPaid: $('#tsSP').checked, otRule: $('#tsOT').value, round: +$('#tsRD').value, dayWarn: +$('#tsDW').value || 7, warnHrs: +$('#tsW').value || 78, maxHrs: +$('#tsX').value || 88, callNum: $('#tsC').value.trim(), notice: Math.max(0, +$('#tsN').value || 0), routeSites: $('#tsRS').checked, phoneLock: $('#tsPL').checked, selfie: $('#tsSF').checked, face: $('#tsFC').checked, unlock: $('#tsUV').checked, users: $$('[data-tu]').filter(x => x.checked).map(x => x.value), ...(canReopen() ? { reopenBy: $$('[data-ro]').filter(x => x.checked).map(x => x.value) } : {}), qb: Object.fromEntries($$('[data-qb]').map(x => [x.dataset.qb, x.value.trim()])), shareMin: Math.max(1, +$('#tsSM').value || 10), yards,
       opsBy: $$('[data-ops]').filter(x => x.checked).map(x => x.dataset.ops), finBy: $$('[data-fin]').filter(x => x.checked).map(x => x.dataset.fin), anchor: T.cfg.anchor,
       // keep each type's key once made (absences already entered keep their name); new names get a new key
       leaveTypes: [...new Set(($('#tsLT') ? $('#tsLT').value : '').split('\n').map(l => l.trim()).filter(Boolean))].map(label => { const old = XTYPES.find(t => t.label.toLowerCase() === label.toLowerCase()); return old ? { k: old.k, label } : { k: 'x-' + label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 30), label }; })
@@ -1243,6 +1295,7 @@ function punchForm(r, dayK) {
       <div><label class="f" for="pfO">Clock out</label><input id="pfO" type="datetime-local" value="${r && r.outReq && r.outReq.finish && r.outReq.ok == null ? dtVal(r.outReq.finish) : r && r.outMs ? dtVal(r.outMs) : ''}"></div></div>
     ${r && r.payIn ? `<p class="small muted">Clocked in on the phone at ${esc(t12(r.inMs))}; paid from ${esc(t12(r.payIn))}.</p>` : ''}
     ${r && (r.inAt || r.outAt || r.outReq) ? `<p class="small muted">Phone: in at ${esc(r.inAt || 'unknown place')}${r.outMs ? `, out ${r.outAt ? 'at ' + esc(r.outAt) : r.outM != null ? far(r.outM) + ' from the nearest shop or job site' : 'with no GPS'}` : ''}.${r.outReq ? ` Their note: “${esc(r.outReq.note)}”` : ''}</p>` : ''}
+    ${OTR.lunchAfter && OTR.lunchMin ? `<label class="chk" style="margin:8px 0"><input type="checkbox" id="pfL" ${r && r.noLunch ? 'checked' : ''}> No lunch taken <span class="small muted">(shifts over ${OTR.lunchAfter} h have ${OTR.lunchMin} min unpaid lunch taken off unless this is ticked)</span></label>` : ''}
     <label class="f" for="pfN">Reason (kept with the record)</label><input id="pfN" placeholder="e.g. forgot to clock out, confirmed with Art">
     ${(r && r.edits || []).length ? `<p class="small muted">Changes: ${r.edits.map(e => esc(`${pn(e.by).split(' ')[0]} ${day(e.at)}: ${e.note}`)).join(' · ')}</p>` : ''}`,
     [...(r && OX.owner && OX.owner() ? [{ label: 'Erase for good', cls: 'danger', two: 'Tap again to erase for good', run: async d => {
@@ -1260,8 +1313,9 @@ function punchForm(r, dayK) {
       const pid = r ? r.personId : $('#pfP').value; if (locked(pid, inMs)) return toast('That pay period is approved for them or closed.', 'bad');
       const edit = { by: OX.me(), at: Date.now(), note };
       try {
-        if (r) await OX.backend.update('punches/' + r.id, { payIn: inMs !== r.inMs ? inMs : null, outMs, status: outMs ? 'closed' : 'open', ...(r.req && r.req.ok == null ? { req: { ...r.req, ok: true, by: OX.me(), at: Date.now() } } : {}), ...(outPending(r) ? { outReq: { ...r.outReq, ok: true, by: OX.me(), at: Date.now() } } : {}), edits: [...(r.edits || []), edit] });
-        else await OX.backend.set('punches/' + OX.backend.newId(), { personId: pid, inMs, outMs, status: outMs ? 'closed' : 'open', src: 'office', inAt: '', outAt: '', inGeo: null, outGeo: null, req: null, edits: [edit] });
+        const noLunch = !!($('#pfL') && $('#pfL').checked);
+        if (r) await OX.backend.update('punches/' + r.id, { noLunch, payIn: inMs !== r.inMs ? inMs : null, outMs, status: outMs ? 'closed' : 'open', ...(r.req && r.req.ok == null ? { req: { ...r.req, ok: true, by: OX.me(), at: Date.now() } } : {}), ...(outPending(r) ? { outReq: { ...r.outReq, ok: true, by: OX.me(), at: Date.now() } } : {}), edits: [...(r.edits || []), edit] });
+        else await OX.backend.set('punches/' + OX.backend.newId(), { personId: pid, inMs, outMs, noLunch, status: outMs ? 'closed' : 'open', src: 'office', inAt: '', outAt: '', inGeo: null, outGeo: null, req: null, edits: [edit] });
         back(d); toast('Saved');
       } catch (e) { toast(errText(e), 'bad'); }
     } }]);
@@ -1358,10 +1412,10 @@ function openSheet(pid, quiet) {
   const x = OX.people().find(y => y.id === pid); if (!x) return;
   const ts = tsOf(pid), { s, days, flags, leave } = sheetOf(x), closedP = closedOf(T.P.key), lock = !!(ts && ts.fin) || !!closedP, b = bankInfo(x, T.tsheets, T.cfg.anchor), t = ptime(x);
   const P = T.P, rows = [0, 1].map(w => P.days.slice(w * 7, w * 7 + 7).map(k => days[k]).map(d => `<tr id="tsd-${d.k}" class="${holidaysIn(P).some(h => h.k === d.k) ? 'hol' : ''}"><td>${esc(dLabel(d.k))}${holidaysIn(P).filter(h => h.k === d.k).map(h => `<div class="small muted">${esc(h.name)}</div>`).join('')}</td>
-    <td>${d.list.map(p => `<div class="${p.req && p.req.ok === false ? 'strike' : ''}">${lock ? '' : `<button type="button" class="tedit" data-pe="${p.id}" title="Click to change these times">`}${esc(t12(payIn(p)))} – ${p.outMs ? esc(t12(p.outMs)) + (dayKey(p.outMs) !== d.k ? ' <span class="small muted">next day</span>' : '') : '<i>on the clock</i>'}${lock ? '' : ' ✏️</button>'} <span class="small muted">${p.outMs ? h2(hoursOf(p)) + ' h' : ''}${p.src === 'office' && !p.inGeo ? ' · added by office' : ` · in ${p.inAt ? 'at ' + esc(p.inAt) : p.inM != null ? esc(far(p.inM)) + ' from shop/site' : '(no GPS)'}${p.outMs ? `, out ${p.outAt ? 'at ' + esc(p.outAt) : p.outM != null ? esc(far(p.outM)) + ' from shop/site' : '(no GPS)'}` : ''}`}</span>
+    <td>${d.list.map(p => `<div class="${p.req && p.req.ok === false ? 'strike' : ''}">${lock ? '' : `<button type="button" class="tedit" data-pe="${p.id}" title="Click to change these times">`}${esc(t12(payIn(p)))} – ${p.outMs ? esc(t12(p.outMs)) + (dayKey(p.outMs) !== d.k ? ' <span class="small muted">next day</span>' : '') : '<i>on the clock</i>'}${lock ? '' : ' ✏️</button>'} <span class="small muted">${p.outMs ? h2(hoursOf(p)) + ' h' + (lunchOf(p) ? ` (${Math.round(lunchOf(p) * 60)} min lunch off)` : p.noLunch ? ' (no lunch taken)' : '') : ''}${p.src === 'office' && !p.inGeo ? ' · added by office' : ` · in ${p.inAt ? 'at ' + esc(p.inAt) : p.inM != null ? esc(far(p.inM)) + ' from shop/site' : '(no GPS)'}${p.outMs ? `, out ${p.outAt ? 'at ' + esc(p.outAt) : p.outM != null ? esc(far(p.outM)) + ' from shop/site' : '(no GPS)'}` : ''}`}</span>
       ${p.selfie ? ` <button class="link small" data-sfv="${p.id}" type="button">📷 photo</button>` : ''}${p.face ? (p.face.uv ? ' <span class="tag green">Face ID / fingerprint ✓</span>' : p.face.ok ? ' <span class="tag green">face ✓</span>' : p.face.enrolled ? ' <span class="tag grey">face reference set</span>' : p.face.err ? ' <span class="tag grey">face check didn’t run</span>' : p.face.none ? ' <span class="tag amber">no face found</span>' : ' <span class="tag red">face didn’t match</span>') : ''}${p.req && (p.req.why || []).includes('phone') ? ' <span class="tag amber">other phone</span>' : ''}${p.req && (p.req.why || []).includes('shared') ? ' <span class="tag red">shared phone</span>' : ''}${p.req && (p.req.why || []).includes('noselfie') ? ' <span class="tag grey">no selfie</span>' : ''}
       ${pending(p) ? ' <span class="tag amber">waiting for OK</span>' : ''}${p.req && p.req.ok === false ? ' <span class="tag red">not OK’d</span>' : ''}${(p.edits || []).length ? ' <span class="tag grey" title="' + esc(p.edits.map(e => e.note).join('\n')) + '">edited</span>' : ''}
-</div>`).join('')}${lock ? '' : `<button type="button" class="link small" data-addday="${d.k}">+ add time</button>`}
+</div>`).join('')}${d.carry ? `<div class="small muted">↳ ${h2(d.carry)} h after midnight from the shift the night before</div>` : ''}${lock ? '' : `<button type="button" class="link small" data-addday="${d.k}">+ add time</button>`}
       ${d.leave.map(l => `<div class="small">${esc(leaveName(l.kind))} ${h2(l.hrs)} h${l.note ? ' · ' + esc(l.note) : ''} ${lock ? '' : `<button class="link small" data-le="${l.id}" type="button">edit</button> <button class="link small" data-ld="${l.id}" type="button">remove</button>`}</div>`).join('')}</td>
     <td style="text-align:right">${hz(d.hrs)}${s.dayOT[d.k] ? `<div class="small" style="white-space:nowrap">${h2(s.dayOT[d.k])} h OT: ${lock ? `<b>${s.otChoice(d.k) === 'bank' ? 'banked' : 'paid'}</b>` : `<select class="otsel" data-otday="${d.k}" aria-label="Overtime on ${esc(dLabel(d.k))}"><option value="pay" ${s.otChoice(d.k) === 'pay' ? 'selected' : ''}>Pay 1.5×</option><option value="bank" ${s.otChoice(d.k) === 'bank' ? 'selected' : ''}>Bank</option></select>`}</div>` : ''}</td></tr>`).join('') + `<tr class="wk"><td colspan="2">Week ${w + 1}: ${h2(s.weeks[w].tot)} h worked${s.weeks[w].ot ? ` · ${h2(s.weeks[w].ot)} h overtime` : ''}</td><td></td></tr>`).join('');
   const notes = (ts && ts.notes) || [];
