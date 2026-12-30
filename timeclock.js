@@ -895,7 +895,7 @@ function askAboutPunch(r) {
 const openQ = ts => { const n = (ts && ts.notes) || []; const last = n[n.length - 1]; return !!(last && last.to === 'ops'); };
 
 // Time clock pages (the office app shows these as tabs across the top). 'dash' is the default.
-export const TIME_VIEWS = [['dash', 'Dashboard'], ['sheets', 'Timesheets'], ['off', 'Time off'], ['paycal', 'Pay calendar'], ['sched', 'Schedules & people'], ['checks', 'Clock-in checks'], ['settings', 'Settings']];
+export const TIME_VIEWS = [['dash', 'Dashboard'], ['sheets', 'Timesheets'], ['off', 'Time off'], ['paycal', 'Pay calendar'], ['watch', 'Clock watch'], ['sched', 'Schedules & people'], ['checks', 'Clock-in checks'], ['settings', 'Settings']];
 // Today: each person's shifts over the last 24 hours as bars (snow shifts run overnight), now at the right edge.
 function todayCard() {
   const end = Date.now(), start = end - 24 * HR, all = T.punches.concat(T.open).filter((v, i, a) => a.findIndex(y => y.id === v.id) === i)
@@ -999,6 +999,7 @@ export function timeTab(p, view = 'dash') {
     sched: `<div class="row" style="gap:6px;margin:0 0 8px"><button class="btn sm primary" id="tShift" type="button">+ Schedule a shift</button></div>` + shiftsCard() + `<div class="card"><h3 style="margin-top:0">People: pay type, overtime, usual schedule</h3>${peopleTable(ppl)}</div>`,
     settings: `<div class="card"><h3 style="margin-top:0">Time clock settings</h3>${settingsHTML()}</div>`,
     checks: view === 'checks' ? ckView() : '',
+    watch: view === 'watch' ? cwView() : '',
     paycal: '<div class="card"><h3 style="margin-top:0">📅 Pay calendar</h3><div id="pcView"></div></div>',
   };
   p.innerHTML = V[view] || V.dash;
@@ -1039,6 +1040,7 @@ export function timeTab(p, view = 'dash') {
   $$('[data-delshift]', p).forEach(b => twoTap(b, 'Tap again', () => OX.backend.del('shifts/' + b.dataset.delshift).catch(e => toast(errText(e), 'bad'))));
   if (view === 'settings') wireSettings();
   if (view === 'checks') ckWire(p);
+  if (view === 'watch') cwWire(p);
   if (view === 'paycal' && $('#pcView', p)) payCalOpen(T.cfg, { el: $('#pcView', p), print: true });
 }
 function shiftsCard() {
@@ -1636,6 +1638,66 @@ function ckOf(p) {
   return { i: [...i].filter(k => CKL[k]), o: [...o].filter(k => CKL[k]) };
 }
 const ckRange = () => { const c = T.ck || (T.ck = { days: 30 }); const to = new Date((c.to || ymd(new Date())) + 'T23:59:59').getTime(); const from = c.from ? new Date(c.from + 'T00:00:00').getTime() : to - c.days * DAY; return { from, to, key: from + '|' + to }; };
+/* ---------- Clock watch: clock-in habits against the work they did ----------
+   For time clock users, from their sites, quick jobs and field tickets (visits) and their punches:
+   • Still on the clock: more than CW.min minutes between finishing their last site / ticket and clocking out (or now, if still on).
+   • Worked, not clocked in: time on a site or ticket that no clock-in covers (15 min or more).
+   • Clocked out, still on a site: a site they started is still open after they clocked out. */
+const CW = { days: 1, min: 60, data: null, key: '', busy: false };
+function cwRange() { const t = atMid(ymd(new Date())).getTime() + DAY, f = t - CW.days * DAY; return { from: f, to: t, key: f + '-' + t }; }
+function cwLoad() {
+  const r = cwRange(); if (CW.key === r.key && (CW.data || CW.busy)) return;
+  CW.key = r.key; CW.busy = true; CW.data = null;
+  Promise.all([OX.backend.list('punches', [['inMs', '>=', r.from - DAY], ['inMs', '<', r.to]]), OX.backend.list('visits', [['startMs', '>=', r.from - DAY], ['startMs', '<', r.to]])])
+    .then(([ps, vs]) => { if (CW.key !== r.key) return; CW.data = { ps: ps.filter(p => p.status !== 'deleted'), vs: vs.filter(v => v.status !== 'cancelled' && v.status !== 'deleted' && v.startMs) }; CW.busy = false; OX.draw(); })
+    .catch(e => { CW.busy = false; CW.data = { ps: [], vs: [] }; toast(errText(e), 'bad'); });
+}
+function cwFind() {
+  const r = cwRange(), users = new Set(T.cfg.users || []), now = Date.now(), out = [], { ps, vs } = CW.data;
+  const siteOf = v => v.siteName || ((OX.sites ? OX.sites() : {})[v.siteId] || {}).name || (v.crewTk ? 'Field ticket' : 'Site');
+  for (const pid of users) {
+    const P = ps.filter(p => p.personId === pid).sort((a, b) => payIn(a) - payIn(b)), V = vs.filter(v => (v.crew || []).includes(pid)).sort((a, b) => a.startMs - b.startMs);
+    for (const p of P) {
+      const a = payIn(p), b = p.outMs || now; if (b < r.from || a >= r.to) continue;
+      const mine = V.filter(v => v.startMs < b && (v.endMs || now) > a);
+      const openV = mine.find(v => !v.endMs && v.status !== 'done');
+      if (openV && p.outMs) out.push({ pid, k: 'site', ms: p.outMs, why: `Clocked out at ${t12(p.outMs)} but ${siteOf(openV)} (started ${t12(openV.startMs)}) is still open`, live: true });
+      const done = mine.filter(v => v.endMs), last = done.length ? Math.max(...done.map(v => v.endMs)) : 0;
+      if (!openV && last && b - last > CW.min * 60e3) {
+        const lv = done.find(v => v.endMs === last);
+        out.push({ pid, k: 'late', ms: last, live: !p.outMs, why: `${p.outMs ? 'Clocked out ' + t12(p.outMs) : 'Still on the clock now'}: ${hm(b - last)} after finishing ${siteOf(lv)} at ${t12(last)}` });
+      }
+    }
+    for (const v of V) {
+      const a = v.startMs, b = v.endMs || now; if (b < r.from || a >= r.to) continue;
+      let covered = 0; P.forEach(p => { covered += Math.max(0, Math.min(b, p.outMs || now) - Math.max(a, payIn(p))); });
+      const miss = (b - a) - covered;
+      if (miss >= 15 * 60e3) out.push({ pid, k: 'noclock', ms: a, live: !v.endMs, why: `${siteOf(v)} ${t12(a)}${v.endMs ? '–' + t12(v.endMs) : ' (still open)'}: ${hm(miss)} not covered by a clock-in` });
+    }
+  }
+  return out.sort((x, y) => (y.live - x.live) || y.ms - x.ms);
+}
+const CW_K = { late: ['amber', 'Still on the clock'], noclock: ['red', 'Worked, not clocked in'], site: ['amber', 'Clocked out, site still open'] };
+function cwHTML(rows) {
+  if (!rows.length) return '<p class="muted small">Nothing found for these days. 👍</p>';
+  return `<div style="overflow-x:auto"><table class="t"><thead><tr><th>Crew member</th><th>Day</th><th>What</th><th>Details</th></tr></thead><tbody>${rows.map(x => `<tr${x.live ? ' style="background:#fff3e0"' : ''}><td><b>${esc(pn(x.pid))}</b>${x.live ? ' <span class="tag red">now</span>' : ''}</td><td>${esc(day(x.ms))}</td><td><span class="tag ${CW_K[x.k][0]}">${esc(CW_K[x.k][1])}</span></td><td>${esc(x.why)}</td></tr>`).join('')}</tbody></table></div>`;
+}
+function cwView() {
+  cwLoad();
+  const head = `<div class="card"><div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center"><div><h3 style="margin:0">⏰ Clock watch</h3><p class="small muted" style="margin:2px 0 0">Time clock users whose clock-ins don’t match their sites, quick jobs and field tickets.</p></div>
+    <div class="row" style="gap:6px;align-items:center;flex-wrap:wrap">${[[1, 'Today'], [7, '7 days'], [14, '14 days']].map(([n, l]) => `<button type="button" class="btn sm ${CW.days === n ? 'primary' : ''}" data-cwd="${n}">${l}</button>`).join('')}
+    <label class="small" for="cwMin">Flag after</label><input id="cwMin" type="number" min="15" max="240" step="15" value="${CW.min}" style="width:70px"><span class="small">min</span><button class="btn sm" type="button" id="cwRe">↻</button><button class="btn sm" type="button" id="cwPr">🖨 Print</button></div></div></div>`;
+  if (!CW.data) return head + '<p class="muted">Loading…</p>';
+  const rows = cwFind();
+  return head + `<div class="card">${cwHTML(rows)}<p class="small muted" style="margin:8px 0 0">Still on the clock: more than ${CW.min} min between finishing their last site or ticket and clocking out. Driving back to the yard counts here, so set the minutes to fit.</p></div>`;
+}
+function cwWire(p) {
+  $$('[data-cwd]', p).forEach(b => b.onclick = () => { CW.days = +b.dataset.cwd; OX.draw(); });
+  if ($('#cwMin', p)) $('#cwMin', p).onchange = e => { CW.min = Math.max(15, +e.target.value || 60); OX.draw(); };
+  if ($('#cwRe', p)) $('#cwRe', p).onclick = () => { CW.key = ''; OX.draw(); };
+  if ($('#cwPr', p)) $('#cwPr', p).onclick = () => { if (!CW.data) return; const w = docWin(); if (!w) return toast('Allow pop-ups for this page to print', 'bad');
+    const r = cwRange(); w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Clock watch</title><style>${PRINT_CSS}@page{size:landscape}</style></head><body><section class="pg">${coHead('Clock watch', esc(day(r.from)) + ' to ' + esc(day(r.to - DAY)))}${cwHTML(cwFind())}</section><script>setTimeout(()=>print(),400)<\/script></body></html>`); w.document.close(); };
+}
 function ckLoad() {
   const r = ckRange(), c = T.ck; if (c.key === r.key && (c.data || c.busy)) return;
   c.key = r.key; c.busy = true; c.data = null;
