@@ -7,6 +7,7 @@ import { svcKinds, doneElsewhere, DUP_H, dayKinds, isPriSite } from './common.js
 import { installDTPicker, onMs, pausedMs, pauseTxt } from './common.js';
 installDTPicker();
 busyWrap(backend);   // "Working…" spinner while anything loads or saves
+backend.me = () => { try { return S.me || ''; } catch (e) { return ''; } }; backend.__slowPath = me => 'meta/slow_' + me;   // slow-load log (tap the Working… pill)
 import {
   $, $$, esc, t12, day, dayTime, dur, hrs, slug, addrList, mapLink, parseLatLon, twoTap, toast, errText,
   crewEmail, pinPassword, randPin, visitIndex, geoLink, metres, PLANS, lsGet, lsSet, drawRouteMap, PHOTO_SLOTS, shrinkPhoto, FLHA_DEFAULT, flhaCfg, flhaOk, flhaRowOk, flhaRate, flhaRating, FLHA_MIN, YARD, SAND_YARD, baseOf, perLoadOf, siteQ, wxText, getPastWeather, evStops, machineOf, mapViewer, legendHTML, loadSiteMaps, mapDocIds, siteInEffect, contractTag, docWin } from './common.js';
