@@ -10,8 +10,8 @@ export const timeCfg = m => { const c = { ...TIME_DEFAULT, ...(m || {}) }; XTYPE
 // Overtime rule in use: 'period88' = over 8 a day or over 88 in the 2-week pay period (needs a written 2-week averaging arrangement);
 // 'week44' = Alberta's standard over 8 a day or over 44 a week. Whichever gives more overtime hours is paid.
 // sickPaid: sick hours are only recorded (not paid) unless Time clock → Settings says sick days are paid.
-// lunchAfter/lunchMin: a shift longer than lunchAfter hours has lunchMin unpaid minutes taken off (0 = off), unless the office ticks
-// "No lunch taken" on that punch (p.noLunch). Work day: each shift is its own work day for daily overtime (over 8 in a shift), so two
+// lunchAfter/lunchMin: a shift of lunchAfter hours or more has lunchMin unpaid minutes taken off (0 = off)
+// (breaks are required: there's no "no lunch taken" override). Work day: each shift is its own work day for daily overtime (over 8 in a shift), so two
 // shifts that start on the same day aren't lumped together. Clock-ins less than OTR.shiftGap hours apart are one shift.
 const OTR = { rule: 'period88', round: 15, sickPaid: false, lunchAfter: 5, lunchMin: 30, shiftGap: 2 };
 const SICK_LBL = () => 'Sick (paid)';
@@ -110,7 +110,7 @@ const payIn = p => p.payIn || p.inMs;
 const roundH = h => OTR.round ? Math.round(h * 60 / OTR.round) * OTR.round / 60 : h;
 const rawH = p => Math.max(0, (p.outMs - payIn(p)) / HR);
 const INSHIFT = new WeakSet();   // punches that are part of a multi-punch shift: lunch is taken once for the whole shift
-const lunchOf = p => (!INSHIFT.has(p) && OTR.lunchAfter && OTR.lunchMin && !p.noLunch && rawH(p) >= OTR.lunchAfter ? OTR.lunchMin / 60 : 0);
+const lunchOf = p => (!INSHIFT.has(p) && OTR.lunchAfter && OTR.lunchMin && rawH(p) >= OTR.lunchAfter ? OTR.lunchMin / 60 : 0);
 const hoursOf = p => Math.max(0, roundH(rawH(p) - lunchOf(p)));
 // Shifts: counted punches in time order, joined when the next clock-in is less than OTR.shiftGap hours after the last clock-out.
 // Each shift belongs to the day it started and is its own work day for daily overtime.
@@ -125,7 +125,7 @@ function shiftsOf(list) {
   for (const sh of out) {
     if (sh.ps.length === 1) { INSHIFT.delete(sh.ps[0]); sh.h = hoursOf(sh.ps[0]); continue; }
     sh.ps.forEach(p => INSHIFT.add(p));
-    const raw = sh.ps.reduce((a, p) => a + rawH(p), 0), took = sh.gap >= OTR.lunchMin * 60e3 || sh.ps.some(p => p.noLunch);
+    const raw = sh.ps.reduce((a, p) => a + rawH(p), 0), took = sh.gap >= OTR.lunchMin * 60e3;
     sh.lunch = OTR.lunchAfter && OTR.lunchMin && !took && raw >= OTR.lunchAfter ? OTR.lunchMin / 60 : 0;
     sh.h = Math.max(0, roundH(raw - sh.lunch));
   } return out;
@@ -1319,7 +1319,7 @@ function punchForm(r, dayK) {
       <div><label class="f" for="pfO">Clock out</label><input id="pfO" type="datetime-local" value="${r && r.outReq && r.outReq.finish && r.outReq.ok == null ? dtVal(r.outReq.finish) : r && r.outMs ? dtVal(r.outMs) : ''}"></div></div>
     ${r && r.payIn ? `<p class="small muted">Clocked in on the phone at ${esc(t12(r.inMs))}; paid from ${esc(t12(r.payIn))}.</p>` : ''}
     ${r && (r.inAt || r.outAt || r.outReq) ? `<p class="small muted">Phone: in at ${esc(r.inAt || 'unknown place')}${r.outMs ? `, out ${r.outAt ? 'at ' + esc(r.outAt) : r.outM != null ? far(r.outM) + ' from the nearest shop or job site' : 'with no GPS'}` : ''}.${r.outReq ? ` Their note: “${esc(r.outReq.note)}”` : ''}</p>` : ''}
-    ${OTR.lunchAfter && OTR.lunchMin ? `<label class="chk" style="margin:8px 0"><input type="checkbox" id="pfL" ${r && r.noLunch ? 'checked' : ''}> No lunch taken <span class="small muted">(shifts of ${OTR.lunchAfter} h and over have ${OTR.lunchMin} min unpaid lunch taken off unless this is ticked)</span></label>` : ''}
+    ${OTR.lunchAfter && OTR.lunchMin ? `<p class="small muted" style="margin:6px 0">Shifts of ${OTR.lunchAfter} h and over have ${OTR.lunchMin} min unpaid lunch taken off.</p>` : ''}
     <label class="f" for="pfN">Reason (kept with the record)</label><input id="pfN" placeholder="e.g. forgot to clock out, confirmed with Art">
     ${(r && r.edits || []).length ? `<p class="small muted">Changes: ${r.edits.map(e => esc(`${pn(e.by).split(' ')[0]} ${day(e.at)}: ${e.note}`)).join(' · ')}</p>` : ''}`,
     [...(r && OX.owner && OX.owner() ? [{ label: 'Erase for good', cls: 'danger', two: 'Tap again to erase for good', run: async d => {
@@ -1337,9 +1337,8 @@ function punchForm(r, dayK) {
       const pid = r ? r.personId : $('#pfP').value; if (locked(pid, inMs)) return toast('That pay period is approved for them or closed.', 'bad');
       const edit = { by: OX.me(), at: Date.now(), note };
       try {
-        const noLunch = !!($('#pfL') && $('#pfL').checked);
-        if (r) await OX.backend.update('punches/' + r.id, { noLunch, payIn: inMs !== r.inMs ? inMs : null, outMs, status: outMs ? 'closed' : 'open', ...(r.req && r.req.ok == null ? { req: { ...r.req, ok: true, by: OX.me(), at: Date.now() } } : {}), ...(outPending(r) ? { outReq: { ...r.outReq, ok: true, by: OX.me(), at: Date.now() } } : {}), edits: [...(r.edits || []), edit] });
-        else await OX.backend.set('punches/' + OX.backend.newId(), { personId: pid, inMs, outMs, noLunch, status: outMs ? 'closed' : 'open', src: 'office', inAt: '', outAt: '', inGeo: null, outGeo: null, req: null, edits: [edit] });
+        if (r) await OX.backend.update('punches/' + r.id, { payIn: inMs !== r.inMs ? inMs : null, outMs, status: outMs ? 'closed' : 'open', ...(r.req && r.req.ok == null ? { req: { ...r.req, ok: true, by: OX.me(), at: Date.now() } } : {}), ...(outPending(r) ? { outReq: { ...r.outReq, ok: true, by: OX.me(), at: Date.now() } } : {}), edits: [...(r.edits || []), edit] });
+        else await OX.backend.set('punches/' + OX.backend.newId(), { personId: pid, inMs, outMs, status: outMs ? 'closed' : 'open', src: 'office', inAt: '', outAt: '', inGeo: null, outGeo: null, req: null, edits: [edit] });
         back(d); toast('Saved');
       } catch (e) { toast(errText(e), 'bad'); }
     } }]);
@@ -1436,7 +1435,7 @@ function openSheet(pid, quiet) {
   const x = OX.people().find(y => y.id === pid); if (!x) return;
   const ts = tsOf(pid), { s, days, flags, leave } = sheetOf(x), closedP = closedOf(T.P.key), lock = !!(ts && ts.fin) || !!closedP, b = bankInfo(x, T.tsheets, T.cfg.anchor), t = ptime(x);
   const P = T.P, rows = [0, 1].map(w => P.days.slice(w * 7, w * 7 + 7).map(k => days[k]).map(d => `<tr id="tsd-${d.k}" class="${holidaysIn(P).some(h => h.k === d.k) ? 'hol' : ''}"><td>${esc(dLabel(d.k))}${holidaysIn(P).filter(h => h.k === d.k).map(h => `<div class="small muted">${esc(h.name)}</div>`).join('')}</td>
-    <td>${d.list.map(p => `<div class="${p.req && p.req.ok === false ? 'strike' : ''}">${lock ? '' : `<button type="button" class="tedit" data-pe="${p.id}" title="Click to change these times">`}${esc(t12(payIn(p)))} – ${p.outMs ? esc(t12(p.outMs)) + (dayKey(p.outMs) !== d.k ? ' <span class="small muted">next day</span>' : '') : '<i>on the clock</i>'}${lock ? '' : ' ✏️</button>'} <span class="small muted">${p.outMs ? h2(hoursOf(p)) + ' h' + (lunchOf(p) ? ` (${Math.round(lunchOf(p) * 60)} min lunch off)` : p.noLunch ? ' (no lunch taken)' : '') : ''}${p.src === 'office' && !p.inGeo ? ' · added by office' : ` · in ${p.inAt ? 'at ' + esc(p.inAt) : p.inM != null ? esc(far(p.inM)) + ' from shop/site' : '(no GPS)'}${p.outMs ? `, out ${p.outAt ? 'at ' + esc(p.outAt) : p.outM != null ? esc(far(p.outM)) + ' from shop/site' : '(no GPS)'}` : ''}`}</span>
+    <td>${d.list.map(p => `<div class="${p.req && p.req.ok === false ? 'strike' : ''}">${lock ? '' : `<button type="button" class="tedit" data-pe="${p.id}" title="Click to change these times">`}${esc(t12(payIn(p)))} – ${p.outMs ? esc(t12(p.outMs)) + (dayKey(p.outMs) !== d.k ? ' <span class="small muted">next day</span>' : '') : '<i>on the clock</i>'}${lock ? '' : ' ✏️</button>'} <span class="small muted">${p.outMs ? h2(hoursOf(p)) + ' h' + (lunchOf(p) ? ` (${Math.round(lunchOf(p) * 60)} min lunch off)` : '') : ''}${p.src === 'office' && !p.inGeo ? ' · added by office' : ` · in ${p.inAt ? 'at ' + esc(p.inAt) : p.inM != null ? esc(far(p.inM)) + ' from shop/site' : '(no GPS)'}${p.outMs ? `, out ${p.outAt ? 'at ' + esc(p.outAt) : p.outM != null ? esc(far(p.outM)) + ' from shop/site' : '(no GPS)'}` : ''}`}</span>
       ${p.selfie ? ` <button class="link small" data-sfv="${p.id}" type="button">📷 photo</button>` : ''}${p.face ? (p.face.uv ? ' <span class="tag green">Face ID / fingerprint ✓</span>' : p.face.ok ? ' <span class="tag green">face ✓</span>' : p.face.enrolled ? ' <span class="tag grey">face reference set</span>' : p.face.err ? ' <span class="tag grey">face check didn’t run</span>' : p.face.none ? ' <span class="tag amber">no face found</span>' : ' <span class="tag red">face didn’t match</span>') : ''}${p.req && (p.req.why || []).includes('phone') ? ' <span class="tag amber">other phone</span>' : ''}${p.req && (p.req.why || []).includes('shared') ? ' <span class="tag red">shared phone</span>' : ''}${p.req && (p.req.why || []).includes('noselfie') ? ' <span class="tag grey">no selfie</span>' : ''}
       ${pending(p) ? ' <span class="tag amber">waiting for OK</span>' : ''}${p.req && p.req.ok === false ? ' <span class="tag red">not OK’d</span>' : ''}${(p.edits || []).length ? ' <span class="tag grey" title="' + esc(p.edits.map(e => e.note).join('\n')) + '">edited</span>' : ''}
 </div>`).join('')}${d.shifts > 1 ? `<div class="small muted">${d.shifts} separate shifts: overtime is counted for each shift on its own</div>` : ''}${d.shLunch ? `<div class="small muted">${Math.round(d.shLunch * 60)} min lunch off the shift</div>` : ''}${lock ? '' : `<button type="button" class="link small" data-addday="${d.k}">+ add time</button>`}
