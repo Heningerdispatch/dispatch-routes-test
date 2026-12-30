@@ -2,6 +2,7 @@
 // Crew app: a Clock in / Clock out bar (GPS + time checked). Office app: the Time tab (pay periods, overtime, banked time, leave, approval, QuickBooks export).
 import { $, $$, esc, t12, day, toast, errText, getGeo, metres, YARD, parseLatLon, twoTap , timeHelp, docWin, abDay } from './common.js';
 import { askPerson, askThread, openMsg } from './messages.js';
+import { qrSvg } from './qr.js';
 
 /* ---------- Settings and dates ---------- */
 export const TIME_DEFAULT = { radius: 250, early: 15, needStart: false, otRule: 'period88', warnHrs: 78, maxHrs: 88, dayWarn: 7, callNum: '403-453-1466', notice: 14, routeSites: false, qb: { reg: 'Hourly Rate', ot: 'Overtime Rate', stat: 'Stat Holiday Worked', statPay: 'Stat Holiday Pay', sick: 'Sick Hourly', vac: 'Vacation Hourly', bank: 'Banked Time Off', payout: 'Banked Time Paid Out' }, phoneLock: true, unlock: true, selfie: true, face: false, faceMax: 0.55, shareMin: 10, round: 15, users: [], yards: [], opsBy: [], finBy: [], anchor: '2026-12-02' };
@@ -1098,6 +1099,7 @@ function settingsHTML() {
       <button class="btn sm" type="button" id="tsShopAvg">📍 Where crews really clock in at the shop</button><button class="btn sm" type="button" id="tsShopHere">📍 Where I am now</button>
       <a class="btn sm" id="tsShopMap" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${shopPin(c).lat},${shopPin(c).lon}">See it on the map</a></div>
     <p class="small muted" id="tsShopTxt" style="margin:2px 0 0">${c.shop ? `Moved from the built-in pin (${metres(YARD, shopPin(c))} m).` : 'The built-in pin. Use the first button to move it to the average of where crews’ phones are when they clock in or out at the shop.'} Save to keep it.</p>
+    <button class="btn sm" type="button" id="tsQR" style="margin:8px 0">🖨 Print clock-in QR posters</button> <span class="small muted">One letter page per shop / yard to post by the door. Scanning it opens the crew app on the time clock; GPS and Face ID still do the checking.</span>
     <label class="f" for="tsY">Other shops or yards crews can clock in at, one per line: <i>Name | Google Maps pin</i></label>
     <textarea id="tsY" rows="3" placeholder="Shop 2 | 51.0412, -114.0101">${esc((c.yards || []).map(y => `${y.name} | ${y.lat}, ${y.lon}`).join('\n'))}</textarea>
     <p class="small muted">Crews clock in at ${esc(YARD.name)} (4605 1st Street SE) or these yards, unless their start is at a job site. They can clock out at the shop or any job site with a map pin; anywhere else needs a note and an OK.</p>
@@ -1106,6 +1108,7 @@ function settingsHTML() {
     <button class="btn primary" id="tsSave" type="button">Save settings</button>`;
 }
 function wireSettings() {
+  if ($('#tsQR')) $('#tsQR').onclick = () => qrPosters();
   const b = $('#tsSave'); if (!b) return;
   const setShop = (ll, txt) => { $('#tsShop').value = `${ll.lat.toFixed(6)}, ${ll.lon.toFixed(6)}`; $('#tsShopMap').href = `https://www.google.com/maps/search/?api=1&query=${ll.lat.toFixed(6)},${ll.lon.toFixed(6)}`; $('#tsShopTxt').textContent = txt + ' Save to keep it.'; };
   if ($('#tsShopAvg')) $('#tsShopAvg').onclick = async () => {
@@ -1643,7 +1646,7 @@ const ckRange = () => { const c = T.ck || (T.ck = { days: 30 }); const to = new 
    • Still on the clock: more than CW.min minutes between finishing their last site / ticket and clocking out (or now, if still on).
    • Worked, not clocked in: time on a site or ticket that no clock-in covers (15 min or more).
    • Clocked out, still on a site: a site they started is still open after they clocked out. */
-const CW = { days: 1, min: 60, data: null, key: '', busy: false };
+const CW = { days: 1, min: 60, data: null, key: '', busy: false, only: '' };
 function cwRange() { const t = atMid(ymd(new Date())).getTime() + DAY, f = t - CW.days * DAY; return { from: f, to: t, key: f + '-' + t }; }
 function cwLoad() {
   const r = cwRange(); if (CW.key === r.key && (CW.data || CW.busy)) return;
@@ -1674,29 +1677,48 @@ function cwFind() {
       const miss = (b - a) - covered;
       if (miss >= 15 * 60e3) out.push({ pid, k: 'noclock', ms: a, live: !v.endMs, why: `${siteOf(v)} ${t12(a)}${v.endMs ? '–' + t12(v.endMs) : ' (still open)'}: ${hm(miss)} not covered by a clock-in` });
     }
+    // every clock-in / clock-out that missed a check: away from the shop or a site, no GPS, no Face ID / fingerprint, other or shared phone…
+    for (const p of P) {
+      if (p.inMs < r.from || p.inMs >= r.to) continue; const c = ckOf(p);
+      if (c.i.length) out.push({ pid, k: 'ci', ms: p.inMs, live: false, why: `Clock-in ${t12(p.inMs)}${p.inAt ? ' at ' + p.inAt : ''}: ${c.i.map(x => CKL[x]).join(', ')}` });
+      if (c.o.length) out.push({ pid, k: 'co', ms: p.outMs || p.inMs, live: false, why: `Clock-out ${p.outMs ? t12(p.outMs) : ''}${p.outAt ? ' at ' + p.outAt : ''}: ${c.o.map(x => CKL[x]).join(', ')}` });
+    }
   }
   return out.sort((x, y) => (y.live - x.live) || y.ms - x.ms);
 }
-const CW_K = { late: ['amber', 'Still on the clock'], noclock: ['red', 'Worked, not clocked in'], site: ['amber', 'Clocked out, site still open'] };
+const CW_K = { late: ['amber', 'Still on the clock'], noclock: ['red', 'Worked, not clocked in'], site: ['amber', 'Clocked out, site still open'], ci: ['red', 'Clock-in check missed'], co: ['amber', 'Clock-out check missed'] };
 function cwHTML(rows) {
   if (!rows.length) return '<p class="muted small">Nothing found for these days. 👍</p>';
   return `<div style="overflow-x:auto"><table class="t"><thead><tr><th>Crew member</th><th>Day</th><th>What</th><th>Details</th></tr></thead><tbody>${rows.map(x => `<tr${x.live ? ' style="background:#fff3e0"' : ''}><td><b>${esc(pn(x.pid))}</b>${x.live ? ' <span class="tag red">now</span>' : ''}</td><td>${esc(day(x.ms))}</td><td><span class="tag ${CW_K[x.k][0]}">${esc(CW_K[x.k][1])}</span></td><td>${esc(x.why)}</td></tr>`).join('')}</tbody></table></div>`;
 }
 function cwView() {
   cwLoad();
-  const head = `<div class="card"><div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center"><div><h3 style="margin:0">⏰ Clock watch</h3><p class="small muted" style="margin:2px 0 0">Time clock users whose clock-ins don’t match their sites, quick jobs and field tickets.</p></div>
+  const head = `<div class="card"><div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center"><div><h3 style="margin:0">⏰ Clock watch</h3><p class="small muted" style="margin:2px 0 0">Clock-ins that don’t match their sites, quick jobs and field tickets, and every clock-in or clock-out that missed a check (away from the shop, no GPS, no Face ID, someone else’s phone…).</p></div>
     <div class="row" style="gap:6px;align-items:center;flex-wrap:wrap">${[[1, 'Today'], [7, '7 days'], [14, '14 days']].map(([n, l]) => `<button type="button" class="btn sm ${CW.days === n ? 'primary' : ''}" data-cwd="${n}">${l}</button>`).join('')}
     <label class="small" for="cwMin">Flag after</label><input id="cwMin" type="number" min="15" max="240" step="15" value="${CW.min}" style="width:70px"><span class="small">min</span><button class="btn sm" type="button" id="cwRe">↻</button><button class="btn sm" type="button" id="cwPr">🖨 Print</button></div></div></div>`;
   if (!CW.data) return head + '<p class="muted">Loading…</p>';
-  const rows = cwFind();
-  return head + `<div class="card">${cwHTML(rows)}<p class="small muted" style="margin:8px 0 0">Still on the clock: more than ${CW.min} min between finishing their last site or ticket and clocking out. Driving back to the yard counts here, so set the minutes to fit.</p></div>`;
+  const all = cwFind(), rows = CW.only ? all.filter(x => x.k === CW.only) : all, n = k => all.filter(x => x.k === k).length;
+  const chips = `<div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:8px"><button type="button" class="btn sm ${!CW.only ? 'primary' : ''}" data-cwk="">All ${all.length}</button>${Object.entries(CW_K).map(([k, [, l]]) => `<button type="button" class="btn sm ${CW.only === k ? 'primary' : ''}" data-cwk="${k}">${esc(l)} ${n(k)}</button>`).join('')}</div>`;
+  return head + `<div class="card">${chips}${cwHTML(rows)}<p class="small muted" style="margin:8px 0 0">Still on the clock: more than ${CW.min} min between finishing their last site or ticket and clocking out. Driving back to the yard counts here, so set the minutes to fit.</p></div>`;
 }
 function cwWire(p) {
   $$('[data-cwd]', p).forEach(b => b.onclick = () => { CW.days = +b.dataset.cwd; OX.draw(); });
+  $$('[data-cwk]', p).forEach(b => b.onclick = () => { CW.only = b.dataset.cwk; OX.draw(); });
   if ($('#cwMin', p)) $('#cwMin', p).onchange = e => { CW.min = Math.max(15, +e.target.value || 60); OX.draw(); };
   if ($('#cwRe', p)) $('#cwRe', p).onclick = () => { CW.key = ''; OX.draw(); };
   if ($('#cwPr', p)) $('#cwPr', p).onclick = () => { if (!CW.data) return; const w = docWin(); if (!w) return toast('Allow pop-ups for this page to print', 'bad');
-    const r = cwRange(); w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Clock watch</title><style>${PRINT_CSS}@page{size:landscape}</style></head><body><section class="pg">${coHead('Clock watch', esc(day(r.from)) + ' to ' + esc(day(r.to - DAY)))}${cwHTML(cwFind())}</section><script>setTimeout(()=>print(),400)<\/script></body></html>`); w.document.close(); };
+    const r = cwRange(); w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Clock watch</title><style>${PRINT_CSS}@page{size:landscape}</style></head><body><section class="pg">${coHead('Clock watch', esc(day(r.from)) + ' to ' + esc(day(r.to - DAY)))}${cwHTML(cwFind().filter(x => !CW.only || x.k === CW.only))}</section><script>setTimeout(()=>print(),400)<\/script></body></html>`); w.document.close(); };
+}
+function qrPosters() {
+  const w = docWin(); if (!w) return toast('Allow pop-ups for this page to print', 'bad');
+  const base = new URL('./', location.href).href.replace(/admin\.html.*$/, ''), c = T.cfg;
+  const yards = [{ name: (shopPin(c).name || 'Shop') }, ...(c.yards || [])];
+  const pg = y => `<section class="pg qp">${coHead('Time clock', y.name)}<h1>⏱ Clock in &amp; clock out here</h1>
+    <div class="qr">${qrSvg(base + '?clock=' + encodeURIComponent(y.name))}</div>
+    <ol><li>Open your phone’s camera and point it at the code.</li><li>Tap the link, sign in if it asks.</li><li>Tap <b>Clock in</b> when you start, <b>Clock out</b> when you’re done.</li></ol>
+    <p class="foot">Your location and Face ID / fingerprint are checked when you clock in and out. Take your 30 min lunch on shifts of 5 h or more.</p></section>`;
+  w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Clock-in QR posters</title><style>${PRINT_CSS}@page{size:letter portrait;margin:0.4in}.qp{text-align:center}.qp h1{font-size:34px;margin:18px 0 10px}.qp .qr{width:5.2in;height:5.2in;margin:10px auto}.qp .qr svg{width:100%;height:100%}.qp ol{text-align:left;font-size:18px;max-width:6in;margin:14px auto;line-height:1.5}.qp .foot{font-size:14px}</style></head><body>${yards.map(pg).join('')}<script>setTimeout(()=>print(),500)<\/script></body></html>`);
+  w.document.close();
 }
 function ckLoad() {
   const r = ckRange(), c = T.ck; if (c.key === r.key && (c.data || c.busy)) return;
