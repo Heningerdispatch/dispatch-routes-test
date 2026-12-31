@@ -1365,7 +1365,9 @@ function punchForm(r, dayK) {
       if (outMs && outMs <= inMs) return toast('Clock-out must be after clock-in', 'bad');
       if (outMs && outMs - inMs > 24 * HR) return toast('That’s over 24 hours. Check the dates.', 'bad');
       const pid = r ? r.personId : $('#pfP').value; if (locked(pid, inMs)) return toast('That pay period is approved for them or closed.', 'bad');
-      const edit = { by: OX.me(), at: Date.now(), note };
+      // What changed goes with the reason, so the record shows the times before and after (e.g. "Out 4:30 p.m. → 3:30 p.m.").
+      const chg = !r ? `Added: ${t12(inMs)}${outMs ? ' to ' + t12(outMs) : ''}` : [payIn(r) !== inMs ? `In ${t12(payIn(r))} → ${t12(inMs)}` : '', (r.outMs || null) !== outMs ? `Out ${r.outMs ? t12(r.outMs) : 'none'} → ${outMs ? t12(outMs) : 'none'}` : ''].filter(Boolean).join(', ');
+      const edit = { by: OX.me(), at: Date.now(), note: chg ? `${note} (${chg})` : note };
       try {
         if (r) await OX.backend.update('punches/' + r.id, { payIn: inMs !== r.inMs ? inMs : null, outMs, status: outMs ? 'closed' : 'open', ...(r.req && r.req.ok == null ? { req: { ...r.req, ok: true, by: OX.me(), at: Date.now() } } : {}), ...(outPending(r) ? { outReq: { ...r.outReq, ok: true, by: OX.me(), at: Date.now() } } : {}), edits: [...(r.edits || []), edit] });
         else await OX.backend.set('punches/' + OX.backend.newId(), { personId: pid, inMs, outMs, status: outMs ? 'closed' : 'open', src: 'office', inAt: '', outAt: '', inGeo: null, outGeo: null, req: null, edits: [edit] });

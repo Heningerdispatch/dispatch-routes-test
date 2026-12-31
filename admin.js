@@ -40,6 +40,7 @@ import { startMsgs, msgTab, msgNewReplies, newMessage } from './messages.js';
 import { initWeather, wxTab } from './weather.js';
 import { initJobHist, jobHistTab } from './jobhist.js';
 import { initLmnArc, lmnArcTab } from './lmnarchive.js';
+import { installAudit, auditTab as auditLogTab, histBtn, wireHistory as wireAudHist, createdText } from './audit.js';
 import { startPO, poTab, poBadge, poBackMine, poCanBooks, allPOs, PO_ST, poDash, poReportTab } from './purchasing.js';
 import { startAssets, assetsTab, assetList, assetLabel, alertsOf, CATS, openAsset, printAssetCards, printAssetNotes } from './assets.js';
 import { WO_ST, teamOf, inspTab, woToClose, printInspList, inspNoOf, inspItems, viewInsp, printInsp, printInspection, inspLoaded } from './workorders.js';
@@ -144,9 +145,9 @@ function start() {
     running().forEach(e => ensureVisits(e.id)); if (S.viewEventId) ensureVisits(S.viewEventId);
     draw();
   }, fail));
-  S.unsubs.push(backend.watchList('routes', [], rs => { S.routes = rs.sort((a, b) => (a.order || 0) - (b.order || 0)); draw(); syncAllSiteRoutes(); }, fail));
-  S.unsubs.push(backend.watchList('sites', [], ss => { S.sites = Object.fromEntries(ss.map(s => [s.id, s])); draw(); syncAllSiteRoutes(); }, fail));
-  S.unsubs.push(backend.watchList('people', [], ps => { S.people = ps.sort((a, b) => a.name.localeCompare(b.name)); draw(); }, fail));
+  S.unsubs.push(backend.watchList('routes', [], rs => { S.routes = rs.sort((a, b) => (a.order || 0) - (b.order || 0)); S.routesOk = true; draw(); syncAllSiteRoutes(); }, fail));
+  S.unsubs.push(backend.watchList('sites', [], ss => { S.sites = Object.fromEntries(ss.map(s => [s.id, s])); S.sitesOk = true; draw(); syncAllSiteRoutes(); }, fail));
+  S.unsubs.push(backend.watchList('people', [], ps => { S.people = ps.sort((a, b) => a.name.localeCompare(b.name)); S.peopleOk = true; draw(); }, fail));
   // Client calls from the last 45 days, and this month's site visits (to count services per site for contracts with a monthly limit).
   S.unsubs.push(backend.watch('settings/company', d => { S.company = d || {}; if (S.tab === 'data') draw(); }));
   S.flhaRaw = null; S.flha = flhaCfg(null);
@@ -182,6 +183,9 @@ function start() {
   S.unsubs.push(startProjects({ openJob: id => openOneOff(id), backend, app: 'office', me: () => S.me, people: () => S.people, pname, sites: () => S.sites || {}, pos: () => allPOs(), company: () => S.company || {}, draw, view: () => S.tab }));
   initEstimates({ canProj: () => projOk(), makeProject: o => createProject(o), openProject: goProject, backend, unsubs: S.unsubs, sites: () => S.sites || {}, me: () => S.me, pname, dialog, draw, company: () => S.company || {}, view: () => S.tab === 'contracts' ? contractsView() : '' });
   initWeather({ sites: () => S.sites || {} });
+  // Audit trail: who created or changed employees, punches, sites, routes and contracts (Admin → Audit log; 🕘 History on the record).
+  installAudit(backend, { me: () => S.me, pname, sites: () => S.sites || {}, isJody: () => canDeleteEvents(), groupName: id => ((S.gcfg || []).find(g => g.id === id) || {}).name || id,
+    cache: (k, id) => k === 'people' ? (S.peopleOk ? (S.people.find(x => x.id === id) || null) : undefined) : k === 'sites' ? (S.sitesOk ? (S.sites[id] || null) : undefined) : k === 'routes' ? (S.routesOk ? (S.routes.find(x => x.id === id) || null) : undefined) : undefined });
   initLmnArc({ backend, sub: u => S.unsubs.push(u), dialog, draw: () => draw(), tab: () => S.tab, me: () => S.me, pname, isOwner: () => isOwner(meP()), isJody: () => canDeleteEvents() });
   initJobHist({ backend, sub: u => S.unsubs.push(u), sites: () => S.sites || {}, isOwner: () => isOwner(meP()) || groupId(meP()) === 'safety', dialog, draw: () => draw(), tab: () => S.tab, me: () => S.me, pname });
   S.unsubs.push(startMsgs({ backend, app: 'office', me: () => S.me, people: () => S.people, pname, gcfg: () => S.gcfg, redraw: () => { if (S.tab === 'msgs' || S.tab === 'my' || String(S.tab).startsWith('time')) draw(); } }));
@@ -296,7 +300,7 @@ function routeTimes(root, baseId) {
 function wireRouteTimes(root) { $$('[data-rcall-all]', root).forEach(b => b.onclick = () => { $$('select[data-rcall]', root).forEach(x => { x.value = ''; }); toast('Every route uses the main start time'); }); }
 /* ---------- Shell ---------- */
 // Which module each tab and report group belongs to. Modules not turned on for staff yet show only for the Owner (see groups.js).
-const TAB_MOD = { daily: 'dispatch', gift: 'dispatch', proj: 'dispatch', wx: 'dispatch', jhist: 'sforms', lmnarc: 'admin', addrs: 'addresses', wlist: 'addresses', dash: 'dispatch', events: 'dispatch', routes: 'dispatch', sites: 'dispatch', reports: 'reports', emprep: 'admin', people: 'admin', data: 'admin', sdocs: 'sforms', sctl: 'sforms', jhsc: 'sforms', sforms: 'sforms', sdash: 'sforms', scor: 'sforms', saudit: 'sforms', simp: 'sforms', speople: 'sforms', contracts: 'contracts', po: 'po', podash: 'po', poacct: 'po', pocard: 'po', pocode: 'po', pobills: 'po', porep: 'po', inv: 'po', assets: 'assets', fdash: 'assets', wo: 'assets', minsp: 'assets', pre: 'assets', flha: 'dispatch', time: 'time' };
+const TAB_MOD = { daily: 'dispatch', gift: 'dispatch', proj: 'dispatch', wx: 'dispatch', jhist: 'sforms', lmnarc: 'admin', alog: 'admin', addrs: 'addresses', wlist: 'addresses', dash: 'dispatch', events: 'dispatch', routes: 'dispatch', sites: 'dispatch', reports: 'reports', emprep: 'admin', people: 'admin', data: 'admin', sdocs: 'sforms', sctl: 'sforms', jhsc: 'sforms', sforms: 'sforms', sdash: 'sforms', scor: 'sforms', saudit: 'sforms', simp: 'sforms', speople: 'sforms', contracts: 'contracts', po: 'po', podash: 'po', poacct: 'po', pocard: 'po', pocode: 'po', pobills: 'po', porep: 'po', inv: 'po', assets: 'assets', fdash: 'assets', wo: 'assets', minsp: 'assets', pre: 'assets', flha: 'dispatch', time: 'time' };
 // Report groups are named after the sidebar modules, so a report is in the same place in the Reports Centre and in its module's Reports tab.
 const RP_MOD = { 'Fleet & Shop': 'assets', Purchasing: 'po', 'Time Clock': 'time', Safety: 'sforms' };
 const RP_OLD = { 'Snow & sites': 'Dispatch & Field Tickets', Time: 'Time Clock', 'Fleet & shop': 'Fleet & Shop' };   // tab names saved before the rename
@@ -330,7 +334,7 @@ const NAV = [
   { k: 'safety', icon: '🦺', label: 'Safety', tabs: [['sdash', 'Dashboard'], ['sforms', 'Safety forms'], ['sdocs', 'Documents'], ['sctl', 'Document control'], ['jhsc', 'H&S committee'], ['scor', 'COR stats'], ['jhist', 'LMN jobs (safety)'], ['saudit', 'COR audit'], ['simp', 'Action plan'], ['speople', 'Employee profiles'], ['rep:Safety', 'Reports'], ['flha', 'FLHA lists']] },
   { k: 'addr', icon: '📍', label: 'Address Book', tabs: [['addrs', 'Address Book'], ['wlist', 'Work List']] },
   { k: 'reports', icon: '📈', label: 'Reports Centre', get tabs() { return [['reports', 'Reports Centre'], ['emprep', 'Employee list'], ...(giftArchived() ? [['gift', `🎁 Gift run ${giftYear()} (archived)`]] : [])]; } },
-  { k: 'admin', icon: '⚙️', label: 'Admin', tabs: [['people', 'Employees & access'], ['data', 'Import & backup'], ['lmnarc', 'LMN archive (all records)']] },
+  { k: 'admin', icon: '⚙️', label: 'Admin', tabs: [['people', 'Employees & access'], ['data', 'Import & backup'], ['lmnarc', 'LMN archive (all records)'], ['alog', 'Audit log']] },
 ];
 // Pages opened from a Reports tab that have no tab of their own: they show under that Reports tab.
 const TAB_UNDER = { porep: 'rep:Purchasing' };
@@ -417,7 +421,7 @@ function drawNow() {
   const pane = $('#pane');
   if (S.tab.startsWith('time')) timeTab(pane, S.tab.split(':')[1] || 'dash');
   else if (S.tab.startsWith('rep:')) reports(pane, S.tab.slice(4));
-  else ({ dash, events, sites: sitesTab, addrs: addrBook, wlist: wlTab, reports, routes: routesTab, people, po: poTab, podash: poDash, poacct: acctTab, pocard: crTab, pocode: codeTab, pobills: billsTab, porep: poReportTab, wx: wxTab, jhist: jobHistTab, lmnarc: lmnArcTab, inv: invTab, emprep: empListTab, my: myDayTab, cal: calTab, msgs: msgTab, assets: assetsTab, wo: woTab, minsp: inspTab, contracts: contractsTab, gift: giftTab, daily: dailyTab, proj: projectsTab, flha: flhaTab, sforms: safetyTab, sdocs: docsTab, sctl: ctlTab, jhsc: jhscTab, pre: preTab, fdash: fleetDash, sdash: safetyDash, scor: corTab, saudit: auditTab, simp: planTab, speople: profilesTab, data }[S.tab] || dash)(pane);
+  else ({ dash, events, sites: sitesTab, addrs: addrBook, wlist: wlTab, reports, routes: routesTab, people, po: poTab, podash: poDash, poacct: acctTab, pocard: crTab, pocode: codeTab, pobills: billsTab, porep: poReportTab, wx: wxTab, jhist: jobHistTab, lmnarc: lmnArcTab, alog: auditLogTab, inv: invTab, emprep: empListTab, my: myDayTab, cal: calTab, msgs: msgTab, assets: assetsTab, wo: woTab, minsp: inspTab, contracts: contractsTab, gift: giftTab, daily: dailyTab, proj: projectsTab, flha: flhaTab, sforms: safetyTab, sdocs: docsTab, sctl: ctlTab, jhsc: jhscTab, pre: preTab, fdash: fleetDash, sdash: safetyDash, scor: corTab, saudit: auditTab, simp: planTab, speople: profilesTab, data }[S.tab] || dash)(pane);
   window.scrollTo(0, y);
   if (keepId) { const el = document.getElementById(keepId); if (el) { el.focus({ preventScroll: true }); if (caret != null && el.setSelectionRange) el.setSelectionRange(caret, caret); } }
 }
@@ -541,6 +545,7 @@ function dialog(title, body, buttons) {
     f.appendChild(el);
   }
   if (!d.open) d.showModal();
+  wireAudHist(d);   // 🕘 History buttons
   return d;
 }
 
@@ -3941,13 +3946,13 @@ async function deleteSite(id) {
 function editSite(id) {
   const s = S.sites[id]; if (!s) return;
   const on = routesOfSite(id).map(x => PLANS[x.plan].short + ' ' + x.label);
-  const d = dialog('Edit site', `${on.length ? `<p class="small muted">Changes show on: ${esc(on.join(', '))}. Planned hours are set on each route.</p>` : ''}${modOk('sforms') ? inspectHTML(id) : ''}${siteFields(s, null, true)}
+  const d = dialog('Edit site', `<div class="row" style="justify-content:space-between;gap:8px;align-items:center;margin:0 0 6px"><span class="small muted">${esc(createdText(s))}</span>${histBtn('sites', id)}</div>${on.length ? `<p class="small muted">Changes show on: ${esc(on.join(', '))}. Planned hours are set on each route.</p>` : ''}${modOk('sforms') ? inspectHTML(id) : ''}${siteFields(s, null, true)}
     ${canDeleteEvents() ? '<p class="small muted">“Delete site” removes it from every route and deletes its visit history. For a duplicate, check the copy you’re keeping first.</p>' : ''}`,
     [{ label: 'Cancel' }, ...(canDeleteEvents() ? [{ label: 'Delete site', cls: 'danger', two: 'Tap again to delete it for good', run: async d => { d.close(); await deleteSite(id); } }] : []), { label: 'Save', cls: 'primary', run: async d => {
       const v = readSite(s); if (!v) return;
       try { await backend.set('sites/' + id, v.site, { merge: true }); d.close(); toast('Site saved'); } catch (e) { toast(errText(e), 'bad'); }
     } }]);
-  wirePinTools(d); if (modOk('sforms')) wireInspect(d, () => d.close());
+  wirePinTools(d); wireAudHist(d); if (modOk('sforms')) wireInspect(d, () => d.close());
 }
 /* Add an address that isn't on a route yet (or copy one, e.g. the same mall billed to someone else), optionally putting it on a route. */
 function newSite(copyOf) {
@@ -4092,7 +4097,7 @@ function moveForm(r, i) {
 function routeForm(r) {
   const isNew = !r; r = r || { plan: rsPlan, label: '', area: '', crewLabel: '', machine: '', color: '#1d5fa8', members: [] };
   const crew = S.people.filter(p => p.active !== false);
-  dialog(isNew ? 'New route' : 'Route settings & crew', `<label class="f">Route name</label><input id="rL" value="${esc(r.label)}" placeholder="e.g. Sidewalk Crew 5">
+  dialog(isNew ? 'New route' : 'Route settings & crew', `${isNew ? '' : `<div class="row" style="justify-content:space-between;gap:8px;align-items:center;margin:0 0 6px"><span class="small muted">${esc(createdText(r))}</span>${histBtn('routes', r.id)}</div>`}<label class="f">Route name</label><input id="rL" value="${esc(r.label)}" placeholder="e.g. Sidewalk Crew 5">
     <label class="f">Route type <span class="muted small">(which section it’s listed under)</span></label><select id="rP">${Object.keys(PLANS).filter(pl => pl !== 'quick').map(pl => `<option value="${pl}" ${r.plan === pl ? 'selected' : ''}>${esc(PLANS[pl].label)}</option>`).join('')}</select>
     <label class="f">Area</label><input id="rA" value="${esc(r.area || '')}">
     <div class="two"><div><label class="f">Machine (optional)</label><input id="rM" value="${esc(r.machine || '')}"></div><div><label class="f">Colour</label><input id="rC" type="color" value="${esc(r.color || '#1d5fa8')}" style="height:44px"></div></div>
@@ -4234,7 +4239,8 @@ function people(p) {
 // No SIN and no rate of pay are kept.
 function personForm(x) {
   const isNew = !x; x = x || { name: '', role: 'crew', time: {} };
-  const d0 = dialog(isNew ? 'New employee' : `Employee setup: ${x.name}`, `<h4 class="esec" style="margin-top:0">Employee</h4>
+  const seen = isNew ? 0 : Math.min(...[x.pinSetMs, x.onAt, x.offAt, x.welcome && x.welcome.at, ...((x.actLog || []).map(e => e.at))].filter(v => v > 1e12)), seenOk = isFinite(seen) ? seen : 0;
+  const d0 = dialog(isNew ? 'New employee' : `Employee setup: ${x.name}`, `${isNew ? '' : `<div class="row" style="justify-content:space-between;gap:8px;align-items:center;margin:0 0 6px"><span class="small muted">${esc(createdText(x, seenOk))}</span>${histBtn('people', x.id)}</div>`}<h4 class="esec" style="margin-top:0">Employee</h4>
     <div class="two"><div><label class="f" for="pN">Full name <span class="muted small">(shown on the sign-in list)</span></label><input id="pN" value="${esc(x.name)}"></div>
       <div><label class="f" for="pPos">Position</label><input id="pPos" value="${esc(x.position || '')}" placeholder="e.g. Equipment operator"></div></div>
     <div class="two"><div><label class="f" for="pPh">Work phone</label><input id="pPh" type="tel" value="${esc(x.phone || '')}"></div>
@@ -4264,6 +4270,7 @@ function personForm(x) {
     } }]);
   d0.classList.add('wide'); if (!d0._pfw) { d0._pfw = true; d0.addEventListener('close', () => d0.classList.remove('wide')); }
   if (modOk('time')) empTimeWire(x);
+  wireAudHist($('#dlgB'));
   if ($('#pPin')) $('#pPin').onclick = () => pinForm(x);
   if ($('#pSend')) $('#pSend').onclick = () => sendWelcome(x);
 }

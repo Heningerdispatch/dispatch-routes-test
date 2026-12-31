@@ -52,6 +52,11 @@ service cloud.firestore {
     match /worklists/{id} {
       allow read, write: if isAdmin();
     }
+    // Audit log: office saves add entries; nobody can change or delete one
+    match /auditlog/{id} {
+      allow read, create: if isAdmin();
+      allow update, delete: if false;
+    }
     // LMN archive (Admin → LMN archive): every LMN export kept whole, office only
     match /lmnsets/{id} {
       allow read, write: if isAdmin();
