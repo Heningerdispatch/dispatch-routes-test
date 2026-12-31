@@ -52,6 +52,13 @@ service cloud.firestore {
     match /worklists/{id} {
       allow read, write: if isAdmin();
     }
+    // LMN archive (Admin → LMN archive): every LMN export kept whole, office only
+    match /lmnsets/{id} {
+      allow read, write: if isAdmin();
+    }
+    match /lmnrows/{id} {
+      allow read, write: if isAdmin();
+    }
 
     match /routes/{id} {
       allow read: if isCrew();

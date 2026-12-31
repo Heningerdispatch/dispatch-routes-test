@@ -6,6 +6,7 @@
 // Nothing here is a field ticket made in the app: no photos, signatures or app FLHA, and it never counts as an app FLHA.
 import { $, $$, esc, toast, errText } from './common.js';
 import { header as pkHeader, printDoc as pkPrint } from './printkit.js';
+import { archSets, loadRows, setCols } from './lmnarchive.js';
 
 let X = null;
 const H = { docs: {}, f: { m: '', q: '', fm: '', tk: '', st: '', old: false }, sel: new Set(), lim: 300 };
@@ -38,7 +39,7 @@ async function unzip(buf) {
   return out;
 }
 const colIx = ref => { let n = 0; for (const ch of ref.replace(/\d+/g, '')) n = n * 26 + ch.charCodeAt(0) - 64; return n - 1; };
-async function readXlsx(file) {
+export async function readXlsx(file) {
   const z = await unzip(await file.arrayBuffer()), dp = new DOMParser();
   const ss = z['xl/sharedStrings.xml'] ? [...dp.parseFromString(await z['xl/sharedStrings.xml'](), 'application/xml').getElementsByTagNameNS('*', 'si')].map(si => [...si.getElementsByTagNameNS('*', 't')].map(t => t.textContent).join('')) : [];
   const sheet = Object.keys(z).filter(k => /^xl\/worksheets\/sheet\d+\.xml$/.test(k)).sort()[0]; if (!sheet) throw new Error('No sheet in ' + file.name);
@@ -48,7 +49,7 @@ async function readXlsx(file) {
       row[colIx(c.getAttribute('r'))] = t === 's' ? ss[+val] : t === 'inlineStr' ? [...c.getElementsByTagNameNS('*', 't')].map(x => x.textContent).join('') : t === 'str' || t === 'b' ? val : val === '' ? '' : +val; }
     return row; });
 }
-function readCsv(text) {
+export function readCsv(text) {
   const rows = []; let row = [], cur = '', q = false;
   for (let i = 0; i < text.length; i++) { const ch = text[i];
     if (q) { if (ch === '"') { if (text[i + 1] === '"') { cur += '"'; i++; } else q = false; } else cur += ch; }
@@ -101,21 +102,42 @@ function pickFiles() {
     catch (e) { toast(errText(e), 'bad'); } };
   inp.click();
 }
+// Bring in jobs from a Job history file already in the LMN archive (Admin), instead of picking the file again.
+function fromArchive() {
+  const L = archSets('jobs');
+  if (!L.length) return X.dialog('From LMN archive', '<p>No job history files in the LMN archive yet. Add them in <b>Admin → LMN archive (all records)</b>, then come back here.</p>', [{ label: 'OK', cls: 'primary' }]);
+  X.dialog('From LMN archive', `<p class="small muted" style="margin-top:0">Pick a job history file. You choose the dates next, so only the jobs that matter for safety come into this list.</p>
+    <table class="tbl"><tbody>${L.map(s => `<tr><td><b>${esc(s.name)}</b><div class="small muted">${s.n.toLocaleString()} rows${s.d0 ? ' · ' + esc(new Date(s.d0).toLocaleDateString('en-CA') + ' to ' + new Date(s.d1).toLocaleDateString('en-CA')) : ''}</div></td><td><button class="btn sm primary" type="button" data-jhar="${s.id}">Use</button></td></tr>`).join('')}</tbody></table>`, [{ label: 'Cancel' }]);
+  $$('#dlgB [data-jhar]').forEach(b => b.onclick = async () => { const s = L.find(x => x.id === b.dataset.jhar); toast('Opening ' + s.name + '…');
+    try { const rows = await loadRows(s.id); preview([s.name + ' (from the LMN archive)'], toJobs([[setCols(s.id), ...rows]])); } catch (e) { toast(errText(e), 'bad'); } });
+}
+const ymd = ms => { const d = new Date(ms); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); };
 function preview(names, { jobs, lines }) {
   if (!jobs.length) return toast('No LMN job lines found in those files (looking for StartDate and Address columns)', 'bad');
   matchSites(jobs);
-  const have = new Set(allRows().map(r => r.i)), fresh = jobs.filter(j => !have.has(j.i)), byM = {};
-  fresh.forEach(j => { const m = mOf(j.s); byM[m] = (byM[m] || 0) + 1; });
-  const unm = {}; fresh.filter(j => !j.si).forEach(j => { const k = siteName(j) + ' · ' + j.a; unm[k] = (unm[k] || 0) + 1; });
-  const unmL = Object.entries(unm).sort((a, b) => b[1] - a[1]);
-  X.dialog('Import LMN job history', `<p class="small muted" style="margin-top:0">${names.map(esc).join(', ')}</p>
-    <p><b>${lines.toLocaleString()} LMN lines → ${jobs.length.toLocaleString()} jobs</b> (one line per job; a job’s services are listed together).${jobs.length - fresh.length ? ` ${jobs.length - fresh.length} already imported: they’ll be skipped.` : ''}</p>
+  const have = new Set(allRows().map(r => r.i)), all = jobs.filter(j => !have.has(j.i));
+  const lo = Math.min(...jobs.map(j => j.s)), hi = Math.max(...jobs.map(j => j.s)), yr = new Date().getFullYear();
+  // Safety list = the COR audit year by default (Jan 1 to Dec 31 of this year), narrowed to the dates in the file.
+  const f0 = ymd(Math.max(lo, new Date(yr, 0, 1).getTime())), f1 = ymd(Math.min(hi, new Date(yr, 11, 31).getTime()));
+  const within = (v0, v1) => { const t0 = v0 ? new Date(v0 + 'T00:00').getTime() : 0, t1 = v1 ? new Date(v1 + 'T23:59:59').getTime() : Infinity; return all.filter(j => j.s >= t0 && j.s <= t1); };
+  const pick = () => within($('#jhD0').value, $('#jhD1').value);
+  const body = fresh => { const byM = {}; fresh.forEach(j => { const m = mOf(j.s); byM[m] = (byM[m] || 0) + 1; });
+    const unm = {}; fresh.filter(j => !j.si).forEach(j => { const k = siteName(j) + ' · ' + j.a; unm[k] = (unm[k] || 0) + 1; });
+    const unmL = Object.entries(unm).sort((a, b) => b[1] - a[1]);
+    return `<p><b>${fresh.length.toLocaleString()} jobs to bring in</b> for those dates.</p>
     <table class="tbl"><thead><tr><th>Month</th><th>New jobs</th></tr></thead><tbody>${Object.keys(byM).sort().map(m => `<tr><td>${esc(mLabel(m))}</td><td>${byM[m]}</td></tr>`).join('')}</tbody></table>
     <p class="small">✅ ${fresh.length - fresh.filter(j => !j.si).length} matched to a site in the Address Book · ${unmL.length ? `⚠️ ${fresh.filter(j => !j.si).length} jobs at ${unmL.length} site${unmL.length > 1 ? 's' : ''} not matched (kept with LMN’s name and address)` : 'every job matched'}</p>
     ${unmL.length ? `<details><summary class="small">Sites not matched</summary><ul class="small">${unmL.map(([k, n]) => `<li>${esc(k)} (${n})</li>`).join('')}</ul></details>` : ''}
-    <p class="small">${fresh.filter(j => j.o).length} filed under an older contract (marked, and left out of the counts unless you tick “Show older contracts”).</p>
+    <p class="small">${fresh.filter(j => j.o).length} filed under an older contract (marked, and left out of the counts unless you tick “Show older contracts”).</p>`; };
+  const d = X.dialog('Add to LMN jobs (safety)', `<p class="small muted" style="margin-top:0">${names.map(esc).join(', ')}</p>
+    <p class="small">${lines.toLocaleString()} LMN lines → ${jobs.length.toLocaleString()} jobs from ${esc(new Date(lo).toLocaleDateString('en-CA'))} to ${esc(new Date(hi).toLocaleDateString('en-CA'))}.${jobs.length - all.length ? ` ${jobs.length - all.length} already in this list: they’ll be skipped.` : ''}</p>
+    <div class="row" style="gap:8px;flex-wrap:wrap"><label>Jobs from<input type="date" id="jhD0" value="${f0}"></label><label>to<input type="date" id="jhD1" value="${f1}"></label></div>
+    <p class="small muted" style="margin:2px 0 8px">Starts at the COR audit year. Only these dates come into the safety list; the full file stays in the LMN archive.</p>
+    <div id="jhPv">${body(within(f0, f1))}</div>
     <p class="small muted">Every job comes in as <b>Not checked</b> for FLHA. Mark it <b>Paper FLHA on file</b> only after you find its FLHA in the binder.</p>`,
-    [{ label: 'Cancel' }, { label: fresh.length ? `Import ${fresh.length.toLocaleString()} jobs` : 'Nothing new', cls: 'primary', run: async d => { if (!fresh.length) return d.close(); d.close(); await save(fresh); } }]);
+    [{ label: 'Cancel' }, { label: 'Import these jobs', cls: 'primary', run: async d => { const fresh = pick(); if (!fresh.length) return toast('No new jobs for those dates', 'bad'); d.close(); await save(fresh); } }]);
+  const re = () => { $('#jhPv').innerHTML = body(pick()); };
+  $('#jhD0', d).onchange = re; $('#jhD1', d).onchange = re;
 }
 async function save(fresh) {
   const b = 'imp' + Date.now().toString(36), byM = {};
@@ -151,9 +173,9 @@ export function jobHistTab(p) {
   const sum = months.map(m => { const x = cur.filter(r => mOf(r.s) === m), pp = x.filter(r => r.fl === 'p').length, nn = x.filter(r => r.fl === 'n').length;
     return `<tr><td>${esc(mLabel(m))}</td><td class="n">${x.length}</td><td class="n">${pp}</td><td class="n">${nn}</td><td class="n">${x.length - pp - nn}</td><td class="n"><b>${x.length ? Math.round(pp / x.length * 100) : 0}%</b></td></tr>`; }).join('');
   const L = filtered(), show = L.slice(0, H.lim), bl = (H.docs._batches || {}).list || [];
-  p.innerHTML = `<div class="card"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><div><h2 style="margin:0">LMN job history</h2>
-      <p class="small muted" style="margin:2px 0 0">Safety records only: jobs from LMN, before the app, one line per job, to match against the paper FLHAs for the COR audit. Read-only: no photos, signatures or app FLHA, and they aren’t used in dispatch, billing or crew reports.</p></div>
-      ${owner ? '<button class="btn primary" type="button" id="jhImp">⬆ Import LMN export</button>' : ''}</div>
+  p.innerHTML = `<div class="card"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><div><h2 style="margin:0">LMN jobs (safety)</h2>
+      <p class="small muted" style="margin:2px 0 0">Safety list only: LMN jobs (usually the COR audit year), one line per job, to match against the FLHAs. The full LMN history is kept separately in Admin → LMN archive (all records). Read-only: no photos, signatures or app FLHA, and they aren’t used in dispatch, billing or crew reports.</p></div>
+      ${owner ? '<div class="row" style="gap:6px"><button class="btn" type="button" id="jhArc">📚 From LMN archive</button><button class="btn primary" type="button" id="jhImp">⬆ Import LMN export</button></div>' : ''}</div>
     ${rows.length ? `<table class="tbl" style="margin-top:10px"><thead><tr><th>Month</th><th class="n">Jobs</th><th class="n">📄 Paper FLHA on file</th><th class="n">❌ No FLHA found</th><th class="n">Not checked</th><th class="n">Paper FLHA %</th></tr></thead><tbody>${sum}</tbody>
       <tfoot><tr><th>Total</th><th class="n">${cur.length}</th><th class="n">${cur.filter(r => r.fl === 'p').length}</th><th class="n">${cur.filter(r => r.fl === 'n').length}</th><th class="n">${cur.filter(r => !r.fl).length}</th><th class="n">${cur.length ? Math.round(cur.filter(r => r.fl === 'p').length / cur.length * 100) : 0}%</th></tr></tfoot></table>
       <p class="small muted">${rows.length - cur.length ? `Not counted: ${rows.length - cur.length} jobs filed under an older contract. ` : ''}${owner && bl.length ? `Imports: ${bl.map(x => `${x.n} jobs on ${esc(new Date(x.at).toLocaleDateString('en-CA', { month: 'short', day: 'numeric' }))} <button class="link small" type="button" data-jhundo="${x.b}">remove</button>`).join(' · ')}` : ''}</p>`
@@ -175,7 +197,7 @@ export function jobHistTab(p) {
         <td><span class="tag ${FL[r.fl || ''][1]}">${FL[r.fl || ''][0]}</span></td><td><button class="link" type="button" data-jht="${esc(r.i)}">${esc(tkNo(r))}</button></td></tr>`).join('')}</tbody></table></div>
     ${L.length > show.length ? `<p class="small"><button class="link" type="button" id="jhMore">Show more (${(L.length - show.length).toLocaleString()} left)</button> or narrow the filters.</p>` : ''}</div>` : ''}`;
   const on = (id, ev, fn) => { const el = $(id, p); if (el) el[ev] = fn; };
-  on('#jhImp', 'onclick', pickFiles);
+  on('#jhImp', 'onclick', pickFiles); on('#jhArc', 'onclick', fromArchive);
   // Redraw this page right away: the office app's normal redraw waits while a box or list is still selected, so filters would look stuck.
   const redo = keep => { jobHistTab(p); if (keep) { const el = $(keep, p); if (el) { el.focus(); if (el.setSelectionRange && el.value != null) try { el.setSelectionRange(el.value.length, el.value.length); } catch (e) {} } } };
   const fset = (k, v) => { H.f[k] = v; H.lim = 300; H.sel.clear(); redo(); };
